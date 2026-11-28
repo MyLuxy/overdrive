@@ -29,6 +29,14 @@
   <a href="#build-it-yourself">Build it yourself</a>
 </p>
 
+## Official website
+
+<p align="center">
+  <a href="https://overdriveps5.dev"><img src="https://img.shields.io/badge/Official_website-overdriveps5.dev-f2f2f3?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=0b0b0d" alt="Official website: overdriveps5.dev" width="420"></a>
+</p>
+
+**Our only official website.** Beware of unofficial sites and forks asking for donations; they are not affiliated with Overdrive.
+
 > [!NOTE]
 > This project is provided as-is. We host no copyrighted material
 > and are not responsible for any third-party content.
