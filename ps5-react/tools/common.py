@@ -237,7 +237,11 @@ def generated_config(config, directory):
                    "NAME": config["name"], "TITLE": config["titleId"],
                    "CONSOLE_FILESYSTEM": int(config.get("filesystemAccess", "sandbox") == "console"),
                    "NETWORKING": int(config.get("networking", False)),
-                   "VIDEO": int(config.get("video", False))}
+                   "VIDEO": int(config.get("video", False)),
+                   # A bare framework name and version is what Cloudflare's bot rules answer with
+                   # 403 "Attention Required!", FileKeeper among them (checked 2026-11-30), so the
+                   # app names itself: "Overdrive/01.003.000".
+                   "USER_AGENT": f"{config['name']}/{config.get('version', '0')}"}
     (directory / "app_config.hpp").write_text("#pragma once\n" + "".join(
         f"#define PS5_REACT_{key} {json.dumps(value)}\n" for key, value in definitions.items()))
 
