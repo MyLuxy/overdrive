@@ -19,7 +19,7 @@ The interface sounds in apps/starter/assets/sounds/ are derived from Google's
 Material Design sound resources, (c) Google, under CC BY 4.0
 (licenses/material-sounds-NOTICE.txt lists the sources and changes).
 
-Browser capture includes adaptations of Orbit Store 1.0.1 by saawant12,
+Browser capture includes adaptations of Orbit Store 1.0.1, 1.3.5 and 1.9.7 by saawant12,
 GPL-3.0-or-later. See native/ps5/payloads/browser/README.md for provenance.
 
 The IEC 61937 packer for HDMI audio passthrough (native/shared/iec61937.hpp) is

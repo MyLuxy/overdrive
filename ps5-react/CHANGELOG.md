@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased - provider resolution and capture
+
+- Adapt Orbit Store 1.9.7's AkiraBox ready-link query normalization and expiry
+  checks, preserving signed paths and matching both ASCII and UTF-16 links.
+- Try FileKeeper and DataNodes public free-download forms before browser capture:
+  preserve published hidden fields, wait the countdown, and validate redirects
+  or JSON links with HEAD or a bounded one-byte range when HEAD is refused.
+- Preserve the public file-code selector through the providers' `/download`
+  redirect and parse FileKeeper's actual countdown-button attributes. A live
+  FileKeeper file resolves directly and passes a one-byte HTTP 206 probe on PC;
+  DataNodes' observed free flow still requires manual Cloudflare Turnstile.
+- Recheck transient gateway failures after an eight-second cooldown, at most
+  twice within the capture deadline. Cancellation stops retries; files explicitly
+  naming another game are rejected even on a known provider host.
+- Align the native capture API's rejected-link limit with the queue and payload
+  at nine, preventing resumed captures from failing after six rejected links.
+
+## VikingFile browser rollback
+
+- Remove the embedded browser pilot and its optional engine build integration.
+- Restore VikingFile to the system browser with filename-bound link capture.
+- Retain the FileKeeper, AkiraBox and DataNodes capture fixes.
+
+## Unreleased - browser capture reliability
+
+- Retry bounded browser metadata snapshots when navigation grows the memory map
+  between sysctl's sizing and copy calls. Persistent errors and process identity
+  changes still stop capture; memory selection and read budgets are unchanged.
+- User cancellation no longer logs a misleading payload-disconnected reason.
+- Recognize single-digit fetchio edge servers and reject nonnumeric edge names.
+
 ## Unreleased — Vikingfile redirect alias
 
 - Browser capture recognizes `vik1ngf1le.online` for Vikingfile file pages and

@@ -16,8 +16,7 @@ const char *browser_capture_prefix(const char *url) {
     if (!strncmp(url, browser_capture_prefixes[i], strlen(browser_capture_prefixes[i]))) return browser_capture_prefixes[i];
   return NULL;
 }
-// A LinkVault vault hides which Vikingfile page it leads to, so its capture first takes the page the
-// vault opens, /f/<10-character id>, whose public metadata then names the file exactly.
+// A Vikingfile page is captured first when metadata is needed to identify its download route.
 static bool page_id_char(char c) {
   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
@@ -32,10 +31,8 @@ bool browser_capture_page_url(const char *url) {
   }
   return false;
 }
-// Hosts whose check only a console browser can pass: Akirabox's Turnstile, Datanodes' and
-// Filekeeper's Cloudflare pass, LinkVault's mirror pages. Their file link becomes a real address
-// only after the human acts, so it is taken from the browser once the file starts. LinkVault
-// itself is not here: a vault page lists mirrors, it never serves the file.
+// Hosts whose verification the console browser can pass. Their file link becomes a real address
+// only after the user acts, so it is captured from the browser once the file starts.
 static const char *const browser_capture_hosts[] = {
   "akirabox.com", "akirabox.to", "buzzheavier.com", "datanodes.co", "datanodes.to",
   "datavaults.co", "fileditchfiles.st", "filekeeper.net", "mediafire.com", "rootz.so",
@@ -103,8 +100,36 @@ static bool host_under(const char *host, size_t length, const char *domain) {
 }
 /* Generated file routes with no file name of their own (Orbit Store 1.3.5, backend/providers.c).
  * 1fichier serves the file from a-<n>.1fichier.com/<token>; Datanodes hands some files out
- * through its tunnel<n>.dlproxy.uk gateway, /<8>/<opaque name>?sig=<signature>. */
+ * through its tunnel<n>.dlproxy.uk gateway, /<8>/<opaque name>?sig=<signature>; AkiraBox and
+ * FileKeeper hand some files out through opaque download routes as well. */
 static bool opaque_file_route(const char *host, size_t length, const char *path) {
+  if (host_equals(host, length, "akirabox.com") || host_equals(host, length, "akirabox.to")) {
+    if (!strncmp(path, "/download/", 10)) {
+      const char *at = path + 10; size_t size = 0;
+      while (token((unsigned char)at[size]) || at[size] == '_' || at[size] == '-') size++;
+      return size >= 8 && size <= 128 && (!at[size] || at[size] == '?' || at[size] == '#');
+    }
+  }
+  /* FileKeeper's signed fetchio routes carry no extension or game ID in their URL. The app
+   * range-probes the captured link and checks its Content-Disposition and size before accepting. */
+  const size_t fetchio_suffix = strlen(".fetchio.cc");
+  if (length > fetchio_suffix && host_under(host, length, "fetchio.cc")) {
+    const size_t prefix = length - fetchio_suffix;
+    bool edge = prefix > 4 && !strncmp(host, "edge", 4);
+    for (size_t i = 4; edge && i < prefix; i++) if (host[i] < '0' || host[i] > '9') edge = false;
+    if (edge && !strncmp(path, "/f/", 3)) {
+      const char *query = strchr(path + 3, '?');
+      if (!query || strncmp(query, "?sig=", 5) || strchr(query + 5, '&') || strchr(query, '#')) return false;
+      size_t id = (size_t)(query - (path + 3));
+      size_t sig = strlen(query + 5);
+      if (id < 12 || id > 256 || sig < 8 || sig > 1024) return false;
+      for (const char *at = path + 3; at < query; at++)
+        if (!token((unsigned char)*at) && *at != '_' && *at != '-') return false;
+      for (const char *at = query + 5; *at; at++)
+        if (!token((unsigned char)*at) && *at != '_' && *at != '-' && *at != '.' && *at != '~' && *at != '+' && *at != '=' && *at != '%') return false;
+      return true;
+    }
+  }
   if (host_under(host, length, "1fichier.com") && length > 15 && folded((unsigned char)host[0]) == 'a' && host[1] == '-') {
     for (size_t i = 2; i < length - 13; i++)
       if (!token((unsigned char)host[i]) && host[i] != '-') return false;
@@ -140,13 +165,12 @@ static bool opaque_file_route(const char *host, size_t length, const char *path)
   }
   return false;
 }
-/* A host's own page is never its file, even when it names the archive: LinkVault's vault lists the
- * mirrors' pages, and each page links itself. Datanodes, Filekeeper and Datavaults keep a file's
+/* A host's own page is never its file, even when it names the archive. Datanodes, Filekeeper and Datavaults keep a file's
  * page at /<12-character id>[/<name>] and serve the file from another server; MediaFire's page sits
  * on www and the file on download<n>; AkiraBox serves its file under /download/ (Orbit Store 1.3.5). */
 static bool host_page(const char *host, size_t length, const char *path) {
-  if (host_equals(host, length, "link-vault.org") || host_under(host, length, "link-vault.org") ||
-      host_equals(host, length, "mediafire.com"))
+  if (host_equals(host, length, "mediafire.com") || host_equals(host, length, "link-vault.org") ||
+      host_under(host, length, "link-vault.org"))
     return true;
   if (host_equals(host, length, "akirabox.com") || host_equals(host, length, "akirabox.to"))
     return strncmp(path, "/download/", 10) != 0;

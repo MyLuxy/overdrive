@@ -12,3 +12,8 @@ with tempfile.TemporaryDirectory(prefix="browser-capture-test-") as directory:
         *[str(browser / name) for name in ("browser_match.c", "browser_scan.c", "browser_url.c")],
         "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True, timeout=15)
+    metadata = Path(directory) / "metadata-test"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=undefined,bounds",
+        "-I", str(browser), str(ROOT / "tools/tests/browser_metadata_test.c"),
+        "-o", str(metadata)], check=True)
+    subprocess.run([str(metadata)], check=True, timeout=15)

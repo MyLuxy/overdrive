@@ -23,7 +23,7 @@ bool links(JSContext* ctx, JSValueConst value, std::vector<std::string>& out) {
   std::uint32_t count = 0;
   const bool counted = !JS_ToUint32(ctx, &count, size);
   JS_FreeValue(ctx, size);
-  if (!counted || count > 6) return false;
+  if (!counted || count > 9) return false;
   for (std::uint32_t i = 0; i < count; i++) {
     JSValue item = JS_GetPropertyUint32(ctx, value, i);
     size_t length = 0;
@@ -58,7 +58,7 @@ JSValue capture(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     return JS_ThrowTypeError(ctx, "browser.capture: filename contains a control character");
   std::vector<std::string> rejected;
   if (argc > 3 && !JS_IsUndefined(argv[3]) && !links(ctx, argv[3], rejected))
-    return JS_ThrowTypeError(ctx, "browser.capture: rejected links must be an array of at most 6 https:// URLs of 9..2047 printable bytes");
+    return JS_ThrowTypeError(ctx, "browser.capture: rejected links must be an array of at most 9 https:// URLs of 9..2047 printable bytes");
   const bool resume = argc > 4 && JS_ToBool(ctx, argv[4]) > 0;
   std::string error;
   const auto id = browser_capture::capture(std::move(prefix), std::move(suffix), static_cast<int>(timeout),

@@ -34,7 +34,7 @@ import { formatBytes } from '../state/size.js';
       return "browser";
     }
     if (kind === "direct" || kind === "manifest") return "direct";
-    return kind === "browser" || kind === "datanodes" || kind === "unavailable" || GATED.has(kind) ? "browser" : "page";
+    return kind === "browser" || kind === "akirabox" || kind === "datanodes" || kind === "unavailable" || GATED.has(kind) ? "browser" : "page";
   }
   // The firmware a source needs, from its label ("USA 10.xx Base", "10.xx BackPort 4.xx"): a backport
   // runs from the lowest firmware it names, anything else needs the highest. Null when it names none.
@@ -85,8 +85,7 @@ import { formatBytes } from '../state/size.js';
   var isBackport = ({ label }) => /\bback\s*port\b/i.test(label || "");
   // After the direct hosts, the browser hosts confirmed on the console (Vikingfile, DataNodes, FileKeeper),
   // then MediaFire: its files are often removed (most of the PS4 ones taken from DLPSGAME in October 2026)
-  // and it answers a busy address with HTTP 429. Then the hosts still being tried (AkiraBox, a vault's
-  // other mirrors).
+  // and it answers a busy address with HTTP 429. Then the hosts still being tried (AkiraBox and others).
   var CONFIRMED = /^(?:vik[i1]ngfile|datanodes|filekeeper(?:\.net)?)$/i;
   var hostRank = ({ provider }) => isOverdriveCdn(provider) ? 0 : provider.toLowerCase() === "archive.org" ? 1 : CONFIRMED.test(provider) ? 2 : provider.toLowerCase() === "mediafire" ? 3 : 4;
   var ranked = (release, index) => ({ release, index, rank: [

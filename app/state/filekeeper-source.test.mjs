@@ -23,13 +23,15 @@ function consoleHttp({get, post, head} = {}) {
         'content-disposition': 'attachment; filename="PPSA31246.7z"',
       }};
       if (options.method === 'POST') return post?.() ?? {ok: true, status: 200, headers: {}, url};
+      if (url === release.url) return {ok: true, status: 200, headers: {'content-type': 'text/html'}, text: async () => '<p>Free download</p>'};
+      if (url === gateway) return {ok: true, status: 200, headers: {'content-type': 'text/html'}, text: async () => '<p>Verification required</p>'};
       return get?.() ?? {ok: true, status: 302, headers: {location: gateway}, url};
     }
   };
 }
 
-// The resolver waits FileKeeper's five-second countdown before asking; the test does not.
-const resolve = async http => createSourceResolver({http}).resolve(release);
+// The page starts FileKeeper's countdown; tests inject a wait without delaying execution.
+const resolve = async http => createSourceResolver({http: {request: async (...args) => ({text: async () => '', ...await http.request(...args)})}, wait: async () => {}}).resolve(release);
 const fastResolve = async http => {
   const started = Date.now();
   const answer = await resolve(http);
@@ -40,7 +42,7 @@ const fastResolve = async http => {
 test('the parameters go in the query string, so no request body is needed', async () => {
   const http = consoleHttp();
   const found = await fastResolve(http);
-  const first = http.asked[0];
+  const first = http.asked[1];
   assert.equal(first.method, 'GET');
   assert.match(first.url, /^https:\/\/filekeeper\.net\/ejlzy0u1lrpv\?op=download2&id=ejlzy0u1lrpv&rand=&referer=&method_free=&down_direct=1$/);
   assert.equal(first.body, undefined, 'the first try carries no body at all');
@@ -55,7 +57,7 @@ test('a host that ignores the query string is answered by the form', async () =>
     post: () => ({ok: true, status: 302, headers: {location: gateway}, url: release.url})
   });
   const found = await fastResolve(http);
-  assert.equal(http.asked.length, 3, 'GET, then POST, then the HEAD that proves the file');
+  assert.equal(http.asked.length, 4, 'page GET, query GET, POST, then the HEAD that proves the file');
   const post = http.asked.find(call => call.method === 'POST');
   assert.equal(post.url, release.url);
   assert.equal(post.body, 'op=download2&id=ejlzy0u1lrpv&rand=&referer=&method_free=&down_direct=1');
@@ -70,6 +72,14 @@ test('a refusal from the host is reported, not mistaken for a file', async () =>
   });
   await assert.rejects(fastResolve(http), /Browser verification required/);
   assert.equal(http.asked.filter(call => call.method === 'HEAD').length, 0);
+});
+
+test('a refused query can still use the published POST form', async () => {
+  const http = consoleHttp({
+    get: () => ({ok: false, status: 403, headers: {}}),
+    post: () => ({ok: false, status: 302, headers: {location: gateway}}),
+  });
+  assert.equal((await fastResolve(http)).url, gateway);
 });
 
 test('a redirect whose file is a web page still needs the browser', async () => {

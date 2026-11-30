@@ -3,6 +3,7 @@
 // Read-only browser capture; original corresponding source is recorded in README.md.
 #include "browser_platform.h"
 #ifndef ORBIT_DESKTOP
+#include "browser_metadata.h"
 #include <sys/types.h>
 #include <sys/proc.h>
 #include <sys/user.h>
@@ -15,19 +16,12 @@
 
 /* No private structure offsets, ptrace, writes, code injection or process kills. */
 #define METADATA_LIMIT (4U * 1024U * 1024U)
+static int metadata_query(void *context, void *bytes, size_t *size) {
+    return sysctl(context, 4, bytes, size, NULL, 0);
+}
 static void *query(int kind, int pid, size_t *size) {
     int mib[] = {CTL_KERN, KERN_PROC, kind, pid};
-    *size = 0;
-    if (sysctl(mib, 4, NULL, size, NULL, 0) || !*size || *size > METADATA_LIMIT)
-        return NULL;
-    void *bytes = calloc(1, *size);
-    if (!bytes) return NULL;
-    size_t capacity = *size;
-    if (sysctl(mib, 4, bytes, size, NULL, 0) || *size > capacity) {
-        free(bytes);
-        return NULL;
-    }
-    return bytes;
+    return browser_metadata_snapshot(metadata_query, mib, METADATA_LIMIT, size);
 }
 
 static bool network_name(const char *name, size_t size) {

@@ -6,13 +6,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "browser_scan.h"
-#define BROWSER_CAPTURE_REJECTED_MAX 6
+#define BROWSER_CAPTURE_REJECTED_MAX 9
 #define BROWSER_CAPTURE_STALE_MAX 4096
 typedef struct {
   const char *prefix;   /* The one prefix to scan for; the request's, in anchor mode. */
   const char *filename; /* The expected filename, or the anchor that stands for it. */
   bool anchor;          /* Anchor mode: any file link carrying the anchor, or on a known host. */
-  bool page;            /* Page mode: a Vikingfile file page, /f/<id>, as a LinkVault vault opens it. */
+  bool page;            /* Page mode: capture a VikingFile page first to read its file metadata. */
   /* Links the app already probed and refused this session; the scan passes over them. */
   const char *rejected[BROWSER_CAPTURE_REJECTED_MAX];
   size_t rejected_count;

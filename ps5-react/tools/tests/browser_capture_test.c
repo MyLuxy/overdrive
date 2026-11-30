@@ -18,6 +18,29 @@ static ProbeResult scan(Memory *memory, BrowserMatch *match, uint64_t budget) {
   return probe_scan_region(&reader, 0, memory->length, "https://vikingfile.com/d/");
 }
 int main(void) {
+  {
+    // Orbit Store 1.9.7 ready-button HTML: preserve path escapes, decode
+    // query separators once, and skip old signed links in either encoding.
+    const char *ready = "https://akirabox.com/download/Ab01234567/Game+%2B+PPSA01285.7z?signature=a%2Bb&amp;expiration=4102444800";
+    const char *expected = "https://akirabox.com/download/Ab01234567/Game+%2B+PPSA01285.7z?signature=a%2Bb&expiration=4102444800";
+    for (size_t step = 1; step <= 2; step++) {
+      unsigned char bytes[1024] = {0};
+      for (size_t i = 0; i < strlen(ready); i++) bytes[i * step] = (unsigned char)ready[i];
+      BrowserMatch current = {.prefix = "https://", .filename = "PPSA01285", .anchor = true};
+      assert(browser_match(&current, bytes, (strlen(ready) + 1) * step));
+      assert(!strcmp(current.url, expected));
+    }
+    const char *invalid[] = {
+      "https://akirabox.com/download/Ab01234567/PPSA01285.7z?expiration=1",
+      "https://akirabox.com/download/Ab01234567/PPSA01285.7z?expiration=invalid",
+      "https://akirabox.to/download/Ab01234567/PPSA01285.7z?expiration=9999999999999999999999999999",
+      "https://akirabox.to/download/Ab01234567/PPSA01285.7z?signature=x&amp;amp;expiration=4102444800",
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+      BrowserMatch expired = {.prefix = "https://", .filename = "PPSA01285", .anchor = true};
+      assert(!browser_match(&expired, (const unsigned char *)invalid[i], strlen(invalid[i]) + 1));
+    }
+  }
   const char *url = "https://vikingfile.com/d/Ab01234567/Game%20DLC.pkg";
   BrowserMatch match = {.filename = "Game DLC.pkg"};
   assert(browser_capture_url(match.filename, url));
@@ -185,6 +208,14 @@ int main(void) {
   assert(browser_capture_anchor_url("PPSA01285", "https://A-7.1FICHIER.COM/c1234567890"));
   assert(browser_capture_anchor_url("PPSA01285", "https://tunnel5.dlproxy.uk/Ab3dE6gH/0123456789abcdef0123456789abcdef?sig=k/9+Zq=="));
   assert(browser_capture_anchor_url("PPSA01285", "https://tunnel12.dlproxy.uk/Ab3dE6gH/0123456789abcdef0123456789abcdef?sig=abc"));
+  /* The AkiraBox page must never be returned before its named/opaque download route. */
+  assert(!browser_capture_anchor_url("PPSA02632", "https://akirabox.to/dkD3YZ64lzLQ/file?filename=PPSA02632.7z"));
+  assert(browser_capture_anchor_url("PPSA02632", "https://akirabox.com/download/dkD3YZ64lzLQ/PPSA02632.7z"));
+  assert(browser_capture_anchor_url("PPSA02632", "https://akirabox.to/download/dkD3YZ64lzLQ"));
+  assert(browser_capture_anchor_url("PPSA02632", "https://edge1.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
+  assert(browser_capture_anchor_url("PPSA02632", "https://edge01.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
+  assert(!browser_capture_anchor_url("PPSA02632", "https://edge0x.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
+  assert(!browser_capture_anchor_url("PPSA02632", "https://edge01.fetchio.cc.evil.test/f/0123456789abcdef?sig=abcdefgh12345678"));
   // A page's link to itself is passed over; the file address it hands out is taken.
   const char *page = "<a href=\"https:\\/\\/datanodes.to\\/ywsurrfeqhj2\\/PPSA01285.ffpkg\">"
     "<a class=\"btn\" href=\"https:\\/\\/dl3.datanodes.to\\/d\\/9f3a2b7c\\/PPSA01285.ffpkg\">";

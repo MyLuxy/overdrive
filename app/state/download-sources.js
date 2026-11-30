@@ -1,3 +1,5 @@
+import {createFreeHostResolver} from './free-host-download.js';
+
 // ../pub-game-store/native/state/download-sources.js
 // reconstructed from the esbuild bundle in eboot.bin
 // MODIFIED: archiveRefusal, so an Archive.org 401/403 is a dead link, not a browser check.
@@ -10,10 +12,11 @@
     return { url: value, host: match[2].toLowerCase(), origin: `${match[1].toLowerCase()}://${match[2]}${match[3] || ""}`, path: match[4] || "/" };
   }
   var hosts2 = {
+    akirabox: ["akirabox.com", "akirabox.to"],
     mediafire: ["mediafire.com"],
     buzzheavier: ["buzzheavier.com"],
     vikingfile: ["vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"],
-    datanodes: ["datanodes.to"],
+    datanodes: ["datanodes.to", "datanodes.co"],
     filekeeper: ["filekeeper.net"]
   };
   var isHost = (host2, domain) => host2 === domain || host2.endsWith(`.${domain}`);
@@ -34,6 +37,7 @@
     if (!value) return "unavailable";
     const { host: host2, path } = webURL(value);
     const provider = Object.keys(hosts2).find((name) => hosts2[name].some((domain) => isHost(host2, domain)));
+    if (provider === "akirabox" && /^\/(?:[a-z0-9]{8,32}\/file|download\/[a-z0-9_-]{8,128})(?:[/?#]|$)/i.test(path)) return "akirabox";
     if (provider === "mediafire" && host2.startsWith("download")) return "direct";
     if (provider === "vikingfile" && /^\/d\//.test(path) && !release.browserUrl) return "direct";
     if (provider) return provider;
@@ -68,14 +72,16 @@
   var htmlResponse = (response) => /(?:text\/html|application\/xhtml)/i.test(response.headers?.["content-type"] || "");
   // A wait the queue's cancel ends early: FileKeeper's countdown.
   var pause = (ms, signal) => new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    const finish = () => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
       resolve();
-    });
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish);
+    if (signal?.aborted) finish();
   });
-  var FILEKEEPER_COUNTDOWN_MS = 5e3;
-  function createSourceResolver({ http }) {
+  function createSourceResolver({ http, wait = pause }) {
     async function request(url, options = {}) {
       webURL(url);
       const response = await http.request(url, { maxBytes: 1024 * 1024, ...options });
@@ -91,57 +97,41 @@
       if (response.status >= 300) throw new BrowserRequired(url, "The final file redirects with custom headers. Choose another source.");
       return { url: webURL(response.url || url).url, headers, rejectHtml: true };
     }
-    // FileKeeper's page has no human check: a five-second countdown, then its Free Download button
-    // posts op=download2 with the file's code, and the answer redirects to the file on the host's
-    // gateway (edge01.fetchio.cc today, Datanodes' dlproxy.uk family before it). The page itself
-    // keeps the file in a cookie the engine never hands to the app, so the app asks the file's own
-    // address, /<code>, which needs none, after waiting the countdown out.
-    //
-    // The host reads those parameters from the query string exactly as it reads them from the form
-    // (checked 2026-11-27), so the request that carries no body goes first: a console whose HTTP
-    // client drops or mangles a POST body then still gets its redirect, and a host that ever stops
-    // reading the query string is answered by the form on the second try.
-    async function fileKeeper(url, signal) {
-      const code = /^\/([a-z0-9]{12})(?:[/?]|$)/i.exec(webURL(url).path)?.[1];
-      if (!code) throw new BrowserRequired(url);
-      console.log("[sources] filekeeper", code, "- waiting its countdown, then asking for the file");
-      await pause(FILEKEEPER_COUNTDOWN_MS, signal);
-      if (signal?.aborted) throw new Error("Cancelled.");
-      const form = `op=download2&id=${code}&rand=&referer=&method_free=&down_direct=1`;
-      const page2 = url.split("?")[0];
-      const attempts = [
-        { label: "GET", ask: `${page2}?${form}`, options: { signal, followRedirects: false } },
-        { label: "POST", ask: page2, options: {
-          signal,
-          method: "POST",
-          followRedirects: false,
-          headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: url },
-          body: form
-        } }
-      ];
-      let location2 = "";
-      let last = null;
-      for (const attempt of attempts) {
+    const freeHost = createFreeHostResolver({http, webURL, absolute, attribute, BrowserRequired, pause: wait});
+    async function akiraBox(url, signal) {
+      // /<id>/file is an HTML page (including the current API/Turnstile frontend), not a
+      // bounded binary response. Open its verification directly instead of downloading its HTML.
+      if (!webURL(url).path.startsWith("/download/")) throw new BrowserRequired(url);
+      let candidate = url;
+      for (let redirects = 0; redirects <= 5; redirects++) {
+        let response;
         try {
-          const reply = await request(attempt.ask, attempt.options);
-          const redirect = reply.headers?.location || "";
-          console.log("[sources] filekeeper", attempt.label, "answered HTTP", reply.status,
-            redirect ? `with ${webURL(absolute(redirect, url)).host}` : "without a file");
-          if (redirect) { location2 = redirect; break; }
-          last = new Error("Source unavailable: FileKeeper gave no file. Choose another source.");
+          response = await request(candidate, {
+            signal,
+            method: "GET",
+            headers: { Range: "bytes=0-0" },
+            maxBytes: 8192,
+            followRedirects: false
+          });
         } catch (error) {
-          console.log("[sources] filekeeper", attempt.label, "failed:", error.message);
-          last = error;
+          if (signal?.aborted) throw error;
+          throw new BrowserRequired(url);
         }
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          const location2 = response.headers?.location;
+          if (!location2 || redirects === 5) throw new Error("AkiraBox exceeded its download redirect limit.");
+          candidate = absolute(location2, candidate);
+          continue;
+        }
+        const type = response.headers?.["content-type"] || "";
+        const disposition = response.headers?.["content-disposition"] || "";
+        const range = /^bytes 0-0\/(\d+)$/i.exec(response.headers?.["content-range"] || "");
+        const bytes = Number(range?.[1]) || Number(response.headers?.["content-length"]);
+        if (!response.ok || /html|json|xml|text\//i.test(type) || !disposition || !Number.isSafeInteger(bytes) || bytes <= 0)
+          throw new BrowserRequired(url);
+        return { url: candidate, rejectHtml: true, expectedBytes: bytes };
       }
-      if (!location2) throw last;
-      // The catalog's FileKeeper sizes are rounded (1 GiB for a 1.6 GB file), and the engine holds a
-      // download to its expected size exactly: the file's own length, from the same HEAD, replaces it.
-      const file = absolute(location2, url);
-      const head = await request(file, { method: "HEAD", signal });
-      if (htmlResponse(head) || head.status >= 300) throw new BrowserRequired(url);
-      const bytes = Number(head.headers?.["content-length"]);
-      return { url: webURL(head.url || file).url, rejectHtml: true, ...Number.isSafeInteger(bytes) && bytes > 0 ? { expectedBytes: bytes } : {} };
+      throw new Error("AkiraBox exceeded its download redirect limit.");
     }
     async function resolve2(release, { signal, directURL } = {}) {
       if (directURL) return direct(directURL, signal);
@@ -152,10 +142,11 @@
       // the release then carries the headers to send with it.
       if (kind === "direct") return { url: webURL(url).url, rejectHtml: true, headers: release.headers };
       if (kind === "manifest") throw new Error("Split manifests must be resolved by the queue.");
+      if (kind === "akirabox") return akiraBox(url, signal);
       // Buzzheavier's pages sit behind a Cloudflare check only a browser passes (403 to the app,
-      // 2026-10-17): its file link is captured from the console's browser, as Datanodes' is.
-      if (kind === "browser" || kind === "datanodes" || kind === "buzzheavier") throw new BrowserRequired(url);
-      if (kind === "filekeeper") return fileKeeper(url, signal);
+      // 2026-10-17): its file link is captured from the console's browser.
+      if (kind === "browser" || kind === "buzzheavier") throw new BrowserRequired(url);
+      if (kind === "filekeeper" || kind === "datanodes") return freeHost(url, signal, kind);
       const response = await request(url, { signal });
       const base = response.url || url;
       if (response.headers?.["content-disposition"]?.includes("attachment")) return direct(base, signal);

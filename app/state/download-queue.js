@@ -2,7 +2,7 @@
 // reconstructed from the esbuild bundle in eboot.bin
 // MODIFIED: an Archive.org refusal fails over or fails as a dead link instead of asking for the browser.
 // MODIFIED: an archive the catalog's password doesn't open is tried with the known release passwords.
-// MODIFIED: any provider that needs the console browser (LinkVault's mirrors, Akirabox, Datanodes)
+// MODIFIED: any provider that needs the console browser (Akirabox, Datanodes)
 // has its file link captured from the browser, like Vikingfile's.
 // MODIFIED: an Archive.org download carries the signed-in account's cookies, and signs in again once
 // when the session is refused (archive-account.js).
@@ -123,8 +123,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     "abdo",
   ];
   var PASSWORD_FAILURE = /archive password|RAR5 password|passphrase/i;
-  // A LinkVault page adds its own check and a mirror page before the host's, so a link capture gets
-  // the payload's longest window.
+  // Browser captures get a longer window for providers with extra verification steps.
   var LINK_CAPTURE_SECONDS = 300;
   // Datanodes' dlproxy.uk gateway (FileKeeper's files too) can answer every range HTTP 503 with
   // Retry-After: 60 for a while. The engine honours it, with its connections down to a few, and the
@@ -158,7 +157,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       task.done.then(finish, finish);
     });
   }
-  // Which source opened the browser, for the log: its provider, and the vault or host it opens.
+  // Which source opened the browser, for the log.
   function sourceForLog(source2, browserUrl) {
     let host = "?";
     try {
@@ -2043,8 +2042,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const deadline = Date.now() + (linkPage ? LINK_CAPTURE_SECONDS : 180) * 1e3;
         let metadata = null;
         if (linkPage) {
-          // A vault hides which Vikingfile page it opens, so the capture first takes that page; its
-          // public metadata then names the file exactly, as a direct Vikingfile source's does.
+          // Read the public metadata from the VikingFile page before capturing its named file.
           session.task = browserCapture.capture({ prefix: VIKING_PAGE_PREFIX, suffix: "/", timeoutSeconds: LINK_CAPTURE_SECONDS });
         } else {
           console.log("[browser-capture] reading public file metadata");
@@ -2072,7 +2070,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (linkPage) {
           const page = await session.task.done;
           if (!current()) return;
-          console.log("[browser-capture] the vault opened", page.url, "- reading its public file metadata");
+          console.log("[browser-capture] opened VikingFile page", page.url, "- reading its public file metadata");
           metadata = await describeVikingCapture(http, { ...source2, url: page.url, browserUrl: page.url }, session.cancel.signal);
           if (!current()) return;
           requirePart(linkPageMetadata(source2).part, metadata.filename);
@@ -2130,8 +2128,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         change();
       });
     }
-    /** The same capture for a host whose check only the browser can pass: the vault's mirrors,
-     * Akirabox, Datanodes. The file link appears on the page, or when its download starts, and the
+    /** The same capture for a host whose check only the browser can pass: Akirabox and Datanodes.
+     * The file link appears on the page, or when its download starts, and the
      * browser's memory is read for it: the human never types it. */
     async function captureBrowserLink(job2, source2, session) {
       const current = () => captures.get(job2.id) === session && jobs.includes(job2) && job2.state === "awaiting-browser";
@@ -2139,14 +2137,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       try {
         const anchor = captureAnchor(job2.titleId);
         console.log("[browser-capture] source:", sourceForLog(source2, job2.browserUrl), "- watching any file link carrying", anchor);
-        // A LinkVault record's catalog size is the whole vault's, not the file's: compared with the
-        // captured file it refused the right one every time. Only a direct host's size is evidence.
         const vaulted = webURL(job2.browserUrl).host === "link-vault.org";
         const catalogBytes = vaulted ? null : source2.sizeBytes || null;
         const akiraBox = /(?:^|\.)akirabox\.(?:com|to)$/.test(webURL(job2.browserUrl).host) || vaulted && /#AkiraBox$/.test(job2.browserUrl);
         const akiraPart = akiraBox ? linkPageMetadata(source2).part : null;
-        // A link the probe refuses (a page, an expired route) does not end the session: the payload
-        // scans on past it until the deadline, as Orbit Store 1.3.5 does, up to six refusals. The
+        // A link the probe refuses (a page, an expired route, or an ad) does not end the session:
+        // the payload scans on past it until the deadline, up to nine refusals. The
         // restart resumes from the first pass's fingerprints, so the links that appeared since stay new.
         const deadline = Date.now() + LINK_CAPTURE_SECONDS * 1e3;
         const rejected = [];
@@ -2169,7 +2165,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.captureState = "validating";
           change();
           if (otherSourceLink(result.url, source2)) {
-            if (rejected.length >= 6) throw new Error("Captured link belongs to another source. Reopen the page and retry.");
+            if (rejected.length >= 9) throw new Error("Captured link belongs to another source. Reopen the page and retry.");
             console.log("[browser-capture] passed over", linkForLog(result.url), "- another source's link, scanning on");
             rejected.push(result.url);
             continue;
@@ -2177,13 +2173,25 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           console.log("[browser-capture] link captured:", linkForLog(result.url), "- validating one-byte range");
           let found;
           try {
-            found = await validateCapturedLink(http, result.url, { anchor, sizeBytes: catalogBytes }, session.cancel.signal);
+            // Orbit Store 1.9.7 rechecks a generated link after an eight-second
+            // cooldown: a gateway can publish it before it becomes usable.
+            for (let attempt = 0; ; attempt++) {
+              try {
+                found = await validateCapturedLink(http, result.url, { anchor, sizeBytes: catalogBytes, sourceUrl: job2.browserUrl }, session.cancel.signal);
+                break;
+              } catch (error) {
+                if (!current() || !error.retryable || attempt >= 2 || Date.now() + 8000 >= deadline) throw error;
+                console.log("[browser-capture] gateway not ready; rechecking in eight seconds:", linkForLog(result.url));
+                await wait(8000);
+                if (!current()) return;
+              }
+            }
             // An AkiraBox set's parts are captured one by one, and the part before is still in the
             // browser's memory, on the same host and named for the same game: the file has to be the
             // part this source is.
             if (akiraPart) requirePart(akiraPart, found.filename);
           } catch (error2) {
-            if (!current() || rejected.length >= 6) throw error2;
+            if (!current() || rejected.length >= 9) throw error2;
             console.log("[browser-capture] refused", linkForLog(result.url), "and scanning on:", error2.message);
             rejected.push(result.url);
             continue;
@@ -2194,7 +2202,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             if (!current()) return;
             console.log("[browser-capture] player", accepted ? "accepted it" : "refused it");
             if (!accepted) {
-              if (rejected.length >= 6) throw new Error("None of the captured files was this game's. Reopen the page and retry.");
+              if (rejected.length >= 9) throw new Error("None of the captured files was this game's. Reopen the page and retry.");
               rejected.push(result.url);
               continue;
             }
@@ -2212,6 +2220,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         continueJob(job2, validated.url, {
           url: validated.url,
           expectedBytes: validated.expectedBytes,
+          headers: validated.headers,
           sha256: source2.sha256 || void 0,
           rejectHtml: true
         });
@@ -2400,7 +2409,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           captures.set(id, session);
           job2.captureState = "preparing";
           delete job2.captureError;
-          // A vault's Vikingfile capture takes the vault's longer window, and says so.
+          // Preserve the capture mode while reading the VikingFile page and then its file.
           if (viking && !vikingLinkPage(source2)) delete job2.captureMode;
           else job2.captureMode = "link";
           change();

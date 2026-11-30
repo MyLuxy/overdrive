@@ -1,9 +1,42 @@
-// Adapted from Orbit Store 1.0.1 and 1.3.5 by saawant12 (https://github.com/saawant12/orbit-store-ps5).
+// Adapted from Orbit Store 1.0.1, 1.3.5 and 1.9.7 by saawant12 (https://github.com/saawant12/orbit-store-ps5).
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Read-only browser capture; original corresponding source is recorded in README.md.
 #include "browser_match.h"
 #include "browser_scan.h"
 #include <string.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <time.h>
+/* Adapted from Orbit Store 1.9.7 (GPL-3.0-or-later), current_akira_route.
+ * Ready-button HTML contains &amp; separators and can retain expired links.
+ * Decode the query once; leave the signed path and percent escapes intact. */
+static bool current_akira_route(char *url) {
+    if (strncmp(url, "https://akirabox.com/", 21) &&
+        strncmp(url, "https://akirabox.to/", 20)) return true;
+    char *query = strchr(url, '?');
+    if (!query) return true;
+    char *out = query + 1;
+    for (const char *in = out; *in; in++) {
+        if (!strncmp(in, "&amp;", 5)) { *out++ = '&'; in += 4; }
+        else *out++ = *in;
+    }
+    *out = 0;
+    if (strstr(query, "&amp;")) return false;
+    for (const char *p = query + 1; p && *p;) {
+        if (!strncmp(p, "expiration=", 11)) {
+            for (const char *digit = p + 11; *digit && *digit != '&'; digit++)
+                if (*digit < '0' || *digit > '9') return false;
+            char *end = NULL;
+            errno = 0;
+            long long expiration = strtoll(p + 11, &end, 10);
+            if (errno || end == p + 11 || (*end && *end != '&') ||
+                expiration <= (long long)time(NULL)) return false;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+    return true;
+}
 _Static_assert(sizeof(((BrowserMatch *)0)->url) <= PROBE_MATCH_MAX, "Scanner overlap must cover encoded filenames");
 static bool boundary(unsigned char c) {
     return c == 0 || c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
@@ -92,7 +125,7 @@ static bool rejected(const BrowserMatch *match, const char *candidate) {
 /* Reads one candidate URL after `prefix` and hands it to the mode's validator. */
 static bool scan_prefix(BrowserMatch *match, const unsigned char *bytes, size_t length,
                         const char *prefix, bool anchor) {
-    /* A page names no file, so it is unbound: an old one from an earlier vault is passed over. */
+    /* A page names no file, so it is unbound and previously seen pages are passed over. */
     const size_t plen = strlen(prefix);
     for (size_t step = 1; step <= 2; step++) {
         for (size_t i = 0; (plen + 1) * step <= length && i <= length - (plen + 1) * step; i++) {
@@ -126,24 +159,27 @@ static bool scan_prefix(BrowserMatch *match, const unsigned char *bytes, size_t 
                 }
                 if (boundary(c)) {
                     candidate[j] = 0;
+                    char resolved[sizeof candidate];
+                    memcpy(resolved, candidate, j + 1);
+                    if (anchor && !current_akira_route(resolved)) break;
                     /* A link that spelled a good part of the name, then broke off from it. */
                     size_t agreed = 0;
                     if (name) (void)spelled(match->filename, name, named, &agreed);
                     if (agreed >= 8 && !browser_capture_url(match->filename, candidate)) match->near_misses++;
-                    const int hit = anchor ? browser_capture_anchor_url(match->filename, candidate)
+                    const int hit = anchor ? browser_capture_anchor_url(match->filename, resolved)
                                            : match->page ? (browser_capture_page_url(candidate) ? BROWSER_CAPTURE_UNBOUND : 0)
                                            : !browser_capture_url(match->filename, candidate) ? 0
                                            : *match->filename ? BROWSER_CAPTURE_BOUND : BROWSER_CAPTURE_UNBOUND;
                     const bool unbound = hit == BROWSER_CAPTURE_UNBOUND;
                     if (hit) {
-                        const uint64_t print = unbound ? fingerprint(candidate) : 0;
+                        const uint64_t print = unbound ? fingerprint(resolved) : 0;
                         if (match->baseline) {
                             if (unbound && match->stale && !stale(match, print)) {
                                 if (match->stale_count < BROWSER_CAPTURE_STALE_MAX) match->stale[match->stale_count++] = print;
                                 else match->stale_full = true;
                             }
-                        } else if (!(unbound && match->stale && stale(match, print)) && !rejected(match, candidate)) {
-                            memcpy(match->url, candidate, j + 1);
+                        } else if (!(unbound && match->stale && stale(match, print)) && !rejected(match, resolved)) {
+                            memcpy(match->url, resolved, strlen(resolved) + 1);
                             return true;
                         }
                     }
