@@ -14,9 +14,10 @@ import { useEffect, useState } from 'react';
 import { t } from '../i18n/core.js';
 import { isRecord, readJSON } from './read-json.js';
 import { FileSystem, Http } from '@ps5-react/core';
+import { stateDir } from './state-dir.js';
 
   var API = "https://prosperostore.net/api/v1";
-  var DIR = `${FileSystem.dataDir}/overdrive`;
+  var DIR = stateDir();
   var CACHE = `${DIR}/homebrew.json`;
   var PREFIX = "hb-";
   var MAX_BYTES = 4 * 1024 * 1024;

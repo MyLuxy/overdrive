@@ -4,13 +4,21 @@
 import { useEffect, useState } from 'react';
 import { SAVED_FILES, isRecord, isStringList, readJSON } from './read-json.js';
 import { FileSystem } from '@ps5-react/core';
+import { stateDir } from './state-dir.js';
 
-  var dir = `${FileSystem.dataDir}/overdrive`;
+  // The console empties the title's /download0 sandbox when the app closes, so the lists live
+  // on its disk instead (state-dir.js); a file an older build left in the sandbox is still read
+  // until the next save writes it where it belongs.
+  var dir = stateDir();
+  var legacyDir = `${FileSystem.dataDir}/overdrive`;
   function loadList(name, what) {
     const valid = SAVED_FILES[name] ?? isStringList;
+    const saved = `${dir}/${name}`;
+    const legacy = `${legacyDir}/${name}`;
+    const path = legacyDir !== dir && !FileSystem.exists(saved) && FileSystem.exists(legacy) ? legacy : saved;
     return readJSON(
       FileSystem,
-      `${dir}/${name}`,
+      path,
       valid === isRecord ? {} : [],
       valid,
       (message) => console.log(`overdrive: ${what}: ${message}`)
