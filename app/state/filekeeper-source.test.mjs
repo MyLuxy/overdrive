@@ -42,7 +42,7 @@ test('the parameters go in the query string, so no request body is needed', asyn
   const found = await fastResolve(http);
   const first = http.asked[0];
   assert.equal(first.method, 'GET');
-  assert.match(first.url, /^https:\/\/filekeeper\.net\/ejlzy0u1lrpv\?op=download2&id=ejlzy0u1lrpv&rand=&referer=&method_free=&down_direct=1$/);
+  assert.match(first.url, /^https:\/\/filekeeper\.net\/download\?op=download2&id=ejlzy0u1lrpv&rand=&referer=&method_free=&down_direct=1$/);
   assert.equal(first.body, undefined, 'the first try carries no body at all');
   assert.equal(found.url, gateway);
   assert.equal(found.expectedBytes, 75701293992);
@@ -57,7 +57,7 @@ test('a host that ignores the query string is answered by the form', async () =>
   const found = await fastResolve(http);
   assert.equal(http.asked.length, 3, 'GET, then POST, then the HEAD that proves the file');
   const post = http.asked.find(call => call.method === 'POST');
-  assert.equal(post.url, release.url);
+  assert.equal(post.url, 'https://filekeeper.net/download');
   assert.equal(post.body, 'op=download2&id=ejlzy0u1lrpv&rand=&referer=&method_free=&down_direct=1');
   assert.equal(post.headers.Referer, release.url);
   assert.equal(found.url, gateway);

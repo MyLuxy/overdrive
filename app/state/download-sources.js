@@ -93,14 +93,17 @@
     }
     // FileKeeper's page has no human check: a five-second countdown, then its Free Download button
     // posts op=download2 with the file's code, and the answer redirects to the file on the host's
-    // gateway (edge01.fetchio.cc today, Datanodes' dlproxy.uk family before it). The page itself
-    // keeps the file in a cookie the engine never hands to the app, so the app asks the file's own
-    // address, /<code>, which needs none, after waiting the countdown out.
+    // gateway (edge01.fetchio.cc today, Datanodes' dlproxy.uk family before it).
     //
-    // The host reads those parameters from the query string exactly as it reads them from the form
-    // (checked 2026-11-27), so the request that carries no body goes first: a console whose HTTP
-    // client drops or mangles a POST body then still gets its redirect, and a host that ever stops
-    // reading the query string is answered by the form on the second try.
+    // The page a link names, /<code>, moved to /download in November 2026: it now only redirects
+    // there, and the same query on the old address is answered 403, which read as a browser check.
+    // The parameters go to /download itself, whose id query names the file; no cookie is involved
+    // (checked 2026-11-30: /download?op=download2&id=<code> … -> 302 edge01.fetchio.cc).
+    //
+    // The host reads those parameters from the query string exactly as it reads them from the form,
+    // so the request that carries no body goes first: a console whose HTTP client drops or mangles a
+    // POST body then still gets its redirect, and a host that ever stops reading the query string is
+    // answered by the form on the second try.
     async function fileKeeper(url, signal) {
       const code = /^\/([a-z0-9]{12})(?:[/?]|$)/i.exec(webURL(url).path)?.[1];
       if (!code) throw new BrowserRequired(url);
@@ -108,10 +111,10 @@
       await pause(FILEKEEPER_COUNTDOWN_MS, signal);
       if (signal?.aborted) throw new Error("Cancelled.");
       const form = `op=download2&id=${code}&rand=&referer=&method_free=&down_direct=1`;
-      const page2 = url.split("?")[0];
+      const ask = `${webURL(url).origin}/download`;
       const attempts = [
-        { label: "GET", ask: `${page2}?${form}`, options: { signal, followRedirects: false } },
-        { label: "POST", ask: page2, options: {
+        { label: "GET", ask: `${ask}?${form}`, options: { signal, followRedirects: false } },
+        { label: "POST", ask, options: {
           signal,
           method: "POST",
           followRedirects: false,
