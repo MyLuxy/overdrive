@@ -49,7 +49,10 @@ import { formatBytes } from './size.js';
           return;
         }
         said.push(`${name}: v${release.tag_name.replace(/^v/, "")}`);
-        found.push({ version: release.tag_name.replace(/^v/, ""), notes: release.body || "", url: file.browser_download_url, size: file.size, sha256 });
+        // GitHub release descriptions use CRLF. The bitmap text renderer treats
+        // LF as a line break; a remaining CR can appear as a missing-glyph '?'.
+        const notes = typeof release.body === "string" ? release.body.replace(/\r\n?/g, "\n") : "";
+        found.push({ version: release.tag_name.replace(/^v/, ""), notes, url: file.browser_download_url, size: file.size, sha256 });
       });
       log(said.join("; "));
       return found.reduce((best, item) => (!best || newer(item.version, best.version) ? item : best), null);

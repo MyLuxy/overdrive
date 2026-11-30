@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - update release-note line endings
+
+- Normalize CRLF and lone CR in GitHub/GitLab release descriptions to LF before
+  displaying them. Carriage returns no longer reach the bitmap renderer as
+  missing-glyph question marks at the ends of release-note lines. Keep the
+  update dialog's existing line limit and preserve actual question marks.
+
 ## Unreleased - provider resolution and capture
 
 - Adapt Orbit Store 1.9.7's AkiraBox ready-link query normalization and expiry

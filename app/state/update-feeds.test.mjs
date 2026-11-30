@@ -9,10 +9,10 @@ const {createUpdater} = await import('./updater.js');
 
 const FEEDS = [{name: 'github', url: 'https://github.test/latest'}, {name: 'gitlab', url: 'https://gitlab.test/feed.json'}];
 
-function release(tag, {asset = 'update.zip', digest = `sha256:${'a'.repeat(64)}`} = {}) {
+function release(tag, {asset = 'update.zip', digest = `sha256:${'a'.repeat(64)}`, body = `notes of ${tag}`} = {}) {
   return {
     tag_name: tag,
-    body: `notes of ${tag}`,
+    body,
     assets: [{name: asset, size: 32_827_690, digest, browser_download_url: `https://gitlab.test/${tag}/${asset}`}],
   };
 }
@@ -86,4 +86,21 @@ test('an asset called otherwise is not the update', async () => {
     [FEEDS[1].url]: new Error('offline'),
   }).check();
   assert.equal(update, null);
+});
+
+test('release notes from either feed use renderer-safe line breaks and preserve real punctuation', async () => {
+  for (const selected of FEEDS) {
+    for (const newline of ['\r\n', '\r', '\n']) {
+      const body = ['What changed?', '- Fixed downloads.', '', 'Caffè, perché?'].join(newline);
+      const update = await updater(Object.fromEntries(FEEDS.map(feed => [feed.url,
+        feed === selected ? release('v1.1.2', {body}) : new Error('offline')]))).check();
+      assert.equal(update.notes, 'What changed?\n- Fixed downloads.\n\nCaffè, perché?');
+    }
+  }
+});
+
+test('missing release descriptions stay empty for the dialog fallback', async () => {
+  const update = await updater({[FEEDS[0].url]: release('v1.1.2', {body: null}),
+    [FEEDS[1].url]: new Error('offline')}).check();
+  assert.equal(update.notes, '');
 });
