@@ -4,7 +4,7 @@
 import { sourceKind, webURL } from './download-sources.js';
 
   var VIKING_PREFIX = "https://vikingfile.com/d/";
-  // The file page a LinkVault vault opens; the capture's page mode returns it.
+  // VikingFile's public file page; page mode returns it so its metadata can be read.
   var VIKING_PAGE_PREFIX = "https://vikingfile.com/f/";
   var VIKING_PREFIXES = [VIKING_PREFIX, "https://vik1ngfile.site/d/", "https://vik1ngf1le.online/d/"];
   var vikingPath = (url) => {
@@ -126,7 +126,7 @@ import { sourceKind, webURL } from './download-sources.js';
       catalogBytes: release.sizeBytes || null
     };
   }
-  // A vault's record may stand for one part of a set; the page it opened has to be that part.
+  // A provider record may stand for one part of a set; the page has to be that part.
   function requirePart(part, filename) {
     if (part && !new RegExp(`part[\\s._-]*0*${part}(?!\\d)`, "i").test(filename))
       throw new Error(`Captured file is not part ${part}. Reopen the page and download that part.`);

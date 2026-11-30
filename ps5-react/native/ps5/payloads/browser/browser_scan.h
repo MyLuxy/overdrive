@@ -14,8 +14,7 @@
  * Datanodes' dlproxy.uk gateway with a 598-character token and a signature, about 675 bytes. */
 #define PROBE_MATCH_MAX 2048U
 /* Cumulative reads, not resident memory: enough to keep scanning through the whole verification
- * window at about 8 MiB/s, a late human verification included (Orbit Store 1.3.5). A LinkVault
- * page adds its own check and a mirror before the host's, so the window is up to 300 s. */
+ * window at about 8 MiB/s, including a late human verification (Orbit Store 1.3.5). */
 #define PROBE_READ_DELAY_NS 8000000L
 #define PROBE_SESSION_BUDGET (3ULL * 1024ULL * 1024ULL * 1024ULL)
 typedef struct {

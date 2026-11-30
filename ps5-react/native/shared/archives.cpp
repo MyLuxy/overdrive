@@ -871,12 +871,14 @@ void run(const std::shared_ptr<Job>& pointer) {
     // Staging a streamed run of the same set left is this task's own too.
     const bool own = recorded && (owner == "P5ST001:" + identity + "\n" || owner == "P5ST001:" + stream_identity(request) + "\n");
     if (!abandoned && !own) {
+      // Only recorded staging can be recognized as belonging to an earlier session. Preserve
+      // unrecorded, nonempty directories rather than treating unrelated files as stale output.
       // Staging that names another run of these inputs was left by an earlier session: this process
       // extracts one archive at a time, on the staging of its own attempt, so nothing else writes
       // here. The parts changed since (a set renamed after its download) or the console restarted,
       // and the files can never be reused. It is cleared instead of blocking every retry with
       // something the player would have to delete by hand (issue #110).
-      if (attempt) {
+      if (attempt || !recorded) {
         fail(job, "Staging belongs to another extraction; files preserved.");
         return;
       }

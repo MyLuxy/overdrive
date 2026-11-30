@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - temporarily pause FileKeeper and DataNodes
+
+- Add explicit provider switches in `app/state/paused-hosts.js`, keeping both
+  providers' records, passwords, resolvers and capture code available to restore.
+- Exclude their sources and Browse filters, and choose recommendations from
+  enabled sources. Treat user-verified AkiraBox alongside VikingFile in host ranking.
+
 ## Unreleased - update release-note line endings
 
 - Normalize CRLF and lone CR in GitHub/GitLab release descriptions to LF before

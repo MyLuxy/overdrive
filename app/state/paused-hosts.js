@@ -1,11 +1,31 @@
-// Browser hosts are paused, except Vikingfile, while each one is tested on the console on its own
-// (2026-10-16): a source that needs the console's browser is left out of every game when the
-// game's sources load, its host out of Browse's host filter, and a game left with no other host
-// out of the catalog (state/catalog.js). Nothing is removed from the catalog data; false brings
-// every one of them back. Archive.org stays, its /details/ pages too.
+// Shared provider availability for release lists, recommendations and Browse filters.
+// Source records, resolver code and capture support remain intact when a provider is paused.
 
 import { sourceKind, webURL } from './download-sources.js';
 import { vikingLinkPage } from './viking-capture.js';
+
+  // Set either value to true and rebuild to restore that provider.
+  // These switches apply even when the general browser-host pause is disabled.
+  const PROVIDER_ENABLED = { filekeeper: false, datanodes: false };
+  function providerKey(value) {
+    const name = String(value || "").trim().toLowerCase().replace(/^www\./, "");
+    if (/^(?:filekeeper(?:\.net)?|filek)$/.test(name) || name.endsWith(".filekeeper.net")) return "filekeeper";
+    if (/^datanodes(?:\.(?:to|co))?$/.test(name) || /\.datanodes\.(?:to|co)$/.test(name)) return "datanodes";
+    return name;
+  }
+  function providerPaused(release) {
+    const names = [release.provider, release.flow];
+    for (const url of [release.browserUrl, release.url, release.manifestUrl]) {
+      if (!url) continue;
+      try {
+        const host = webURL(url).host;
+        names.push(host);
+        if (host.replace(/^www\./, "") === "link-vault.org")
+          names.push(url.split("#")[1] || (release.label || "").split(" - ").pop());
+      } catch {}
+    }
+    return names.some(name => String(name || "").split('+').some(value => PROVIDER_ENABLED[providerKey(value)] === false));
+  }
 
   var PAUSE_BROWSER_HOSTS = true;
   // Taken out of the pause one at a time, as each is tested (2026-10-16: DataNodes and FileKeeper,
@@ -45,6 +65,7 @@ import { vikingLinkPage } from './viking-capture.js';
     "1024terabox"
   ]);
   function pausedSource(release) {
+    if (providerPaused(release)) return true;
     if (disabled(release)) return true;
     if (!PAUSE_BROWSER_HOSTS) return false;
     let kind;
@@ -56,6 +77,6 @@ import { vikingLinkPage } from './viking-capture.js';
     if (kind === "vikingfile" || vikingLinkPage(release) || /archive\.org$/i.test(release.provider || "") || testing(release)) return false;
     return kind === "browser" || kind === "datanodes" || kind === "buzzheavier";
   }
-  var pausedFilter = (host) => DISABLED_FILTERS.has(host) || PAUSE_BROWSER_HOSTS && PAUSED_FILTERS.has(host);
+  var pausedFilter = (host) => PROVIDER_ENABLED[providerKey(host)] === false || DISABLED_FILTERS.has(host) || PAUSE_BROWSER_HOSTS && PAUSED_FILTERS.has(host);
 
-export { pausedFilter, pausedSource };
+export { PROVIDER_ENABLED, pausedFilter, pausedSource };

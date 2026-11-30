@@ -87,7 +87,7 @@ int main(void) {
     resume = true;
   }
   /* A whole-scheme prefix asks for anchor mode: any file link that carries the anchor (the game's
-   * title id), or any file link on a known file host, wherever the page leads. */
+   * title id), or any verified file route, wherever the page leads. */
   const bool anchor = !strcmp(prefix, "https://");
   const bool page = !strcmp(prefix, "https://vikingfile.com/f/");
   if (!anchor && !page && strcmp(prefix, "https://vikingfile.com/d/")) return fail("Invalid capture request.");

@@ -161,7 +161,6 @@ import { FileSystem, Image } from '@ps5-react/core';
     ranoz: "Ranoz",
     transfer: "Transfer.it",
     akirabox: "AkiraBox",
-    "link-vault.org": "LinkVault",
     "rootz.so": "Rootz"
   };
   var MIN_HOST_GAMES = 20;

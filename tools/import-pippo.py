@@ -169,7 +169,7 @@ BACKPORT_GROUPS = ("backport", "backport4xx", "backport7xx", "fpkg_backport")
 # The order a game's records are listed in, and the order duplicates are dropped.
 GROUP_ORDER = ("files", "standard", "fpkg", "fpkg_standard", "backport", "backport4xx",
                "backport7xx", "fpkg_backport", "dump", "dlc", "fix")
-MIRROR_ORDER = ("akia", "viki", "data", "filek", "vault", "buzz", "filed")
+MIRROR_ORDER = ("akia", "viki", "data", "filek", "buzz", "filed")
 # provider, flow, label suffix, catalog "providers" key. The label suffix has to
 # start with the provider's first four letters: app/game/sources.js edition()
 # strips it back off to leave the edition text.
@@ -190,9 +190,8 @@ HOSTS = {
 # one, so the mirror, not the host, names the source (the catalog's own
 # link-vault.org records read "Dump - DataNodes" for exactly that reason).
 LINKVAULT = "link-vault.org"
-# Only Pippo's VikingFile links are imported, directly or behind a vault: VikingFile is the one
-# mirror the console's capture names exactly (2026-10-16, the user's call). The rest - AkiraBox,
-# DataNodes, FileKeeper, FileDitch, DataVaults - could not be told to work, so they are left out.
+# Only direct Pippo VikingFile links are imported. LinkVault pages are no longer useful on-console;
+# its nested mirror links and the other Pippo hosts are left out.
 KEPT_MIRRORS = ("VikingFile",)
 # Links Pippo still lists whose file the host has deleted, checked by hand and taken out of
 # the catalog (2026-10-17): an import must not bring them back.
@@ -236,7 +235,7 @@ COVERS_DIRNAME = "covers"
 # counts the link fields of games that name a title id (one game in the input
 # names none, and is skipped); "new" counts the records this tool writes: 1427 of
 # every mirror on 2026-10-15, 132 since only VikingFile is kept (2026-10-16).
-EXPECTED = {"fields": 4705, "undecryptable": 1, "present": 3276, "duplicate": 1, "new": 132, "absent_games": 26}
+EXPECTED = {"fields": 4705, "undecryptable": 1, "present": 3276, "duplicate": 1, "new": 51, "absent_games": 26}
 # absent_games is reported but not compared: the import itself takes it to 0, which
 # says nothing about the input file. Every other count comes from the input and the
 # other sources alone, so the import leaves them where they were.
@@ -587,20 +586,21 @@ def build_plan(args):
                 info["duplicate"] += 1
                 continue
             seen.add((title_id, url))
+            if host == LINKVAULT:
+                info["left_out"]["LinkVault"] += 1
+                continue
             provider, flow, default_owner, key = spec
-            fragment = url.split("#", 1)[1] if "#" in url else ""
-            inner = INNER_MIRRORS.get(fragment) if host == LINKVAULT else None
-            if (inner or default_owner) not in KEPT_MIRRORS:
-                info["left_out"][inner or default_owner] += 1
+            if default_owner not in KEPT_MIRRORS:
+                info["left_out"][default_owner] += 1
                 continue
             info["groups"][group] += 1
             info["hosts"][host] += 1
-            info["owners"][inner or default_owner] += 1
+            info["owners"][default_owner] += 1
             info["keys"][key] += 1
             by_title[title_id].append({
                 "title": title_id, "group": group, "mirror": mirror, "url": url,
                 "provider": provider, "flow": flow, "key": key,
-                "label": label_for(group, tags, provider, inner or default_owner, inner is None),
+                "label": label_for(group, tags, provider, default_owner, True),
             })
 
     records = {}

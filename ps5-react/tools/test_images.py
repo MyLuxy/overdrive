@@ -97,11 +97,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def compile_client(directory):
     binary = directory / "client"
+    allocator_flags = [] if sys.platform == "darwin" else ["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc", "-lcrypto"]
     subprocess.run(["clang++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
                     "-I", str(ROOT / "native/shared"), "-I", str(stb_image()),
                     str(ROOT / "tools/tests/image_client.cpp"), str(ROOT / "native/shared/image_loader.cpp"),
                     str(ROOT / "native/shared/network.cpp"), str(ROOT / "native/desktop/network_platform.cpp"),
-                    "-lcurl", "-o", str(binary)], check=True)
+                    *allocator_flags, "-lcurl", "-o", str(binary)], check=True)
     return binary
 
 

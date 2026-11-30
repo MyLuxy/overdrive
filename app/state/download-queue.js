@@ -164,7 +164,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       host = webURL(browserUrl).host;
     } catch {
     }
-    return `${source2.provider || sourceKind(source2) || "?"} at ${host}${host.endsWith("link-vault.org") ? " (LinkVault)" : ""}`;
+    return `${source2.provider || sourceKind(source2) || "?"} at ${host}`;
   }
   // A host's web page is kilobytes; a file this big with no known headers is the game itself.
   var WEB_PAGE_BYTES = 4 * 1024 ** 2;
@@ -2137,9 +2137,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       try {
         const anchor = captureAnchor(job2.titleId);
         console.log("[browser-capture] source:", sourceForLog(source2, job2.browserUrl), "- watching any file link carrying", anchor);
-        const vaulted = webURL(job2.browserUrl).host === "link-vault.org";
-        const catalogBytes = vaulted ? null : source2.sizeBytes || null;
-        const akiraBox = /(?:^|\.)akirabox\.(?:com|to)$/.test(webURL(job2.browserUrl).host) || vaulted && /#AkiraBox$/.test(job2.browserUrl);
+        const catalogBytes = source2.sizeBytes || null;
+        const akiraBox = /(?:^|\.)akirabox\.(?:com|to)$/.test(webURL(job2.browserUrl).host);
         const akiraPart = akiraBox ? linkPageMetadata(source2).part : null;
         // A link the probe refuses (a page, an expired route, or an ad) does not end the session:
         // the payload scans on past it until the deadline, up to nine refusals. The

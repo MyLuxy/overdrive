@@ -4,6 +4,7 @@
 import { t } from '../i18n/core.js';
 import { archiveAccount } from '../state/archive-account.js';
 import { sourceKind } from '../state/download-sources.js';
+import { pausedSource } from '../state/paused-hosts.js';
 import { isPs5Package } from '../state/firmware.js';
 import { isDlc, isPatchOnly } from '../state/release-sets.js';
 import { formatBytes } from '../state/size.js';
@@ -83,10 +84,10 @@ import { formatBytes } from '../state/size.js';
   var GROUP_RANK = { direct: 0, page: 1, browser: 2, unavailable: 3 };
   var HEALTH_RANK = { ok: 0, flaky: 2 };
   var isBackport = ({ label }) => /\bback\s*port\b/i.test(label || "");
-  // After the direct hosts, the browser hosts confirmed on the console (Vikingfile, DataNodes, FileKeeper),
+  // After the direct hosts, prefer the browser hosts confirmed on the console (VikingFile and AkiraBox),
   // then MediaFire: its files are often removed (most of the PS4 ones taken from DLPSGAME in October 2026)
-  // and it answers a busy address with HTTP 429. Then the hosts still being tried (AkiraBox and others).
-  var CONFIRMED = /^(?:vik[i1]ngfile|datanodes|filekeeper(?:\.net)?)$/i;
+  // and it answers a busy address with HTTP 429. Then the other available hosts.
+  var CONFIRMED = /^(?:vik[i1]ngfile|akirabox)$/i;
   var hostRank = ({ provider }) => isOverdriveCdn(provider) ? 0 : provider.toLowerCase() === "archive.org" ? 1 : CONFIRMED.test(provider) ? 2 : provider.toLowerCase() === "mediafire" ? 3 : 4;
   var ranked = (release, index) => ({ release, index, rank: [
     isDlc(release) ? 1 : 0,
@@ -104,11 +105,14 @@ import { formatBytes } from '../state/size.js';
   ] });
   var compare = (a, b) => a.rank.reduce((order, value, i) => order || value - b.rank[i], 0) || a.index - b.index;
   function preferredRelease(releases) {
-    return releases.map(ranked).sort(compare)[0]?.index ?? 0;
+    return releases.map((release, index) => ({release, index}))
+      .filter(({release}) => !pausedSource(release))
+      .map(({release, index}) => ranked(release, index)).sort(compare)[0]?.index ?? -1;
   }
   function sourceSections(releases) {
     const sections = ["direct", "page", "browser", "dlc", "unavailable"].map((group) => ({ group, items: [] }));
     releases.forEach((release, index) => {
+      if (pausedSource(release)) return;
       const { group } = describeSource(release);
       const into = group !== "unavailable" && isDlc(release) ? "dlc" : group;
       sections.find((section) => section.group === into).items.push({ release, index });

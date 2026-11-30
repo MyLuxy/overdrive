@@ -74,15 +74,13 @@ import { webURL } from './download-sources.js';
     ["datanodes.to", "datanodes.co"], ["datavaults.co"], ["filekeeper.net"], ["buzzheavier.com"], ["1fichier.com"],
     ["fileditchfiles.st", "theditch.st"], ["gofile.io"], ["rootz.so"]
   ];
-  var VAULT_MIRRORS = { VikingFile: "vikingfile.com", AkiraBox: "akirabox.com", DataNodes: "datanodes.to", DataVaults: "datavaults.co", FileKeeper: "filekeeper.net", Filek: "filekeeper.net", FileDitch: "fileditchfiles.st" };
   var hostFamily = (host) => SOURCE_HOSTS.find((domains) => domains.some((domain) => host === domain || host.endsWith(`.${domain}`)));
   function otherSourceLink(url, source) {
     try {
       const family = hostFamily(webURL(plainLink(url)).host.toLowerCase());
       if (!family) return false;
       const page = source.browserUrl || source.url;
-      let host = webURL(page).host.toLowerCase();
-      if (host === "link-vault.org") host = VAULT_MIRRORS[page.split("#")[1] || (source.label || "").split(" - ").pop()] || "";
+      const host = webURL(page).host.toLowerCase();
       const chosen = hostFamily(host);
       return Boolean(chosen) && chosen !== family;
     } catch {
