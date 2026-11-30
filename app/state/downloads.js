@@ -14,10 +14,11 @@ import { consoleRoots } from './roots.js';
 import { createShadowMountProbe } from './shadowmount.js';
 import { createPkgHelper } from './pkg-helper.js';
 import { Archives, BrowserCapture, DownloadFormats, Downloads, FileSystem, Http, Linking, Notifications, Packages, Platform, Power } from '@ps5-react/core';
+import { titleDir } from './state-dir.js';
 
   var instance;
   var mocked = () => Platform.OS !== "ps5" && FileSystem.exists(`${FileSystem.dataDir}/overdrive/mock-downloads`);
-  var stateDir = Platform.OS === "ps5" ? "/data/ps5-react/PPSA99058/queue" : void 0;
+  var stateDir = Platform.OS === "ps5" ? `${titleDir()}/queue` : void 0;
   var downloadQueue = () => instance ?? (instance = mocked() ? createMockDownloadQueue() : createDownloadQueue({
     fs: FileSystem,
     archives: Archives,

@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { downloadQueue, storageRoots } from './downloads.js';
 import { locateInstall } from './install-location.js';
+import { stateDir } from './state-dir.js';
 import { createUpdater } from './updater.js';
 import { VERSION } from '../version.js';
 import { Archives, Downloads, FileSystem, Http, Platform } from '@ps5-react/core';
@@ -48,7 +49,7 @@ import { Archives, Downloads, FileSystem, Http, Platform } from '@ps5-react/core
       version: VERSION,
       feeds: FEEDS,
       asset: assetFor(install),
-      marker: `${FileSystem.dataDir}/overdrive/pending-image.json`,
+      marker: `${stateDir()}/pending-image.json`,
       ...install
     });
   }
