@@ -1,7 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
-// Native API contract (ABI v21) between the hosts and `@ps5-react/core`. The input actions hosts
+// Native API contract (ABI v22) between the hosts and `@ps5-react/core`. The input actions hosts
 // pass to `__ps5ReactDispatch` are a separate contract with its own version (runtime/js/input.js).
 //
 // host_api.cpp (shared) installs `globalThis.__ps5ReactNative` through
@@ -12,6 +12,9 @@
 //
 // JavaScript shape (runtime/js/native.js wraps it):
 //   platform                       'ps5' | 'desktop'
+//   headless                       ABI v22; true in the renderer-free service host only
+//   packages.startService()        ABI v22; loader task ID for bundled overdrive-service.elf;
+//                                  pollHelper() reports ready/failed, as for startHelper
 //   fs.readDir(path)               [{name, isDirectory, isFile, size, modified, device, inode}]
 //   fs.stat(path)                  {name, isDirectory, isFile, size, modified, device, inode} | null
 //                                  device/inode are decimal strings, preserving 64-bit IDs
@@ -86,11 +89,14 @@
 //                                  the console's install service (PS5 only, needs the payload loader on 9021);
 //                                  ABI v20: `path` may be an http(s) link the console downloads itself, with
 //                                  a PS4 package's `contentId`
-//   packages.proxy(url, total, file, token, port) ABI v21; {url, localUrl, token, port}: `url` (`total`
+//   packages.proxy(url, total, file, token, port, headerLines?) {url, localUrl, token, port}: `url` (`total`
 //                                  bytes) served for the console's queue at the LAN address and on
 //                                  127.0.0.1, HEAD answered here, GET ranges fetched from `url`; works while
 //                                  the app runs; an earlier token and port ask for the same link (pkg_proxy.hpp)
-//   packages.proxyStats()          [{token, total, delivered, requests, idleMs}] of the links served
+//                                  optional LF-separated origin header lines; proxyHeaders=true advertises support.
+//                                  Credentials disable automatic redirects; each range is validated before use.
+//   packages.proxyStats()          [{token, total, delivered, unique, requests, idleMs, gets, asked}];
+//                                  unique counts the union of delivered byte ranges, delivered includes retries
 //   packages.proxyRemove(token)    forgets one link
 //   packages.startHelper(port, secret, log) ABI v21; task ID: sends pkg-helper.elf, the same server as a
 //                                  payload that outlives the app, to the loader on 9021 (PS5 only)

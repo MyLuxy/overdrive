@@ -35,6 +35,8 @@ function host() {
  */
 
 export const Platform = {
+  /** ABI v22: true only in the independent renderer-free service host. */
+  get isHeadless() { return host().headless === true; },
   /** @returns {'ps5' | 'desktop'} */
   get OS() { return host().platform; },
   /**
@@ -536,7 +538,7 @@ export const Archives = Object.freeze({
  * package's `contentId`; it completes once the title is playable. Cancelling stops reporting only.
  * `url` in place of `path` (ABI v20) hands an http(s) link to the console's own download queue, which
  * fetches and installs it in the background; a PS4 package needs its `contentId`.
- * `proxy({url, total, file, token, port})` (ABI v21) serves `url` for that queue and returns
+ * `proxy({url, total, file, token, port, headers})` serves `url` for that queue and returns
  * `{url, localUrl, token, port}`: `url` on the console's LAN address (empty without one), `localUrl` on
  * 127.0.0.1. The HEAD the console asks first is answered by the app, from `total`, and each GET range
  * is fetched from `url`. It is for a link whose origin refuses that HEAD (a pre-signed S3 or R2 link),
@@ -544,12 +546,23 @@ export const Archives = Object.freeze({
  * link again. `proxyStats()` lists what the console fetched of each, `proxyRemove(token)` forgets one.
  */
 export const Packages = Object.freeze({
+  /** Starts the bundled independent service through the PS5 ELF loader. */
+  async startService() {
+    const id = host().packages.startService();
+    return waitForHelper(id, 'Packages.startService');
+  },
   install({path, url, name = '', contentId = ''}) {
     const id = host().packages.install(url ?? path, name, contentId);
     return networkTask(id, 'Packages.install', url ?? path, 'packages');
   },
-  proxy({url, total, file = '', token = '', port = 0}) {
-    return host().packages.proxy(url, total, file, token, port);
+  proxy({url, total, file = '', token = '', port = 0, headers = {}}) {
+    const block = Object.entries(headers).map(([name, value]) => {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(String(value)))
+        throw new Error('Packages.proxy: invalid origin header');
+      return `${name}: ${value}\n`;
+    }).join('');
+    if (block && host().packages.proxyHeaders !== true) throw new Error('Packages.proxy: this host cannot forward origin headers');
+    return host().packages.proxy(url, total, file, token, port, block);
   },
   proxyStats() {
     return host().packages.proxyStats();
@@ -564,15 +577,33 @@ export const Packages = Object.freeze({
    */
   async startHelper({port = 0, secret, log = ''}) {
     const id = host().packages.startHelper(port, secret, log);
-    for (;;) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      const done = host().packages.pollHelper().find(item => item.id === id);
-      if (!done) continue;
-      if (done.state === 'ready') return {port: done.port};
-      throw new Error(`Packages.startHelper: ${done.error}`);
-    }
+    return waitForHelper(id, 'Packages.startHelper');
   },
 });
+
+// Poll once for all loader requests. Independent callers must not consume and discard
+// another request's terminal snapshot (service startup and PKG helper can overlap).
+const helperWaiters = new Map();
+let helperTimer = null;
+function waitForHelper(id, call) {
+  const result = new Promise((resolve, reject) => helperWaiters.set(id, {resolve, reject, call}));
+  helperTimer ??= setInterval(() => {
+    try {
+      for (const done of host().packages.pollHelper()) {
+        const waiter = helperWaiters.get(done.id);
+        if (!waiter) continue;
+        helperWaiters.delete(done.id);
+        if (done.state === 'ready') waiter.resolve({port: done.port});
+        else waiter.reject(new Error(`${waiter.call}: ${done.error}`));
+      }
+    } catch (error) {
+      for (const waiter of helperWaiters.values()) waiter.reject(error);
+      helperWaiters.clear();
+    }
+    if (!helperWaiters.size) { clearInterval(helperTimer); helperTimer = null; }
+  }, 100);
+  return result;
+}
 
 /**
  * UDP broadcast on the local network, for finding services that answer one (Jellyfin and Emby on

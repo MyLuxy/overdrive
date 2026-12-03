@@ -3,7 +3,7 @@
 
 import '../assets/Inter-Regular.ttf';
 import { jsx, jsxs } from 'react/jsx-runtime';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useT } from '../i18n/index.js';
 import { Keyboard } from '../search/Keyboard.jsx';
 import { Button2 } from '../ui/Button.jsx';
@@ -13,15 +13,19 @@ import { FocusScope, Text, View } from '@ps5-react/core';
     const t2 = useT();
     const [value, setValue] = (0, useState)(initial);
     const [error2, setError] = (0, useState)("");
+    const pending = (0, useRef)(false);
     // A password is entered here too (Archive.org, 2026-10-25): the field shows its length, never it.
     const shown = secret ? value ? "\u2022".repeat(Math.min(value.length, 32)) : t2("urlDialog.empty") : value.slice(-180) || t2("urlDialog.empty");
-    const done = () => {
+    const done = async () => {
+      if (pending.current) return;
+      pending.current = true;
+      setError("");
       try {
-        submit(value);
-        onClose();
+        await submit(value);
+        await onClose();
       } catch (failure) {
         setError(failure.message);
-      }
+      } finally { pending.current = false; }
     };
     return (
       // A modal: actions the keyboard leaves (L1/R1, Square outside it) stop here instead of reaching the page.

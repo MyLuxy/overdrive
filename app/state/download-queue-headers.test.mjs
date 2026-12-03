@@ -175,6 +175,9 @@ for (const password of [
   'Kupo! Kupo! Kupo!', 'www.[DLPSGAME.COM]', 'Darksoftware', 'Superpsx',
   '21218', '34086', '31885', '28617', '20662', '26698', '18622', '22053',
   '28465', '06981', '20246', '34577', '21006', 'abdo',
+  '05925', '09599', '14346', '17062', '17175', '17882', '18126',
+  '19594', '21004', '21111', '25287', '26175', '27099', '27182',
+  '27681', '29413', '35381', '36222', '36628', '37566', '37954', 'PPSA18176',
 ]) {
   test(`an archive without password metadata retries the published password ${password}`, async () => {
     const fixture = harness({parts: true, acceptedPassword: password});

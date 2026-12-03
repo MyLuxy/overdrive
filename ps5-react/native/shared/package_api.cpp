@@ -4,6 +4,7 @@
 #include "host_api.hpp"
 #include "packages.hpp"
 #include "pkg_proxy.hpp"
+#include "pkg_http.hpp"
 #include <climits>
 #include <cstring>
 
@@ -24,12 +25,12 @@ bool package_path(JSContext* ctx, JSValueConst value, std::string& out) {
   return ok;
 }
 // ABI v20: an http(s) link, which the console's own download queue fetches and installs.
-bool package_link(JSContext* ctx, JSValueConst value, std::string& out) {
+bool package_link(JSContext* ctx, JSValueConst value, std::string& out, std::size_t limit = 1000) {
   if (!JS_IsString(value)) return false;
   std::size_t length = 0;
   const char* input = JS_ToCStringLen(ctx, &length, value);
   if (!input) return false;
-  bool ok = length < 1000 && (!std::strncmp(input, "https://", 8) || !std::strncmp(input, "http://", 7));
+  bool ok = length <= limit && (!std::strncmp(input, "https://", 8) || !std::strncmp(input, "http://", 7));
   for (std::size_t i = 0; ok && i < length; ++i) ok = static_cast<unsigned char>(input[i]) > ' ' && input[i] != 0x7F;
   if (ok) out.assign(input, length);
   JS_FreeCString(ctx, input);
@@ -71,7 +72,7 @@ JSValue install(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 JSValue proxy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   pkg_proxy::Request request;
   double total = 0;
-  if (argc < 2 || !package_link(ctx, argv[0], request.url) || JS_ToFloat64(ctx, &total, argv[1]) || !(total >= 1) || total > 9e15)
+  if (argc < 2 || !package_link(ctx, argv[0], request.url, 8192) || JS_ToFloat64(ctx, &total, argv[1]) || !(total >= 1) || total > 9e15)
     return JS_ThrowTypeError(ctx, "packages.proxy: expected an http(s) link and its size in bytes");
   request.total = static_cast<std::uint64_t>(total);
   request.file = string_argument(ctx, argc, argv, 2);
@@ -80,6 +81,9 @@ JSValue proxy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc > 4 && !JS_IsUndefined(argv[4]) && !JS_IsNull(argv[4]) && (JS_ToUint32(ctx, &wanted, argv[4]) || wanted > 65535))
     return JS_ThrowTypeError(ctx, "packages.proxy: port must be 0..65535");
   request.port = static_cast<std::uint16_t>(wanted);
+  request.headers = string_argument(ctx, argc, argv, 5);
+  std::vector<std::string> checked;
+  if (!pkg_http::headers(request.headers, checked)) return JS_ThrowTypeError(ctx, "packages.proxy: invalid origin headers");
   pkg_proxy::Served served;
   std::string error;
   if (!pkg_proxy::serve(request, served, error)) return JS_ThrowPlainError(ctx, "packages.proxy: %s", error.c_str());
@@ -103,6 +107,7 @@ JSValue proxy_stats(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JS_SetPropertyStr(ctx, entry, "idleMs", JS_NewFloat64(ctx, static_cast<double>(item.idle_ms)));
     JS_SetPropertyStr(ctx, entry, "gets", JS_NewFloat64(ctx, static_cast<double>(item.gets)));
     JS_SetPropertyStr(ctx, entry, "asked", JS_NewFloat64(ctx, static_cast<double>(item.asked)));
+    JS_SetPropertyStr(ctx, entry, "unique", JS_NewFloat64(ctx, static_cast<double>(item.unique)));
     JS_SetPropertyUint32(ctx, out, index++, entry);
   }
   return out;
@@ -159,13 +164,23 @@ JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
 }
 }
 
+namespace {
+JSValue start_service(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  std::string error;
+  const auto id = packages::start_service(error);
+  if (!id) return JS_ThrowPlainError(ctx, "packages.startService: %s", error.c_str());
+  return JS_NewUint32(ctx, id);
+}
+}
 JSValue ps5_react_package_api(JSContext* ctx) {
   JSValue api = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, api, "install", JS_NewCFunction(ctx, install, "install", 3));
-  JS_SetPropertyStr(ctx, api, "proxy", JS_NewCFunction(ctx, proxy, "proxy", 5));
+  JS_SetPropertyStr(ctx, api, "proxy", JS_NewCFunction(ctx, proxy, "proxy", 6));
+  JS_SetPropertyStr(ctx, api, "proxyHeaders", JS_TRUE);
   JS_SetPropertyStr(ctx, api, "proxyStats", JS_NewCFunction(ctx, proxy_stats, "proxyStats", 0));
   JS_SetPropertyStr(ctx, api, "proxyRemove", JS_NewCFunction(ctx, proxy_remove, "proxyRemove", 1));
   JS_SetPropertyStr(ctx, api, "startHelper", JS_NewCFunction(ctx, start_helper, "startHelper", 3));
+  JS_SetPropertyStr(ctx, api, "startService", JS_NewCFunction(ctx, start_service, "startService", 0));
   JS_SetPropertyStr(ctx, api, "pollHelper", JS_NewCFunction(ctx, poll_helper, "pollHelper", 0));
   JS_SetPropertyStr(ctx, api, "cancel", JS_NewCFunction(ctx, cancel, "cancel", 1));
   JS_SetPropertyStr(ctx, api, "poll", JS_NewCFunction(ctx, poll, "poll", 0));

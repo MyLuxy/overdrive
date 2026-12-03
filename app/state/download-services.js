@@ -47,6 +47,13 @@ import { loadList, saveList } from './saved.js';
   function services() {
     return current;
   }
+  // The headless service and TV process share the durable settings file, not JS memory.
+  function reloadServices() {
+    const next = read2();
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    current = next;
+    for (const listener of listeners) listener(current);
+  }
 
   /** Saves several fields at once, as one write ({ field: value }); null or "" clears one. */
   function setServices(values) {
@@ -105,4 +112,4 @@ import { loadList, saveList } from './saved.js';
     return state;
   }
 
-export { premiumize, qbittorrent, realdebrid, serviceAddress, services, setService, setServices, torbox, useServices };
+export { premiumize, qbittorrent, realdebrid, serviceAddress, services, setService, setServices, torbox, useServices, reloadServices };

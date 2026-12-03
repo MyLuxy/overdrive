@@ -26,7 +26,7 @@ function world({up = false, savedConfig = null} = {}) {
       const answer = text => ({status: 200, text: async () => text});
       if (command === 'ping') return answer('ok 42000\n');
       if (command === 'stats') return answer([...state.links].map(([token, link]) => `${token} ${link.total} 1000 3 50 2 2048`).join('\n') + '\n');
-      if (command === 'add') {
+      if (command === 'add' || command === 'add2') {
         const [token, total, link, file] = options.body.split('\n');
         const named = token === '-' ? 'a'.repeat(64) : token;
         state.links.set(named, {total: Number(total), url: link});
@@ -66,4 +66,15 @@ test('the progress of each link is read back from the helper', async () => {
   const {helper} = world({up: true, savedConfig: {port: 42000, secret: 's'.repeat(20)}});
   await helper.add({url: 'https://cdn.example/c.pkg', total: 9000, file: 'c.pkg', token: 'c'.repeat(64)});
   assert.deepEqual(await helper.stats(), [{token: 'c'.repeat(64), total: 9000, delivered: 1000, requests: 3, idleMs: 50, gets: 2, asked: 2048}]);
+});
+
+test('authenticated links use the header-aware protocol without putting credentials in the URL', async () => {
+  const {helper, state, files} = world();
+  await helper.add({url: 'https://cdn.example/a.pkg', total: 5000, file: 'a.pkg', headers: {Cookie: 'a=private', Referer: 'https://example.com/'}});
+  const request = state.calls.find(call => call.url.endsWith('/add2'));
+  assert.ok(request);
+  assert.ok(request.body.endsWith('Cookie: a=private\nReferer: https://example.com/\n'));
+  assert.ok(!request.url.includes('private'));
+  assert.ok(![...files.values()].some(value => String(value).includes('a=private')));
+  await assert.rejects(helper.add({url: 'https://cdn.example/a.pkg', total: 5000, headers: {Cookie: 'a=1\nHost: evil'}}), /Invalid package origin header/);
 });

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "pkg_proxy.hpp"
+#include "pkg_http.hpp"
 #include "network.hpp"
 #include "thread_name.hpp"
 #include "worker_thread.hpp"
@@ -46,7 +47,7 @@ constexpr int kSendFlags = 0;
 #endif
 // The console's queue opens a few connections per package and keeps them open between ranges; past
 // this it is asked to come back.
-constexpr unsigned kMaxConnections = 32;
+constexpr unsigned kMaxConnections = 8;
 // A request line and its headers; the console's are a few hundred bytes.
 constexpr std::size_t kMaxRequest = 8192;
 // The first requests of each link are logged, so app.log shows how the console asks; the rest are not.
@@ -54,9 +55,13 @@ constexpr unsigned kLoggedRequests = 6;
 
 struct Link {
   std::string url;
+  std::vector<std::string> headers;
   std::string tag;  // the first eight characters of the token, for the log
   std::uint64_t total = 0;
   std::atomic<std::uint64_t> delivered{0};
+  std::mutex coverage_mutex;
+  pkg_http::Coverage coverage;
+  std::atomic<std::uint64_t> unique{0};
   std::atomic<unsigned> requests{0};
   std::atomic<std::uint64_t> gets{0}, asked{0};  // GET requests and the bytes they asked for
   std::atomic<std::int64_t> last{0};  // Clock ticks of the last request
@@ -85,6 +90,9 @@ WorkerThread acceptor;
 int listener = -1;
 std::uint16_t port = 0;
 std::atomic<bool> stopping{false};
+std::mutex rings_mutex;
+std::condition_variable rings_cv;
+unsigned rings_running = 0;
 std::string control;  // the control commands' secret; empty in the app, where nothing else asks
 std::atomic<std::int64_t> touched{0};
 
@@ -200,7 +208,7 @@ bool parse_range(const std::string& value, std::uint64_t total, std::uint64_t& f
 // console had before.
 constexpr std::size_t kRingBytes = 32u << 20;  // the window, whatever the package's size
 constexpr std::size_t kChunkBytes = 2u << 20;  // one origin request
-constexpr unsigned kChunkJobs = 8;             // origin connections filling the ring
+constexpr unsigned kChunkJobs = 2;             // origin connections filling the ring
 constexpr unsigned kChunkQuiet = 2;            // ... while the console has gone quiet
 constexpr std::int64_t kQuietMs = 5000;        // silence that means a slow console, not a gap
 constexpr int kRingWaitMs = 20000;             // a range not whole in this long is passed through
@@ -208,6 +216,9 @@ constexpr std::int64_t kRingIdleMs = 60000;    // the ring is freed after this m
 
 struct RingJob {
   CURL* easy = nullptr;
+  curl_slist* headers = nullptr;
+  pkg_http::Response response;
+  ~RingJob() { curl_slist_free_all(headers); }
   Link* link = nullptr;
   std::uint64_t file_offset = 0;    // where in the file this chunk starts
   std::size_t length = 0, got = 0;  // `got` is written under the link's ring_mutex
@@ -221,6 +232,7 @@ std::size_t ring_body(char* data, std::size_t size, std::size_t count, void* use
   auto& job = *static_cast<RingJob*>(user);
   Link& link = *job.link;
   const std::size_t length = size * count;
+  if (!job.response.matches(job.file_offset, job.file_offset + job.length - 1, link.total)) return 0;
   std::lock_guard lock(link.ring_mutex);
   if (job.generation != link.generation || job.got + length > job.length) return 0;
   const std::int64_t at = static_cast<std::int64_t>(job.file_offset + job.got) - static_cast<std::int64_t>(link.base);
@@ -265,7 +277,17 @@ void ring_loop(std::shared_ptr<Link> link) {
         job->length = static_cast<std::size_t>(std::min({std::uint64_t(kChunkBytes), room, left}));
         job->generation = link->generation;
         job->easy = curl_easy_init();
-        bool ok = job->easy && network::configure_transport(job->easy, link->url, true);
+        bool ok = job->easy && network::configure_transport(job->easy, link->url, link->headers.empty());
+        for (const auto& header : link->headers) {
+          auto* appended = curl_slist_append(job->headers, header.c_str());
+          if (!appended) { ok = false; break; }
+          job->headers = appended;
+        }
+        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HTTPHEADER, job->headers) == CURLE_OK;
+        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HEADERFUNCTION, +[](char* data, std::size_t size, std::size_t count, void* user) -> std::size_t {
+          static_cast<RingJob*>(user)->response.header(std::string_view(data, size * count)); return size * count;
+        }) == CURLE_OK;
+        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HEADERDATA, job.get()) == CURLE_OK;
         if (CURLSH* pool = origin_pool()) ok = ok && curl_easy_setopt(job->easy, CURLOPT_SHARE, pool) == CURLE_OK;
         char span[64];
         std::snprintf(span, sizeof span, "%llu-%llu", static_cast<unsigned long long>(job->file_offset),
@@ -302,6 +324,11 @@ void ring_loop(std::shared_ptr<Link> link) {
       bool failed = false;
       {
         std::lock_guard lock(link->ring_mutex);
+        // A seek intentionally aborts requests from the old window. It is not
+        // an origin failure and must not permanently disable read-ahead.
+        if (gen != link->generation) {
+          drop_jobs(multi, jobs);gen = link->generation;link->ring_cv.notify_all();continue;
+        }
         for (auto& job : jobs) {
           if (job->easy != easy) continue;
           curl_multi_remove_handle(multi, easy);
@@ -309,7 +336,8 @@ void ring_loop(std::shared_ptr<Link> link) {
           job->easy = nullptr;
           // One chunk short or refused: the console is never left waiting on a range that will not
           // be whole; from here on every request goes to the origin as before.
-          if (result != CURLE_OK || job->got != job->length) {
+          if (result != CURLE_OK || job->got != job->length ||
+              !job->response.matches(job->file_offset, job->file_offset + job->length - 1, link->total)) {
             log(link->tag + " read-ahead failed (" + curl_easy_strerror(result) + "); ranges go to the origin");
             link->broken = true;
             failed = true;
@@ -331,12 +359,19 @@ void ring_loop(std::shared_ptr<Link> link) {
     drop_jobs(multi, jobs);
     curl_multi_cleanup(multi);
   }
-  std::lock_guard lock(link->ring_mutex);
-  link->ring.reset();
-  link->base = link->have = link->filled = 0;
-  ++link->generation;
-  link->filling = false;
-  link->ring_cv.notify_all();
+  {
+    std::lock_guard lock(link->ring_mutex);
+    link->ring.reset();
+    link->base = link->have = link->filled = 0;
+    ++link->generation;
+    link->filling = false;
+    link->ring_cv.notify_all();
+  }
+  {
+    std::lock_guard lock(rings_mutex);
+    --rings_running;
+  }
+  rings_cv.notify_all();
 }
 
 // Allocates the ring and starts its thread; the caller holds `ring_mutex`.
@@ -350,6 +385,7 @@ bool start_ring(const std::shared_ptr<Link>& link) {
   }
   if (!link->filling) {
     link->filling = true;
+    { std::lock_guard lock(rings_mutex); ++rings_running; }
     log(link->tag + " fetching ahead in " + std::to_string(kChunkJobs) + " origin connections");
     std::thread(ring_loop, link).detach();
   }
@@ -361,6 +397,9 @@ bool start_ring(const std::shared_ptr<Link>& link) {
 int serve_from_ring(const std::shared_ptr<Link>& link, int fd, const char* head, std::size_t head_size,
                     std::uint64_t first, std::uint64_t last) {
   const std::uint64_t length = last - first + 1;
+  // AppInst probes the first and last 64 KiB repeatedly. Prefetching 32 MiB for
+  // these probes churns connections and cancels useful requests on every seek.
+  if (length <= 64 * 1024) return 0;
   if (length > kChunkBytes * 4) return 0;  // a range that wide is not what the console's queue asks
   std::unique_lock lock(link->ring_mutex);
   for (int attempt = 0; attempt < 8; ++attempt) {
@@ -399,7 +438,12 @@ int serve_from_ring(const std::shared_ptr<Link>& link, int fd, const char* head,
                            link->ring.get() + static_cast<std::ptrdiff_t>(at + length));
     lock.unlock();
     const bool sent = send_all(fd, head, head_size) && send_all(fd, body.data(), body.size());
-    if (sent) link->delivered += length;
+    if (sent) {
+      link->delivered += length;
+      std::lock_guard covered(link->coverage_mutex);
+      link->coverage.add(first, last + 1);
+      link->unique = link->coverage.bytes;
+    }
     link->ring_cv.notify_all();
     return sent ? 1 : -1;
   }
@@ -413,6 +457,8 @@ struct Forward {
   std::string head;     // sent before the first body byte, once the origin answered as expected
   bool ranged = false, started = false, refused = false;
   long status = 0;
+  pkg_http::Response response;
+  std::uint64_t first = 0, last = 0, sent = 0;
 };
 
 std::size_t forward_body(char* data, std::size_t size, std::size_t count, void* user) {
@@ -421,11 +467,17 @@ std::size_t forward_body(char* data, std::size_t size, std::size_t count, void* 
     curl_easy_getinfo(f.curl, CURLINFO_RESPONSE_CODE, &f.status);
     // The origin is always asked for a range; a 200 is the whole file, right only when that is what
     // the console asked for, and anything else would hand it the wrong bytes.
-    if (f.status != 206 && !(f.status == 200 && !f.ranged)) { f.refused = true; return 0; }
+    if (!f.response.matches(f.first, f.last, f.link->total)) { f.refused = true; return 0; }
     if (!send_all(f.fd, f.head.data(), f.head.size())) return 0;
     f.started = true;
   }
-  if (stopping || !send_all(f.fd, data, size * count)) return 0;
+  if (size * count > f.last - f.first + 1 - f.sent || stopping || !send_all(f.fd, data, size * count)) return 0;
+  {
+    std::lock_guard covered(f.link->coverage_mutex);
+    f.link->coverage.add(f.first + f.sent, f.first + f.sent + size * count);
+    f.link->unique = f.link->coverage.bytes;
+  }
+  f.sent += size * count;
   f.link->delivered += size * count;
   return size * count;
 }
@@ -435,12 +487,12 @@ bool new_token(std::string& out);
 std::string lan_address();
 std::string plain(const std::string& file);
 
-// A small body after the headers (a control command's), up to 4 KiB.
+// A bounded control body, including a resolved URL and optional origin headers.
 bool read_body(int fd, const std::string& request, std::string& body) {
   const auto end = request.find("\r\n\r\n") + 4;
   body = request.substr(end);
   const auto length = std::strtoull(header(request, "content-length").c_str(), nullptr, 10);
-  if (length > 4096) return false;
+  if (length > 32768) return false;
   char buffer[1024];
   while (body.size() < length) {
     pollfd ready{fd, POLLIN, 0};
@@ -457,9 +509,24 @@ bool read_body(int fd, const std::string& request, std::string& body) {
 bool add_locked(const Request& request, Served& out, std::string& error) {
   std::string token = request.token;
   if (!valid_token(token) && !new_token(token)) { error = "no random bytes for the link's token"; return false; }
+  std::vector<std::string> headers;
+  if (!pkg_http::headers(request.headers, headers)) { error = "invalid package origin headers"; return false; }
+  const auto found = links.find(token);
+  if (found != links.end() && found->second->total != request.total) { error = "the package size changed"; return false; }
   // A link the helper already serves (the app reopened while it ran) keeps what it has sent so far.
-  if (!links.count(token)) {
+  if (found == links.end() || found->second->url != request.url || found->second->headers != headers) {
     auto link = std::make_shared<Link>();
+    link->headers = std::move(headers);
+    if (found != links.end()) {
+      auto& previous = *found->second;
+      std::lock_guard covered(previous.coverage_mutex);
+      link->coverage = previous.coverage;
+      link->unique = link->coverage.bytes;
+      link->delivered = previous.delivered.load();
+      link->requests = previous.requests.load();
+      link->gets = previous.gets.load();
+      link->asked = previous.asked.load();
+    }
     link->url = request.url;
     link->tag = token.substr(0, 8);
     link->total = request.total;
@@ -480,13 +547,13 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
 void serve_control(Connection& connection, const std::string& method, const std::string& command, const std::string& request) {
   const int fd = connection.fd;
   if (!connection.loopback) { reply(fd, 403, "Forbidden"); return; }
-  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + "\n"); return; }
+  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + " headers-v1\n"); return; }
   if (command == "stats") {
     std::string body;
     for (const auto& item : stats())
       body += item.token + " " + std::to_string(item.total) + " " + std::to_string(item.delivered) + " " +
               std::to_string(item.requests) + " " + std::to_string(item.idle_ms) + " " + std::to_string(item.gets) + " " +
-              std::to_string(item.asked) + "\n";
+              std::to_string(item.asked) + " " + std::to_string(item.unique) + "\n";
     reply_text(fd, 200, "OK", body);
     return;
   }
@@ -498,7 +565,7 @@ void serve_control(Connection& connection, const std::string& method, const std:
     reply_text(fd, 200, "OK", "ok\n");
     return;
   }
-  if (command != "add") { reply(fd, 404, "Not Found"); return; }
+  if (command != "add" && command != "add2") { reply(fd, 404, "Not Found"); return; }
   std::string lines[4];
   std::size_t at = 0;
   for (auto& line : lines) {
@@ -509,10 +576,13 @@ void serve_control(Connection& connection, const std::string& method, const std:
   }
   Request add;
   add.token = lines[0] == "-" ? std::string() : lines[0];
-  add.total = std::strtoull(lines[1].c_str(), nullptr, 10);
+  if (!pkg_http::number(lines[1], add.total) || !add.total || add.total > 9000000000000000ULL) {
+    reply(fd, 400, "Bad Request"); return;
+  }
   add.url = lines[2];
   add.file = lines[3];
-  const bool link = (!add.url.compare(0, 8, "https://") || !add.url.compare(0, 7, "http://")) && add.url.size() < 4000 &&
+  if (command == "add2" && at < body.size()) add.headers = body.substr(at);
+  const bool link = (!add.url.compare(0, 8, "https://") || !add.url.compare(0, 7, "http://")) && add.url.size() <= 8192 &&
                     add.url.find_first_of(" \t\r\n") == std::string::npos;
   if (!add.total || !link) { reply_text(fd, 400, "Bad Request", "expected a token, a size, an http(s) link and a name\n"); return; }
   Served out;
@@ -603,9 +673,22 @@ bool serve_request(Connection& connection, std::string& pending, CURL*& curl, bo
   forward.link = link.get();
   forward.head.assign(head, static_cast<std::size_t>(head_size));
   forward.ranged = ranged;
+  forward.first = first_byte;
+  forward.last = last;
   char span[64];
   std::snprintf(span, sizeof span, "%llu-%llu", static_cast<unsigned long long>(first_byte), static_cast<unsigned long long>(last));
-  bool ok = network::configure_transport(curl, link->url, true);
+  bool ok = network::configure_transport(curl, link->url, link->headers.empty());
+  curl_slist* origin_headers = nullptr;
+  for (const auto& header : link->headers) {
+    auto* appended = curl_slist_append(origin_headers, header.c_str());
+    if (!appended) { ok = false; break; }
+    origin_headers = appended;
+  }
+  ok = ok && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, origin_headers) == CURLE_OK;
+  ok = ok && curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, +[](char* data, std::size_t size, std::size_t count, void* user) -> std::size_t {
+    static_cast<Forward*>(user)->response.header(std::string_view(data, size * count)); return size * count;
+  }) == CURLE_OK;
+  ok = ok && curl_easy_setopt(curl, CURLOPT_HEADERDATA, &forward) == CURLE_OK;
   if (CURLSH* pool = origin_pool()) ok = ok && curl_easy_setopt(curl, CURLOPT_SHARE, pool) == CURLE_OK;
   ok = ok && curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, forward_body) == CURLE_OK;
   ok = ok && curl_easy_setopt(curl, CURLOPT_WRITEDATA, &forward) == CURLE_OK;
@@ -615,14 +698,17 @@ bool serve_request(Connection& connection, std::string& pending, CURL*& curl, bo
   ok = ok && curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L) == CURLE_OK;
   ok = ok && curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return stopping ? 1 : 0; }) == CURLE_OK;
   const CURLcode result = ok ? curl_easy_perform(curl) : CURLE_FAILED_INIT;
+  curl_slist_free_all(origin_headers);
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &forward.status);
   if (forward.started) {
     if (result != CURLE_OK && !stopping && seen <= kLoggedRequests) log(name + " request " + std::to_string(seen) + " ended early: " + curl_easy_strerror(result));
     // A range cut short leaves the console short of its Content-Length: only a whole one keeps it open.
-    return result == CURLE_OK && keep;
+    return result == CURLE_OK && forward.sent == last - first_byte + 1 && keep;
   }
   // Nothing went to the console yet: it hears what the origin said, so its own error names it. An
   // expired signed link answers 403 here, which app.log says in so many words.
   if (forward.refused || forward.status >= 400) {
+    if (forward.refused && forward.status < 400) log(name + " origin returned an invalid package byte range");
     log(name + " request " + std::to_string(seen) + ": the origin answered HTTP " + std::to_string(forward.status));
     if (forward.status == 403) reply(fd, 403, "Forbidden");
     else if (forward.status == 404 || forward.status == 410) reply(fd, 404, "Not Found");
@@ -803,6 +889,7 @@ std::vector<Stats> stats() {
     item.requests = link->requests;
     item.gets = link->gets;
     item.asked = link->asked;
+    item.unique = link->unique;
     item.idle_ms = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration(now - link->last)).count());
     out.push_back(std::move(item));
   }
@@ -825,6 +912,12 @@ void stop() {
   std::lock_guard lock(mutex);
   for (auto& connection : connections) connection->thread.join();
   connections.clear();
+  // Read-ahead can outlive a removed/replaced link. Wait for every worker before
+  // the helper tears down libcurl or a new server resets the stopping flag.
+  {
+    std::unique_lock lock(rings_mutex);
+    rings_cv.wait(lock, [] { return rings_running == 0; });
+  }
   close(listener);
   listener = -1;
   links.clear();

@@ -5,12 +5,10 @@
 import '../assets/Inter-Regular.ttf';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { useEffect, useState } from 'react';
-import { describeSource, isDlc, requiredFirmware } from './sources.js';
+import { describeSource } from './sources.js';
+import { notesFor } from './download-notes.js';
 import { useT } from '../i18n/index.js';
-import { sourceKind } from '../state/download-sources.js';
-import { isPs5Package } from '../state/firmware.js';
 import { useNavActions } from '../state/nav.jsx';
-import { isPatchOnly } from '../state/release-sets.js';
 import { Button2 } from '../ui/Button.jsx';
 import { Cover } from '../ui/Cover.jsx';
 import { FocusRing } from '../ui/FocusRing.jsx';
@@ -27,24 +25,6 @@ import { FocusScope, Text, View, useIsFocused } from '@ps5-react/core';
   var NOTE_TEXT = 1200 - 44 - 18;
   var TIP_WIDTH = (1200 - 44) / 2;
   var TIP_TEXT = TIP_WIDTH - 9 - 16;
-  // The notes that apply to this source, most important first. The firmware comes from its label,
-  // never from the console, which can be told a raised version.
-  function notesFor(release) {
-    const notes = [];
-    if (isDlc(release)) notes.push({ tone: "warn", icon: "package", key: "dlc" });
-    if (isPatchOnly(release)) notes.push({ tone: "warn", icon: "fileMinus", key: "patch" });
-    if (isPs5Package(release)) notes.push({ tone: "warn", icon: "alert", key: "package" });
-    let kind = "direct";
-    try {
-      kind = sourceKind(release.parts?.[0]?.sources[0] ?? release);
-    } catch {
-    }
-    if (kind === "vikingfile") notes.push({ tone: "info", icon: "globe", key: "browserViking" });
-    else if (kind === "browser" || kind === "datanodes" || kind === "buzzheavier") notes.push({ tone: "info", icon: "globe", key: "browserOther" });
-    const need = requiredFirmware(release);
-    if (need !== null && !isDlc(release)) notes.push({ tone: "info", icon: "cpu", key: "firmware", values: { need: `${need}.xx` } });
-    return notes;
-  }
   function Note({ tone, icon, text }) {
     const [ink, wash] = TINT[tone];
     return /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", alignItems: "flex-start", gap: 18 }, children: [

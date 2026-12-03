@@ -34,4 +34,8 @@ std::uint32_t start_helper(std::uint32_t, std::string, std::string, std::string&
   return 0;
 }
 std::vector<HelperSnapshot> poll_helper() { return {}; }
+std::uint32_t start_service(std::string& error) {
+  error = "The background ELF service requires a PS5. Use the headless desktop test host for development.";
+  return 0;
+}
 }

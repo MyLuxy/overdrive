@@ -15,7 +15,7 @@ const SIGNED_LINK = 'https://asia-upload.04b3d96d52475741e6b10f97f0a84a16.r2.clo
   '&X-Amz-Date=20261025T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=' + 'a'.repeat(64);
 
 // The console's answer to a link: 'accepted' reports bytes, 'refused' fails, 'silent' says nothing.
-function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false} = {}) {
+function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false, originHeaders = {}, archiveAuth = null, streamWatchMs = 30000, unique, background = false} = {}) {
   const files = new Map();
   const dirs = new Set(['/data']);
   const requests = [], installs = [], enqueued = [], proxied = [], removed = [];
@@ -40,7 +40,7 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
     async request(url, options) {
       requests.push({url, options});
       if (redirect && url === 'https://host.example/f/abc')
-        return {status: 302, ok: false, headers: {location: 'https://cdn.example/file.pkg'}, text: async () => ''};
+        return {status: 302, ok: false, headers: {location: typeof redirect === 'string' ? redirect : 'https://cdn.example/file.pkg'}, text: async () => ''};
       return {status, ok: status < 300, headers: status === 206 ? {'content-range': `bytes 0-4095/${size}`, 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="game.pkg"'} : {}, text: async () => head};
     },
   };
@@ -70,7 +70,7 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
         const port = request.port || 41000;
         return {url: lan ? `http://${lan}:${port}/${token}/${request.file}` : '', localUrl: `http://127.0.0.1:${port}/${token}/${request.file}`, token, port};
       },
-      proxyStats: () => proxied.map(request => ({token: request.token || 'a'.repeat(64), total: request.total, delivered: delivered(), requests: 3, idleMs: 0})),
+      proxyStats: () => proxied.map(request => ({token: request.token || 'a'.repeat(64), total: request.total, delivered: delivered(), requests: 3, idleMs: 0, ...(unique ? {unique: unique()} : {})})),
       proxyRemove: token => removed.push(token),
     } : {},
     install(request) {
@@ -90,6 +90,7 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
         const verdict = typeof answer === 'function' ? answer(request.url) : answer;
         if (verdict === 'refused') return fail(new Error(`Packages.install ${SIGNED_LINK}: The console refused the package. (0x80990085)`));
         task.snapshot = {state: 'installing', written: 0};
+        if (verdict === 'registered') task.snapshot.contentId = 'UP0001-CUSA04013_00-TITANFALL2000000';
         if (verdict === 'accepted') {
           task.snapshot = {state: 'installing', written: 1 << 20, total: 1 << 30};
           for (const listener of listeners) listener(task.snapshot);
@@ -108,8 +109,8 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
     dataDir: '/data', platform,
     archives: {streams: true, supportsAsyncInspection: false, inspect: () => ({kind: null})},
     notifications: {show() {}}, power: {keepAwake() {}},
-    sources: {resolve: async entry => ({url: entry.url})},
-    helper,
+    sources: {resolve: async entry => ({url: entry.url, ...(Object.keys(originHeaders).length ? {headers: originHeaders} : {})})},
+    helper, archiveAuth, streamWatchMs, background,
   });
   const release = {id: 'source-1', filename: format === 'binary' ? 'game.binary' : 'game.' + format,
     url: redirect ? 'https://host.example/f/abc' : url, format, provider: 'vikingfile'};
@@ -270,13 +271,17 @@ test('after a restart the package is served again on its own token and port, wit
   const proxy = {token: 'b'.repeat(64), port: 41234, origin: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', since: Date.now()};
   let sent = 1e9;
   const fixture = harness({saved: servedJob(proxy), delivered: () => sent});
+  for (let until = Date.now() + 2000; !fixture.proxied.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 5));
   assert.deepEqual(fixture.proxied, [{url: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', token: 'b'.repeat(64), port: 41234}]);
-  const progress = await new Promise(resolve => {
-    const off = fixture.queue.subscribe(jobs => {
-      const job = jobs.find(item => item.id === fixture.id);
-      if (job?.message === 'downloads.proxyProgress') { off?.(); resolve(job); }
-    });
-  });
+  // The production watcher is unref'ed: poll with a bounded, referenced timer
+  // so Node can wait for it without depending on another test's event loop.
+  let progress;
+  for (const until = Date.now() + 8000; Date.now() < until;) {
+    progress = fixture.queue.snapshot().find(item => item.id === fixture.id);
+    if (progress?.message === 'downloads.proxyProgress') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(progress?.message, 'downloads.proxyProgress');
   assert.equal(progress.state, 'installed');
   sent = 4e9;
   for (const until = Date.now() + 8000; Date.now() < until;) {
@@ -386,6 +391,117 @@ function fakeHelper({fails = false, running = false, delivered = () => 0} = {}) 
   };
 }
 const HELPER_LAN = 'http://192.168.1.20:42000/' + 'e'.repeat(64) + '/game.pkg';
+
+test('removing a sent PKG history row leaves the independent helper serving it',async()=>{
+  const helper=fakeHelper();
+  const fixture=harness({format:'pkg',helper,originHeaders:{Cookie:'session=private'}});
+  await settled(fixture);fixture.queue.remove(fixture.id);
+  assert.equal(fixture.queue.snapshot().some(job=>job.id===fixture.id),false);
+  assert.deepEqual(helper.removed,[]);
+});
+
+test('headless downloads reserve network capacity for the game and system services',async()=>{
+  const fixture=harness({format:'binary',streamMode:'here',background:true});
+  await settled(fixture);
+  assert.equal(fixture.enqueued[0].connections,4);
+});
+
+test('authenticated packages keep their cookies in the independent helper', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({format: 'pkg', helper, originHeaders: {Cookie: 'session=private', Referer: 'https://cdn.example/'}});
+  const job = await settled(fixture);
+  assert.equal(job.proxy.background, true);
+  assert.equal(fixture.requests[0].options.headers.Cookie, 'session=private');
+  assert.equal(fixture.requests[0].options.followRedirects, false);
+  assert.deepEqual(helper.added[0].headers, {Cookie: 'session=private', Referer: 'https://cdn.example/'});
+  assert.deepEqual(fixture.installs.map(item => item.url), [HELPER_LAN]);
+  assert.equal(fixture.enqueued.length, 0);
+});
+
+test('Archive.org packages obtain account cookies before the package probe and handoff', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({format: 'fpkg', helper, url: 'https://archive.org/download/item/game.fpkg', archiveAuth: {
+    enabled: () => true, isArchive: url => url.includes('archive.org'),
+    headersFor: async () => ({Cookie: 'archive=session'}),
+  }});
+  const job = await settled(fixture);
+  assert.equal(job.streamed, true);
+  assert.equal(fixture.requests[0].options.headers.Cookie, 'archive=session');
+  assert.deepEqual(helper.added[0].headers, {Cookie: 'archive=session'});
+  assert.equal(fixture.enqueued.length, 0);
+});
+
+test('authenticated helper fallback preserves headers in the app proxy', async () => {
+  const fixture = harness({format: 'pkg', helper: fakeHelper({fails: true}), originHeaders: {Cookie: 'session=private'}});
+  const job = await settled(fixture);
+  assert.equal(job.proxy.background, false);
+  assert.equal(job.message, 'downloads.streamedProxy');
+  assert.deepEqual(fixture.proxied[0].headers, {Cookie: 'session=private'});
+  assert.ok(fixture.installs.every(item => item.url.startsWith('http://192.168.')));
+});
+
+test('a cookie-protected link is never handed out without its proxy', async () => {
+  const fixture = harness({helper: fakeHelper({fails: true}), proxy: false, originHeaders: {Cookie: 'session=private'}});
+  const job = await settled(fixture);
+  assert.notEqual(job.streamed, true);
+  assert.equal(fixture.installs.length, 0);
+  assert.equal(fixture.enqueued[0].headers.Cookie, 'session=private');
+});
+
+test('query-only redirects retain the current path', async () => {
+  const fixture = harness({redirect: '?token=ready'});
+  await settled(fixture);
+  assert.equal(fixture.requests[1].url, 'https://host.example/f/abc?token=ready');
+});
+
+test('cross-origin redirects strip credentials before probing and handing off', async () => {
+  const fixture = harness({redirect: true, originHeaders: {Cookie: 'secret=1', Authorization: 'Bearer private'}});
+  const job = await settled(fixture);
+  assert.equal(job.streamed, true);
+  assert.equal(fixture.requests[0].options.headers.Cookie, 'secret=1');
+  assert.equal(fixture.requests[1].options.headers.Cookie, undefined);
+  assert.equal(fixture.requests[1].options.headers.Authorization, undefined);
+  assert.deepEqual(fixture.installs.map(item => item.url), ['https://cdn.example/file.pkg']);
+});
+
+test('relative same-origin redirects retain required headers through the proxy', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({format: 'pkg', helper, redirect: '/downloads/game.pkg', originHeaders: {Cookie: 'session=1'}});
+  await settled(fixture);
+  assert.equal(fixture.requests[1].url, 'https://host.example/downloads/game.pkg');
+  assert.equal(helper.added[0].url, 'https://host.example/downloads/game.pkg');
+  assert.equal(helper.added[0].headers.Cookie, 'session=1');
+});
+
+test('signed GET links go straight through the helper that answers HEAD', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({format: 'pkg', helper, url: SIGNED_LINK});
+  await settled(fixture);
+  assert.deepEqual(fixture.installs.map(item => item.url), [HELPER_LAN]);
+});
+
+test('silence without native registration is not accepted as a successful handoff', async () => {
+  const fixture = harness({format: 'binary', console: 'silent', proxy: false, streamWatchMs: 20});
+  const job = await settled(fixture);
+  assert.notEqual(job.streamed, true);
+  assert.equal(fixture.enqueued.length, 1);
+});
+
+test('native registration can wait in the system queue before its first byte', async () => {
+  const fixture = harness({console: 'registered', streamWatchMs: 20});
+  const job = await settled(fixture);
+  assert.equal(job.streamed, true);
+  assert.equal(fixture.enqueued.length, 0);
+});
+
+test('repeated byte ranges do not finish an incompletely served package', async () => {
+  const proxy = {token: 'b'.repeat(64), port: 41234, origin: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', since: Date.now()};
+  const fixture = harness({saved: servedJob(proxy), delivered: () => 5e9, unique: () => 1e9});
+  await new Promise(resolve => setTimeout(resolve, 3200));
+  const job = fixture.queue.snapshot().find(item => item.id === fixture.id);
+  assert.equal(job.proxy.done, undefined);
+  assert.equal(job.message, 'downloads.proxyProgress');
+});
 
 test('a refused link goes to the helper, so Overdrive can close while the console downloads it', async () => {
   const helper = fakeHelper();

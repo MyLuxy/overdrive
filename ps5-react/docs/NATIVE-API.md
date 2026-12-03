@@ -16,8 +16,35 @@ Controller.setLightBar('#38bdf8');
 
 ## Contract
 
+### Independent service additions (ABI v22)
+
+`Platform.isHeadless` is true only in the renderer-free service host. Regular PS5
+titles and the desktop preview return false; `Platform.OS` remains `ps5` or
+`desktop`. The service runs its JavaScript and timers on one dedicated thread;
+native network/archive workers never call JavaScript. The normal title's render
+thread contract is unchanged.
+
+`await Packages.startService()` submits the bundled `overdrive-service.elf` to the
+PS5 ELF loader at `127.0.0.1:9021`. The transfer/readiness wait happens off-thread,
+returns `{port: 0}` on readiness, and rejects on loader/startup failure. The ELF
+uses private file IPC, not a TCP control listener; zero is not a port to connect
+to. The first launch may take longer while embedded assets are prepared. The
+desktop implementation explicitly rejects this API; use the headless desktop
+integration host to test its queue and transport instead.
+
+Under the native contract, `packages.startService()` returns a task ID and
+`packages.pollHelper()` consumes terminal `{id,state,port,error}` results, just as
+for `packages.startHelper()`. The public JS wrapper shares one poll between all
+helper/service waiters so concurrent callers cannot lose each other's results.
+
+The optional title build flag is `build_ps5.py --with-service`; the service is
+not silently included in ordinary framework builds. Its receipt records the ELF,
+embedded resources and source identity, with `hardware_tested: false`. See
+[Overdrive browser companion](../../docs/browser-companion.md) for ownership,
+pairing, deployment boundaries and hardware acceptance tests.
+
 The modules in `runtime/js/native.js` wrap `globalThis.__ps5ReactNative`, which
-each host installs before the bundle runs. Its exact shape (ABI v15) is
+each host installs before the bundle runs. Its exact shape (ABI v22) is
 documented in [`native/shared/host_api.hpp`](../native/shared/host_api.hpp).
 `native/shared/host_api.cpp` implements the filesystem with POSIX and the object
 itself; `native/ps5/` and `native/desktop/` implement the platform functions.
@@ -144,7 +171,8 @@ URLs and allowlisted lowercase response headers. Set `followRedirects: false`
 to inspect redirect metadata; cookies and authentication headers stay private.
 HTTP requests accept a custom `Range` header for bounded probes; downloads own
 their ranges and reject it. Custom headers disable automatic redirects. Response
-headers include `etag` and `last-modified` for stable file identity checks.
+headers include `etag` and `last-modified` for stable file identity checks, and
+`date` for server-relative pairing expiry when console clocks differ.
 `Downloads.enqueue({url, destination, ...options})` returns a cancellable task
 with progress subscriptions and a completion promise. Binary downloads stay
 native, use parallel validated ranges when eligible, and resume durable ranges.
@@ -539,8 +567,8 @@ carries the console's install `status` (`transferring`, `promoting`,
 `playable`), `written`/`total` bytes and the package's `contentId`; the task
 completes once the title is playable. One install runs at a time. `cancel()`
 stops reporting only: the console finishes an install it accepted. The preview
-fails each request. Fake packages need a kernel that accepts them (kstuff); on
-firmware above 11.60, PS5 fake game packages install but do not launch.
+fails each request. Fake packages need a kernel setup that accepts them (kstuff);
+package format alone does not establish a firmware compatibility limit.
 
 `Packages.install({url, name, contentId})` hands an `http://` or `https://` link
 to the console's own download queue instead: the console fetches and installs
@@ -551,7 +579,7 @@ characters at offset 0x40 of its header, which the app reads with a ranged
 request); a PS5 one goes without. Its progress shows in the console's
 Downloads; `cancel()` stops reporting here only.
 
-`Packages.proxy({url, total, file, token, port})` (ABI v21) serves `url` for
+`Packages.proxy({url, total, file, token, port, headers})` serves `url` for
 the console's queue and returns `{url, localUrl, token, port}`: `url` is
 `http://<LAN address>:<port>/<token>/<file>.pkg` (empty when the console has no
 route out) and `localUrl` the same on `127.0.0.1`. The console asks a link with
@@ -561,25 +589,45 @@ package (`0x80B22403`). The app answers the `HEAD` from `total`, the size it rea
 with a ranged `GET`, and fetches each `GET` range the console asks from `url`,
 with the same transport as downloads. The server listens on every interface, so
 each link carries a 256-bit token. Answers carry `Content-Type: application/pkg`,
-`Accept-Ranges: bytes` and `Cache-Control: no-store`; past 16 connections the
+`Accept-Ranges: bytes` and `Cache-Control: no-store`; past eight connections the
 console gets `503` with `Retry-After: 1`. The link works only while the app
 runs. A later session passes the `token` and `port` it got back to serve the same
 URL again, which the console's queue reconnects to; a taken port is logged and
 replaced. `Packages.proxyStats()` returns `{token, total, delivered, requests,
-idleMs}` for each link (`delivered` counts body bytes sent, a range asked twice
+idleMs, unique, gets, asked}` for each link (`delivered` counts body bytes sent, a range asked twice
 twice) and `Packages.proxyRemove(token)` forgets one. Its first requests and any
 origin error are logged as `pkg-proxy:` lines.
+
+Optional `headers` is an object containing origin headers such as `Cookie` or
+`Referer`. The host advertises this extension with `packages.proxyHeaders=true`;
+the wrapper refuses authenticated forwarding on older hosts. Transport framing,
+range and encoding headers cannot be overridden. Custom headers disable automatic
+redirects, so the caller must first resolve the final URL and scope credentials
+to that origin. Both read-ahead and pass-through validate `Content-Range`, total
+size, length and encoding before delivering body bytes. `unique` counts the union
+of delivered ranges, so retries cannot falsely complete the transfer.
+
+Small AppInst metadata probes (up to 64 KiB) bypass read-ahead. Larger cached
+ranges use two origin connections; changing the read window cancels old requests
+without marking the origin broken. Background service native pools are capped at
+eight handles and use 256 KiB receive windows; the foreground title retains its
+existing limits. These budgets reduce network pressure while a game runs and
+are not evidence of a particular console-wide failure cause.
 
 `Packages.startHelper({port, secret, log})` (ABI v21, PS5 only) runs the same
 server as a payload of its own, `pkg-helper.elf`, sent to the loader on
 `127.0.0.1:9021`, so the console's queue keeps fetching after the app closes. It
 resolves to `{port}`; the app then adds links to the helper and reads them over
-HTTP at `http://127.0.0.1:<port>/control/<secret>/` (`ping`, `stats`, `add`,
+HTTP at `http://127.0.0.1:<port>/control/<secret>/` (`ping`, `stats`, `add`, `add2`,
 `remove`; see `native/shared/pkg_proxy.hpp`), which answers only to the console
 itself. A later session reaches the same helper on the same port and secret. The
 helper writes `log`, uses the app's certificate store, resolves names over
 DNS-over-HTTPS, and ends once every link was fetched whole and nothing asked for
 ten minutes, or nothing asked for an hour.
+
+`add2` carries the same token, size, URL and filename lines as `add`, followed by
+validated origin header lines. Old helpers reject it instead of dropping the
+credentials silently. Cookies are held in helper memory, not added to served URLs.
 
 ## Archive extraction
 

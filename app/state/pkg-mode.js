@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadList, saveList } from './saved.js';
+import { Platform } from '@ps5-react/core';
 
   // Where a PKG downloads: in the background through the PS5's own Downloads, where it keeps going
   // once Overdrive is closed and the console is free for anything else, or in Overdrive as before,
@@ -12,6 +13,10 @@ import { loadList, saveList } from './saved.js';
   var listeners = /* @__PURE__ */ new Set();
 
   function pkgMode() {
+    if (Platform.isHeadless) {
+      const current = loadList(SETTINGS, "settings").pkgMode;
+      return MODES.includes(current) ? current : "ask";
+    }
     return mode;
   }
 

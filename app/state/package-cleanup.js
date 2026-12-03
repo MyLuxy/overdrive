@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Platform } from '@ps5-react/core';
 import { loadList, saveList } from './saved.js';
 
   // A PKG deleted once the console has installed it: a 30 GB game no longer takes 60 GB until the file
@@ -7,7 +8,7 @@ import { loadList, saveList } from './saved.js';
   var SETTINGS = "settings.json";
   var keep = loadList(SETTINGS, "settings").keepPackages === true;
   var listeners = /* @__PURE__ */ new Set();
-  var deletesPackages = () => !keep;
+  var deletesPackages = () => Platform.isHeadless ? loadList(SETTINGS, "settings").keepPackages !== true : !keep;
   function setDeletePackages(on) {
     keep = !on;
     const { keepPackages: _old, ...settings } = loadList(SETTINGS, "settings");

@@ -39,6 +39,7 @@ def main():
     source.add_argument("--app", default="starter")
     source.add_argument("--app-dir", type=Path)
     parser.add_argument("--compile-only", action="store_true", help="Validate the PS5 ELF without generating an application package")
+    parser.add_argument("--with-service", action="store_true", help="Include the experimental independent Overdrive ELF service (local testing)")
     parser.add_argument("--ui-reference", type=Path, default=DEPS / "platform")
     parser.add_argument("--embedded-react", type=Path, default=DEPS / "embeddedReact")
     parser.add_argument("--payload-sdk", type=Path, default=DEPS / "sdk/ps5-payload-sdk")
@@ -374,7 +375,16 @@ def main():
     shutil.copy2(ROOT / "docs/DEPENDENCIES.md", notices / "SOURCES.md")
     run([host_tool, "self", "--inspect", "--file", app / "eboot.bin"])
     run([host_tool, "self", "--inspect", "--file", app / "sce_module/libc.prx"])
+    service_receipt = None
+    if args.with_service:
+        from build_service import build as build_service
+        service_elf = build_service(app_dir, sdk, cross / "_deps/quickjs-build/libqjs.a", app, app / "overdrive-service.elf", env)
+        service_receipt = json.loads(service_elf.with_suffix(".receipt.json").read_text())
+    else:
+        for name in ("overdrive-service.elf", "overdrive-service.receipt.json"):
+            (app / name).unlink(missing_ok=True)
     receipts = {"title": TITLE, "app": app_dir.name, "framework_version": "0.1.0",
+                "background_service": service_receipt,
                 "hardware_tested": False, "dependencies": LOCK,
                 "config": config, "bundle_sha256": {d.name: digest(d / "app.bundle.js") for d in layout_dirs},
                 "llvm_version": subprocess.check_output([llvm / "clang", "--version"], text=True).splitlines()[0],

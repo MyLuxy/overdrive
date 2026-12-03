@@ -134,3 +134,37 @@ Full provenance, including every matched source page for each new value, is in [
 | `abdo` | Resonance A Plague Tale Legacy (`PPSA30601`) | [Package metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
 
 Full per-game/version provenance (2,816 grouped associations) is in `catalog_refreshes` in [archive-passwords.json](archive-passwords.json).
+
+## Catalog refresh - 2026-12-02
+
+- Refreshed all four Pegasus feeds (4,249 packages) and SuperPSX; added 53 catalog entries.
+- Checked 423 changed/new Pegasus source records against 47 available original publications; decoded public base64 download links before associating extraction notes.
+- Added 44 unambiguous per-release passwords. One unavailable ZER0GAME original was deferred, retaining its existing source.
+- Added 22 published fallback candidates (106 unique values in total). Leading zeroes, case and punctuation are preserved.
+- SuperPSX version/file password metadata was checked with the incremental update; no password conflicts were reported.
+- Publication evidence does not establish successful archive extraction or PS5 installation. No build or release was made.
+
+| Added fallback | Original publication |
+| --- | --- |
+| `05925` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `09599` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `14346` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `17062` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `17175` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `17882` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `18126` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `19594` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `21004` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `21111` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `25287` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `26175` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `27099` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `27182` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `27681` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `29413` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `35381` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `36222` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `36628` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `37566` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `37954` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |
+| `PPSA18176` | [Original metadata](https://catalog.gfs-dlps.workers.dev/api/packages) |

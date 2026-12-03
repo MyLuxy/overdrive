@@ -15,11 +15,12 @@ import { createShadowMountProbe } from './shadowmount.js';
 import { createPkgHelper } from './pkg-helper.js';
 import { Archives, BrowserCapture, DownloadFormats, Downloads, FileSystem, Http, Linking, Notifications, Packages, Platform, Power } from '@ps5-react/core';
 import { titleDir } from './state-dir.js';
+import { serviceAvailable,serviceClient,createServiceQueue } from './remote-service.js';
 
   var instance;
   var mocked = () => Platform.OS !== "ps5" && FileSystem.exists(`${FileSystem.dataDir}/overdrive/mock-downloads`);
   var stateDir = Platform.OS === "ps5" ? `${titleDir()}/queue` : void 0;
-  var downloadQueue = () => instance ?? (instance = mocked() ? createMockDownloadQueue() : createDownloadQueue({
+  var downloadQueue = () => instance ?? (instance = serviceAvailable() ? createServiceQueue(serviceClient()) : mocked() ? createMockDownloadQueue() : createDownloadQueue({
     fs: FileSystem,
     archives: Archives,
     downloads: Downloads,
@@ -28,6 +29,7 @@ import { titleDir } from './state-dir.js';
     dataDir: FileSystem.dataDir,
     stateDir,
     platform: Platform.OS,
+    background: Platform.isHeadless===true,
     notifications: Notifications,
     power: Power,
     linking: Linking,

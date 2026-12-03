@@ -1,5 +1,111 @@
 # Changelog
 
+## Unreleased - browser companion latency
+
+- Flush completed bridge results without waiting for another idle interval;
+  preserve idle polling, failed-result retention and retry backoff.
+- Add bounded, cancellable result waits in the relay with authorization rechecks
+  and legacy immediate-response compatibility. No native transfer changes.
+- The website adds bounded catalogue caching, request coalescing, one-page
+  prefetch and responsive local covers. These remain separate deployment and
+  hardware-validation steps; no new PS5 build is produced here.
+
+## Unreleased - background service recovery and queue controls
+
+- Initialize the headless translator before the queue, embed all locale resources
+  for lazy loading, and normalize legacy untranslated status IDs in TV snapshots.
+- Restore remove, restart and delete actions through the service queue. Keep
+  independent PKG transfers alive when their history row is removed, and await
+  manual-link acceptance before closing the input dialog.
+- Limit background downloads to four connections, native headless pools to
+  eight handles, and helper read-ahead to two origin connections. Reduce background
+  receive windows and proxy clients; avoid prefetching for small AppInst probes.
+  Treat seek cancellation as a window change instead of a permanent origin failure.
+- Show connection loss explicitly in the browser companion. Console-wide network
+  recovery still requires PS5 validation; these changes do not establish its cause.
+
+## Unreleased - pair devices with the code only
+
+- Authorize a browser immediately after it enters a valid one-use pairing code;
+  remove the console Allow/Reject step and update both pairing pages.
+- Persist automatic connection state and clear consumed codes through relay
+  exchanges. Complete code-based requests automatically with older relays too.
+  Keep expiry, attempt limits, device limits and revocation.
+
+## Unreleased - catalog refresh (2026-12-02)
+
+- Add 53 catalog entries: 44 games and nine PS5 editions of existing games.
+  Refresh Pegasus and SuperPSX sources, complete available artwork and metadata,
+  and mark 16 PS VR2 and five PS VR entries among the additions.
+- Preserve verified passwords, add 44 per-source password associations and 22
+  published fallback candidates. Keep FileKeeper and DataNodes disabled; every
+  new entry has an active VikingFile or AkiraBox recommendation.
+
+## Unreleased - native PS5 package handoff reliability
+
+- Forward authenticated PKG links through the independent helper or app proxy,
+  resolving redirects first and scoping cookies to trusted origins. Prefer the
+  helper for signed GET links that cannot answer the system downloader's HEAD.
+- Validate origin range identity, size and encoding in both shared read-ahead
+  and pass-through. Count unique delivered bytes so retries cannot complete an
+  incomplete package transfer.
+- Require native registration or transferred bytes before confirming handoff;
+  release a refused installer session before trying another URL.
+
+## Unreleased - FPKG source priority (issue #149)
+
+- Recommend available full-game PKG/FPKG sources before image formats, while
+  respecting disabled providers and excluding DLC or patch-only defaults.
+- Remove the obsolete PS5 fake-PKG firmware 11.60 warnings from source selection
+  and download tips. Keep PS5 browser instructions and game firmware requirements.
+
+## Unreleased - browser companion and independent service (local tests)
+
+- Send public home sections, artwork, screenshots, game facts and related games
+  to the browser; support paginated genre/format/platform filters and sorting.
+  Keep download URLs and credentials private and exclude paused providers.
+- Discover service storage from kernel mount records instead of treating existing
+  USB/extended-storage directories as connected drives. Include total capacity,
+  download artwork and display metadata in the public snapshot.
+- Prepare only CA roots and the locale when the independent service starts;
+  materialize embedded metadata, helper payloads and notices on demand. Preserve
+  directory listings and reuse already materialized files.
+- Reopening Connect a device restores a valid QR or the approved pairing instead
+  of requesting another code. Persist pairing status and reconcile it with the
+  relay; keep explicit Connect another device available.
+- Expose the HTTP Date response header through the native allowlist so existing
+  relays can supply pairing validity. Parse HTTP dates consistently across JS
+  engines and show an actionable pairing expiry error in Settings.
+- Keep pairing codes and QR visible when the PS5 and relay clocks differ. Derive
+  a local deadline from the relay duration or HTTP Date header, and reject invalid
+  expiry metadata without repeatedly creating new codes.
+- Probe the service CA bundle and cache marker through real file reads instead of
+  access(R_OK), which may reject private files under differing real/effective
+  credentials. Propagate the precise network startup error to app.log. Update the
+  loader receive timeout once per protocol line rather than per byte.
+- Add structured, bounded connection diagnostics across browser, website proxy,
+  relay, local IPC and ELF bridge/queue. Correlate requests and commands, classify
+  failures without raw payloads, and export browser support logs on errors. Add
+  native loader/boot phases and preserve one rotated service log.
+- Match the console pairing page to Settings detail pages, show QR/code on open,
+  and reduce its controls to code refresh and request approval. Reuse the link icon
+  for its Settings shortcut. Move browser disconnection to authenticated website
+  self-revocation, including while the console is offline.
+- Wait for an explicit payload ready/fail response after SDK diagnostics such as
+  `[SceLncUtil]`; preserve loader diagnostics in app.log. Suppress repeated failed
+  background launches and duplicate startup notifications; allow explicit retries.
+- Add an outbound HTTPS relay and same-origin browser panel for pairing, catalog
+  browsing, drive selection and download control. No game bytes pass through it.
+- Build an optional standalone `overdrive-service.elf`, reusing the existing queue
+  and native transfers/capture/archive helpers without starting the renderer.
+- Service-enabled TV builds attach to that one queue through private atomic IPC.
+  Add QR/code pairing, console approval, device revocation and idle service stop.
+- Support ELF-only pairing through a short-lived approval page on the PS5 browser.
+- Add native ABI v22 service launch and headless identification on both hosts;
+  coordinate helper polling so simultaneous loader results cannot be discarded.
+- Keep browser access opt-in. Preserve version 1.1.3 for local testing, and retain
+  the old queue path when the service is not packaged. Hardware validation pending.
+
 ## Unreleased - temporarily pause FileKeeper and DataNodes
 
 - Add explicit provider switches in `app/state/paused-hosts.js`, keeping both

@@ -73,9 +73,18 @@
     }
 
     /** Serves a link: { url, localUrl, token, port }; a token of before asks for that same link. */
-    async function add({ url, total, file, token = "" }) {
+    async function add({ url, total, file, token = "", headers = {} }) {
+      const entries = Object.entries(headers);
+      const block = entries.map(([name, value]) => {
+        if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(String(value)))
+          throw new Error('Invalid package origin header');
+        return `${name}: ${value}\n`;
+      }).join('');
+      if ([url, file || '', token].some(value => /[\r\n\0]/.test(value)) || block.length > 16384)
+        throw new Error('Invalid package helper request');
       await ensure();
-      const served = fields(await call("add", `${token || "-"}\n${total}\n${url}\n${file || "package"}\n`));
+      // Older running helpers reject add2 rather than silently dropping cookies.
+      const served = fields(await call(entries.length ? "add2" : "add", `${token || "-"}\n${total}\n${url}\n${file || "package"}\n${block}`));
       if (!served.token) throw new Error("the helper named no link");
       return { url: served.url || "", localUrl: served.local || "", token: served.token, port: Number(served.port) || config.port, background: true };
     }
@@ -85,8 +94,8 @@
       if (!config) return [];
       const text = await call("stats");
       return text.split("\n").filter(Boolean).map((line) => {
-        const [token, total, delivered, requests, idleMs, gets = "0", asked = "0"] = line.split(" ");
-        return { token, total: Number(total), delivered: Number(delivered), requests: Number(requests), idleMs: Number(idleMs), gets: Number(gets), asked: Number(asked) };
+        const [token, total, delivered, requests, idleMs, gets = "0", asked = "0", unique] = line.split(" ");
+        return { token, total: Number(total), delivered: Number(delivered), requests: Number(requests), idleMs: Number(idleMs), gets: Number(gets), asked: Number(asked), ...(unique === undefined ? {} : {unique: Number(unique)}) };
       });
     }
 

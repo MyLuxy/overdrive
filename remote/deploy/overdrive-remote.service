@@ -1,0 +1,29 @@
+[Unit]
+Description=Overdrive browser companion relay
+After=network.target
+
+[Service]
+Type=simple
+User=overdrive-remote
+Group=overdrive-remote
+WorkingDirectory=/opt/overdrive-remote/current
+ExecStart=/opt/overdrive-website/node/bin/node /opt/overdrive-remote/current/server.mjs
+Environment=HOST=127.0.0.1
+Environment=PORT=4330
+Environment=OVERDRIVE_PUBLIC_ORIGIN=https://overdriveps5.dev
+Environment=OVERDRIVE_RELAY_STORE=/var/lib/overdrive-remote/relay.json
+Environment=OVERDRIVE_TRUST_PROXY=1
+StateDirectory=overdrive-remote
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

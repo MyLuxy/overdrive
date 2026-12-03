@@ -38,7 +38,13 @@ using Clock = std::chrono::steady_clock;
 // Every transfer holds one block while it fills, so the pool must stay well above the connection
 // count: at 64 connections, 256 KiB blocks left none free for the writer queue.
 constexpr std::size_t block_size = 128 * 1024, block_count = 128;
+#ifdef PS5_REACT_HEADLESS
+// Leave sockets and kernel receive buffers available to the running game and
+// system services. This cap also covers native requests outside the JS queue.
+constexpr unsigned max_connections = 8, max_jobs = 8, max_ranges = 65536;
+#else
 constexpr unsigned max_connections = 64, max_jobs = 8, max_ranges = 65536;
+#endif
 // The smallest part a range is split into: each split costs a request and closes the cut connection.
 constexpr std::uint64_t min_split = 1024 * 1024;
 // Two writers keep one large write going while the next batch is copied; more did not raise PS5 storage
@@ -562,7 +568,12 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
     int enabled = 1;
     // The console's default receive window caps each connection far below the link on
     // high-latency origins; 2 MiB matches what Spectrum requests. A refusal keeps the default.
-    int window = 2*1024*1024;
+    int window =
+#ifdef PS5_REACT_HEADLESS
+      256*1024;
+#else
+      2*1024*1024;
+#endif
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
     return setsockopt(fd, SOL_SOCKET, 0x1200, &enabled, sizeof enabled) == 0 ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
   });
@@ -715,6 +726,7 @@ public:
   void cancel(std::uint32_t id);
   std::vector<Snapshot> poll();
   bool running() const { return running_; }
+  const std::string& startup_error() const { return error_; }
   void set_rate_limit(std::uint64_t bytes_per_second) { rate_limit_ = bytes_per_second; }
 private:
   std::mutex mutex_, disk_mutex_;
@@ -961,7 +973,7 @@ std::size_t Service::header(char* data, std::size_t size, std::size_t count, voi
   // Only bounded transfer metadata crosses into JS; never expose cookies or auth headers.
   if (name == "content-type" || name == "content-length" || name == "content-disposition" ||
       name == "content-range" || name == "location" || name == "hx-redirect" ||
-      name == "etag" || name == "last-modified" || name == "retry-after") {
+      name == "etag" || name == "last-modified" || name == "retry-after" || name == "date") {
     auto found = std::find_if(t.response_headers.begin(), t.response_headers.end(),
                             [&](const auto& item) { return item.first == name; });
     if (found == t.response_headers.end()) t.response_headers.emplace_back(name, value);
@@ -1505,11 +1517,15 @@ void Service::log_stats(const Job& job, unsigned allowed, std::uint64_t& previou
   { std::lock_guard lock(disk_mutex_); free_blocks = free_.size(); queued = writes_.size(); }
   const std::uint64_t calls = write_calls_.exchange(0), bytes = write_bytes_.exchange(0);
   const std::uint64_t average_write = calls ? bytes / calls : 0;
+  // Retried ranges can discard in-flight byte counts between samples. Do not let an unsigned
+  // subtraction turn that reset into an impossible multi-petabyte-per-second log entry.
+  const std::uint64_t received_delta = received >= previous_received ? received-previous_received : 0;
+  const std::uint64_t written_delta = written >= previous_written ? written-previous_written : 0;
   char line[320];
   std::snprintf(line, sizeof line,
     "download: conns=%u/%u paused=%u recv=%lluKB/s disk=%lluKB/s buffered=%zuKiB queued=%zu retries=%u write_max=%ums sync_max=%ums net_busy=%llu%% write_avg=%lluKiB mirrors=%zu splits=%u",
-    active, allowed, paused, static_cast<unsigned long long>((received-previous_received)/2048),
-    static_cast<unsigned long long>((written-previous_written)/2048), (block_count-free_blocks)*block_size/1024, queued,
+    active, allowed, paused, static_cast<unsigned long long>(received_delta/2048),
+    static_cast<unsigned long long>(written_delta/2048), (block_count-free_blocks)*block_size/1024, queued,
     job.retries, write_max_us_.exchange(0)/1000, sync_max_us_.exchange(0)/1000,
     static_cast<unsigned long long>(perform_us_/20000), static_cast<unsigned long long>(average_write / 1024),
     static_cast<std::size_t>(std::count_if(job.mirrors.begin(), job.mirrors.end(), [](const std::string& url) { return !url.empty(); })),
@@ -1871,11 +1887,13 @@ std::vector<Snapshot> poll() {
 void set_rate_limit(std::uint64_t bytes_per_second) { service.set_rate_limit(bytes_per_second); }
 bool downloading() { return downloading_file; }
 bool running() { return service.running(); }
+std::string startup_error() { return service.startup_error(); }
 const char* version() { return curl_version(); }
 } // namespace network
 #else
 namespace network {
 bool start() { return false; }
+std::string startup_error() { return "Networking is disabled in this build."; }
 void stop() {}
 std::uint32_t enqueue(Request, std::string& error) {
   error = "enable networking: true and filesystemAccess: console in app.json"; return 0;

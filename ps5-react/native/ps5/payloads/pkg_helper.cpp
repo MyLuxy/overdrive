@@ -103,8 +103,8 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
   set(CURLOPT_TCP_KEEPALIVE, 1L);
   set(CURLOPT_IPRESOLVE, static_cast<long>(CURL_IPRESOLVE_V4));
   set(CURLOPT_SOCKOPTFUNCTION, +[](void*, curl_socket_t fd, curlsocktype) -> int {
-    // As the app's transfers: a 2 MiB receive window, which a high-latency origin needs.
-    int window = 2 * 1024 * 1024;
+    // Keep the independent helper's socket budget small while a game is running.
+    int window = 256 * 1024;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
     return CURL_SOCKOPT_OK;
   });
@@ -145,7 +145,7 @@ int main() {
       sent[item.token] = item.delivered;
       gets[item.token] = item.gets;
       asked[item.token] = item.asked;
-      if (item.delivered < item.total) owed = true;
+      if (item.unique < item.total) owed = true;
       if (item.delivered != before) {
         // The size of the console's ranges says whether reading ahead of it would help.
         const std::uint64_t ranges = item.gets - gets_before;

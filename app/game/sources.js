@@ -5,7 +5,7 @@ import { t } from '../i18n/core.js';
 import { archiveAccount } from '../state/archive-account.js';
 import { sourceKind } from '../state/download-sources.js';
 import { pausedSource } from '../state/paused-hosts.js';
-import { isPs5Package } from '../state/firmware.js';
+import { isPackage } from '../state/firmware.js';
 import { isDlc, isPatchOnly } from '../state/release-sets.js';
 import { formatBytes } from '../state/size.js';
 
@@ -50,8 +50,6 @@ import { formatBytes } from '../state/size.js';
   // needs is shown where the player checks it themselves (game details, the download tips).
   function compatibility(release) {
     if (isPatchOnly(release)) return { tone: "warn", text: t("sources.status.patch") };
-    // A PS5 PKG's firmware limit outweighs its being a DLC: the source list has room for one line.
-    if (isPs5Package(release)) return { tone: "warn", text: t("sources.status.package") };
     if (isDlc(release)) return { tone: "info", text: t("sources.status.dlc") };
     return null;
   }
@@ -93,7 +91,9 @@ import { formatBytes } from '../state/size.js';
     isDlc(release) ? 1 : 0,
     blocked(release) ? 1 : 0,
     isPatchOnly(release) ? 1 : 0,
-    isPs5Package(release) ? 1 : 0,
+    // Prefer installable PKG/FPKG sources before host and backport preferences.
+    // Availability and full-game checks above still exclude unsuitable defaults.
+    isPackage(release) ? 0 : 1,
     // A backport is the game fixed for older firmware, or only the files to copy over it (a 40 MB
     // download, issue #47): the full game comes first whatever its host.
     isBackport(release) ? 1 : 0,

@@ -6,9 +6,11 @@
 #include "removals.hpp"
 #include "text_shaper.hpp"
 
+#ifndef PS5_REACT_HEADLESS
 extern "C" {
 #include "er_runtime.h"
 }
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -502,7 +504,9 @@ JSValue display_set_refresh_rate(JSContext* ctx, JSValueConst, int, JSValueConst
 JSValue text_set_language(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   const char* tag = JS_ToCString(ctx, argv[0]);
   if (!tag) return JS_EXCEPTION;
+#ifndef PS5_REACT_HEADLESS
   text_shaper::set_language(tag);
+#endif
   JS_FreeCString(ctx, tag);
   return JS_UNDEFINED;
 }
@@ -595,12 +599,19 @@ constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {
 } // namespace
 
 void ps5_react_install_host_api(JSContext* ctx) {
+#ifndef PS5_REACT_HEADLESS
   timespec now = {};
   clock_gettime(CLOCK_REALTIME, &now);
   er_runtime_set_wall_clock(static_cast<std::int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000);
+#endif
 
   JSValue api = namespace_object(ctx, "", kRoot);
   JS_SetPropertyStr(ctx, api, "platform", JS_NewString(ctx, host::platform_name()));
+#ifdef PS5_REACT_HEADLESS
+  JS_SetPropertyStr(ctx, api, "headless", JS_TRUE);
+#else
+  JS_SetPropertyStr(ctx, api, "headless", JS_FALSE);
+#endif
   JS_SetPropertyStr(ctx, api, "fs", namespace_object(ctx, "fs", kFs));
   JS_SetPropertyStr(ctx, api, "removals", namespace_object(ctx, "removals", kRemovals));
   JS_SetPropertyStr(ctx, api, "device", namespace_object(ctx, "device", kDevice));
@@ -615,10 +626,12 @@ void ps5_react_install_host_api(JSContext* ctx) {
   JS_SetPropertyStr(ctx, api, "packages", ps5_react_package_api(ctx));
   JS_SetPropertyStr(ctx, api, "browser", ps5_react_browser_capture_api(ctx));
   JS_SetPropertyStr(ctx, api, "lan", ps5_react_lan_api(ctx));
+#ifndef PS5_REACT_HEADLESS
   JS_SetPropertyStr(ctx, api, "video", ps5_react_video_api(ctx));
   JS_SetPropertyStr(ctx, api, "image", ps5_react_image_api(ctx));
   JS_SetPropertyStr(ctx, api, "sound", ps5_react_sound_api(ctx));
   JS_SetPropertyStr(ctx, api, "audioOutput", ps5_react_audio_output_api(ctx));
+#endif
   JSValue global = JS_GetGlobalObject(ctx);
   JS_SetPropertyStr(ctx, global, "__ps5ReactNative", api);
   JS_FreeValue(ctx, global);

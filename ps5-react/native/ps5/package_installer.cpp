@@ -5,6 +5,7 @@
 #include "app_config.hpp"
 #include "network.hpp"
 #include "payload_loader.hpp"
+#include "helper_reply.hpp"
 #include "worker_thread.hpp"
 #include <atomic>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <chrono>
 
 // An app may not call the console's app-install service, and a loader payload may. Each install sends
 // pkg-installer.elf (native/ps5/payloads/pkg_installer.c) to the payload loader, which relays its lines.
@@ -121,7 +123,7 @@ std::vector<Snapshot> poll() {
 namespace {
 struct Helper {
   HelperSnapshot snapshot;
-  std::string secret, log;
+  std::string secret, log, program = "pkg-helper.elf";
   std::atomic<bool> done{false};
   WorkerThread worker;
 };
@@ -140,37 +142,35 @@ void launch(std::shared_ptr<Helper> helper) {
 #endif
   const std::string request = "PKH1\n" + std::to_string(helper->snapshot.port) + "\n" + helper->secret + "\n" +
                               store + "\n" + helper->log + "\n";
-  const int socket = payload_loader::send("pkg-helper.elf", request, 15'000'000, "Packages.startHelper", error);
+  const bool service = helper->program == "overdrive-service.elf";
+  const int socket = payload_loader::send(helper->program.c_str(), service ? "ODS1\n" : request,
+      service ? 120'000'000 : 15'000'000, service ? "Packages.startService" : "Packages.startHelper", error);
   HelperSnapshot result = helper->snapshot;
   if (socket < 0) {
     result.state = "failed";
     result.error = error;
   } else {
-    // The helper's log lines ("log …") can come before its answer: they go to app.log, and the answer
-    // is the first line that is not one. Taking the first line as the answer turned a helper that had
-    // started into "did not start", and the app served the package itself (2026-10-25).
-    std::string line;
-    for (int lines = 0; lines < 64; ++lines) {
-      line.clear();
-      char byte;
-      bool ended = false;
-      while (payload_loader::receive(socket, &byte, 1) == 1) {
-        if (byte == '\n') { ended = true; break; }
-        if (line.size() < 512) line.push_back(byte);
-      }
-      if (!line.starts_with("log ")) break;
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(service?120:15);
+    bool configure_timeout=true;
+    const auto reply=read_helper_reply([&](char* byte) {
+      const auto remaining=std::chrono::duration_cast<std::chrono::microseconds>(deadline-std::chrono::steady_clock::now()).count();
+      if (remaining<=0) return 0;
+      if(configure_timeout)payload_loader::receive_timeout(socket,static_cast<int>(remaining));
+      const int count=payload_loader::receive(socket,byte,1);
+      configure_timeout=count==1&&*byte=='\n';
+      return count;
+    },[&](const std::string& line) {
 #if PS5_REACT_NETWORKING
-      network::platform_log(("pkg-helper: " + line.substr(4)).c_str());
+      network::platform_log(((service?"service-loader: ":"pkg-helper: ")+line).c_str());
 #endif
-      if (!ended) { line.clear(); break; }
-    }
+    });
     payload_loader::close(socket);
-    if (line.starts_with("ready ")) {
+    if (reply.ready) {
       result.state = "ready";
-      result.port = static_cast<std::uint32_t>(std::strtoul(line.c_str() + 6, nullptr, 10));
+      result.port = reply.port;
     } else {
       result.state = "failed";
-      result.error = line.starts_with("fail ") ? line.substr(5) : line.empty() ? "the helper did not answer" : line;
+      result.error = reply.error;
     }
   }
   std::lock_guard lock(helper_guard);
@@ -209,6 +209,18 @@ std::vector<HelperSnapshot> poll_helper() {
     } else ++it;
   }
   return out;
+}
+
+std::uint32_t start_service(std::string& error) {
+  auto helper = std::make_shared<Helper>();
+  std::lock_guard lock(helper_guard);
+  helper->snapshot.id = next_helper++;
+  helper->program = "overdrive-service.elf";
+  if (!helper->worker.start([helper] { launch(helper); }, 512 * 1024)) {
+    error = "Cannot start the service loader thread."; return 0;
+  }
+  helpers.push_back(helper);
+  return helper->snapshot.id;
 }
 
 void stop() {

@@ -55,6 +55,14 @@ import { Http } from "@ps5-react/core";
     function enabled() {
       return Boolean(credentials.user && credentials.password);
     }
+    function reload() {
+      const settings = read() ?? {};
+      const next = { user: text(settings[FIELDS.user]).trim(), password: text(settings[FIELDS.password]) };
+      if (next.user === credentials.user && next.password === credentials.password) return;
+      credentials = next;
+      session = null;
+      notify();
+    }
     // archive.org and the nodes that serve its files (dn123.ca.archive.org, ia456.us.archive.org):
     // the cookies are never sent anywhere else.
     function isArchive(url) {
@@ -155,7 +163,7 @@ import { Http } from "@ps5-react/core";
       }
       return current;
     }
-    return { enabled, headersFor, isArchive, refresh, resolve, setField, signIn, signOut, snapshot, subscribe };
+    return { enabled, headersFor, isArchive, refresh, resolve, reload, setField, signIn, signOut, snapshot, subscribe };
   }
 
   var archiveAccount = createArchiveAccount({ http: Http });

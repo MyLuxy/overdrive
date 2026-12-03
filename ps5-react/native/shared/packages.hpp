@@ -21,4 +21,6 @@ void stop();
 struct HelperSnapshot { std::uint32_t id = 0; std::string state = "starting", error; std::uint32_t port = 0; };
 std::uint32_t start_helper(std::uint32_t port, std::string secret, std::string log, std::string& error);
 std::vector<HelperSnapshot> poll_helper();
+// ABI v22: starts the renderer-free Overdrive service included in the app folder.
+std::uint32_t start_service(std::string& error);
 }

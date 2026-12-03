@@ -31,6 +31,7 @@ import { colors } from './colors.js';
 import { formatBytes } from '../state/size.js';
 import { URLDialog } from '../downloads/URLDialog.jsx';
 import { PhoneSetup } from '../downloads/PhoneSetup.jsx';
+import { RemoteSetup } from './RemoteSetup.jsx';
 import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@ps5-react/core';
 
   // The screen is 1920 wide and the tiles sit inside two 96 px margins, each row inset 14 more: two
@@ -125,7 +126,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
 
   function Home({ ctx, t2, onOpen }) {
     return /* @__PURE__ */ (0, jsxs)(View, { style: { flex: 1, paddingTop: 34, paddingHorizontal: PAGE_PAD }, children: [
-      /* @__PURE__ */ (0, jsx)(View, { style: { height: 60, justifyContent: "center" }, children: /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 44, fontWeight: 600, color: colors.fg, letterSpacing: -1.2 }, children: t2("settings.title") }) }),
+      /* @__PURE__ */ (0, jsxs)(View, { style: { height: 60, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, children: [/* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 44, fontWeight: 600, color: colors.fg, letterSpacing: -1.2 }, children: t2("settings.title") }), (0, jsx)(Button2, {label:"Connect a device",icon:"link",focusKey:"settings:remote",onPress:()=>onOpen("remote")})] }),
       /* @__PURE__ */ (0, jsx)(ScrollView, { style: { flex: 1, marginTop: 18 }, children: /* @__PURE__ */ (0, jsx)(View, { style: { paddingTop: 14, paddingHorizontal: INSET, paddingBottom: 90 }, children: GROUPS.map((group) => /* @__PURE__ */ (0, jsx)(Section, { group, ctx, t2, onOpen }, group.key)) }) })
     ] });
   }
@@ -262,10 +263,12 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     const { focusLater } = useNavActions();
     const [page, setPage] = useState(null);
     const [dialog, setDialog] = useState(null);
+    const [remote,setRemote] = useState(false);
     useHints(page ? PAGE_HINTS : HOME_HINTS);
     const ctx = { values, drives: values.drives, system: systemLocale(), titleIn };
     const optionKey = (id, index) => `settings:option:${id}:${index}`;
     const open = (id) => {
+      if(id === "remote"){setRemote(true);return;}
       setPage(id);
       focusLater(optionKey(id, selectedIndex(id, ctx, t2)));
     };
@@ -295,8 +298,8 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     return /* @__PURE__ */ (0, jsxs)(View, { style: { flex: 1 }, children: [
       // The tiles stay mounted under a setting's page, hidden and out of navigation: Back finds them
       // as they were left, at the scroll the player had, instead of a fresh grid at the top.
-      /* @__PURE__ */ (0, jsx)(View, { style: page ? { flex: 1, display: "none" } : { flex: 1 }, children: /* @__PURE__ */ (0, jsx)(FocusScope, {
-        focusKey: "settings:home", autoFocus: true, inert: page !== null,
+      /* @__PURE__ */ (0, jsx)(View, { style: page || remote ? { flex: 1, display: "none" } : { flex: 1 }, children: /* @__PURE__ */ (0, jsx)(FocusScope, {
+        focusKey: "settings:home", autoFocus: true, inert: page !== null || remote,
         onBack: () => {
           onBack();
           return true;
@@ -311,6 +314,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         },
         children: /* @__PURE__ */ (0, jsx)(Detail, { id: page, ctx, t2, onPick: pick })
       }) : null,
+      remote ? (0, jsx)(RemoteSetup,{onClose:()=>{setRemote(false);focusLater("settings:remote");}}) : null,
       dialog && dialog.type === "phone" ? /* @__PURE__ */ (0, jsx)(PhoneSetup, {
         service: dialog.service,
         onField: (field) => setDialog({ type: "field", field, service: dialog.service, value: values.services[field] || "", index: Math.max(0, fieldIndex(field)) }),

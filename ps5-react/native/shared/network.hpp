@@ -50,6 +50,8 @@ void set_rate_limit(std::uint64_t bytes_per_second);
 bool downloading();
 // True once start() succeeded: the platform's network stack (PS5: libSceNet) is up.
 bool running();
+// Startup-stage diagnostic, before any user requests are queued. Contains no URLs.
+std::string startup_error();
 const char* version();
 // Applies the transport policy every request shares (protocols, redirects, TLS trust, timeouts,
 // identity encoding and the PS5 socket options) to a libcurl easy handle.

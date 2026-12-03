@@ -13,8 +13,8 @@ import { isDlcPack, isPatchOnly, releaseSets } from './release-sets.js';
       if (!releases) {
         const parsed = JSON.parse(read(file));
         if (!Array.isArray(parsed)) throw new Error("Invalid release data; rebuild the catalog.");
-        // Each source carries its game's title ID (CUSA for PS4, PPSA for PS5): the firmware limit on
-        // fake PKGs is the PS5's alone, and a source never says which console it is for.
+        // Each source carries its game's title ID (CUSA for PS4, PPSA for PS5),
+        // including sources that do not explicitly name their console.
         const titleId = /([a-z0-9]+)\.json$/i.exec(file)[1].toUpperCase();
         // A paused browser host's sources are left out here, before any screen sees them. A source that
         // names its own file's title ID (another region's edition, tools/import-superpsx.py) keeps it:
