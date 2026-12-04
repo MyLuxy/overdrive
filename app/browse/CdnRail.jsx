@@ -3,6 +3,8 @@
 
 import '../assets/Inter-Regular.ttf';
 import cdnCard from '../assets/cdn-card.png';
+import { FIRST_ADDED } from './AddedRail.jsx';
+import { LINK_BANNER_FOCUS } from './link-banner-navigation.js';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { memo } from 'react';
 import { GameRail } from './GameRail.jsx';
@@ -54,8 +56,8 @@ import { Image, Text, View, motion, useIsFocused } from '@ps5-react/core';
       setQuery("");
       focusLater("catalog:filters");
     };
-    return /* @__PURE__ */ (0, jsxs)(GameRail, { title: "Overdrive CDN", onSeeAll: browse, seeAllKey: "cdn:all", children: [
-      /* @__PURE__ */ (0, jsx)(View, { focusKey: "cdn:card", onPress: browse, children: /* @__PURE__ */ (0, jsx)(CollectionCard, {}) }),
+    return /* @__PURE__ */ (0, jsxs)(GameRail, { title: "Overdrive CDN", onSeeAll: browse, seeAllKey: "cdn:all", nextFocusUp: FIRST_ADDED ? undefined : LINK_BANNER_FOCUS, children: [
+      /* @__PURE__ */ (0, jsx)(View, { focusKey: "cdn:card", nextFocusUp: FIRST_ADDED ? undefined : "cdn:all", onPress: browse, children: /* @__PURE__ */ (0, jsx)(CollectionCard, {}) }),
       SERVED.map((game, index) => {
         const key = `cdn:${game.id}`;
         return /* @__PURE__ */ (0, jsx)(RowCard, { far: row.far(index), children: /* @__PURE__ */ (0, jsx)(
@@ -65,6 +67,7 @@ import { Image, Text, View, motion, useIsFocused } from '@ps5-react/core';
             width: WIDTH,
             detailed: true,
             focusKey: key,
+            nextFocusUp: FIRST_ADDED ? undefined : "cdn:all",
             rowEnd: index === SERVED.length - 1,
             onFocus: () => row.reached(index),
             onPress: () => openGame(game.id, key)

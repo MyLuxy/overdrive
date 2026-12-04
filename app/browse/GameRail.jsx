@@ -25,10 +25,10 @@ import { FocusScope, ScrollView, Text, View, useIsFocused } from '@ps5-react/cor
   // decoded cache, and forty covers per row pushed the rest of the app's images out of it.
   var FIRST_ART = 10;
   var ART_AHEAD = 8;
-  function GameRail({ title, onSeeAll, seeAllKey, children }) {
+  function GameRail({ title, onSeeAll, seeAllKey, nextFocusUp, children }) {
     return /* @__PURE__ */ (0, jsxs)(View, { scrollAnchor: true, children: [
       /* @__PURE__ */ (0, jsxs)(View, { style: { marginBottom: 24, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, children: [
-        onSeeAll ? /* @__PURE__ */ (0, jsx)(View, { onPress: onSeeAll, focusKey: seeAllKey, style: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 9 }, children: /* @__PURE__ */ (0, jsx)(TitleLink, { title }) }) : /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 30, fontWeight: 600, color: "#f2f2f3", lineHeight: 42, letterSpacing: -0.75 }, children: title }),
+        onSeeAll ? /* @__PURE__ */ (0, jsx)(View, { onPress: onSeeAll, focusKey: seeAllKey, nextFocusUp, style: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 9 }, children: /* @__PURE__ */ (0, jsx)(TitleLink, { title }) }) : /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 30, fontWeight: 600, color: "#f2f2f3", lineHeight: 42, letterSpacing: -0.75 }, children: title }),
         /* @__PURE__ */ (0, jsxs)(View, { style: [{ flexDirection: "row", gap: 12 }, LTR], children: [
           /* @__PURE__ */ (0, jsx)(Arrow, { name: "chevronLeft" }),
           /* @__PURE__ */ (0, jsx)(Arrow, { name: "chevronRight" })

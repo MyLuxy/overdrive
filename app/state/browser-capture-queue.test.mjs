@@ -14,9 +14,11 @@ async function until(predicate) {
   }
   throw new Error('Queue condition timed out');
 }
-function fixture(wait, probe) {
+function fixture(wait, probe, {sourceUrl=page, armed=true} = {}) {
   const files = new Map(), directories = new Set(['/data']);
-  const downloads = [], probes = [], opened = [], waits = [], captures = [];
+  const downloads = [], probes = [], opened = [], waits = [], captures = [], cancelled = [];
+  const subscribers=new Set();let captureState=armed?'capturing':'queued';
+  const linking={openURL(url) {opened.push(url); return true;}};
   let finish;
   const queue = createDownloadQueue({
     fs: {
@@ -28,8 +30,8 @@ function fixture(wait, probe) {
       remove: p => files.delete(p), diskUsage: () => ({free: 1024 ** 4}),
     },
     dataDir: '/data', platform: 'desktop',
-    formats: {artifact: (_, root) => ({directory: root + '/downloads', destination: root + '/downloads/Game.bin', nextAction: 'downloaded'})},
-    sources: {resolve: async () => {throw new BrowserRequired(page);}},
+    formats: {artifact: (release, root) => ({directory: root + '/downloads', destination: root + '/downloads/'+release.filename, nextAction: 'downloaded'})},
+    sources: {resolve: async () => {throw new BrowserRequired(sourceUrl);}},
     http: {request: async (url, options) => {
       probes.push({url, options});
       if (probe) return probe(url, options, probes.length);
@@ -39,10 +41,10 @@ function fixture(wait, probe) {
     }},
     archives: {streams: false, supportsAsyncInspection: false, inspect: () => ({kind: null})},
     notifications: {show() {}}, power: {keepAwake() {}},
-    linking: {openURL(url) {opened.push(url); return true;}},
+    linking,
     browserCapture: {capture(options) {captures.push(options); return {
-      done: new Promise(resolve => {finish = resolve;}), cancel() {},
-      subscribe(callback) {callback({state: 'capturing'}); return () => {};},
+      done: new Promise(resolve => {finish = resolve;}), cancel() {cancelled.push(options);},
+      subscribe(callback) {subscribers.add(callback);callback({state:captureState});return()=>subscribers.delete(callback);},
     };}},
     wait: async ms => {waits.push(ms); await wait?.();},
     downloads: {enqueue(options) {
@@ -51,9 +53,84 @@ function fixture(wait, probe) {
       return {done: new Promise((_, reject) => {stop = reject;}), subscribe: () => () => {}, cancel() {stop(new Error('Cancelled'));}};
     }},
   });
-  const id = queue.enqueue({id: 'PPSA99900', title: 'Fixture'}, {id: 'source', format: 'binary', filename: 'Game.bin', url: page}, '/data');
-  return {queue, id, probes, downloads, opened, waits, captures, finish: (url = file) => finish({url})};
+  const id = queue.enqueue({id: 'PPSA99900', title: 'Fixture'}, {id: 'source', format: 'binary', filename: 'Game.bin', url: sourceUrl}, '/data');
+  return {queue, id, probes, downloads, opened, waits, captures, cancelled, linking,
+    arm(){captureState='capturing';[...subscribers].forEach(callback=>callback({state:captureState}));},
+    finish: (url = file) => finish({url})};
 }
+
+const binaryProbe=()=>({ok:true,status:206,headers:{'content-range':'bytes 0-0/4096','content-length':'1',
+  'content-type':'application/octet-stream','content-disposition':'attachment; filename="PPSA99900.bin"',etag:'"fixture-file"'},text:async()=> 'x'});
+
+for(const provider of ['akirabox','vikingfile'])test(`${provider}: explicit verification retries reopen the browser while reusing the capture and queue entry`,async()=>{
+  const sourceUrl=provider==='vikingfile'?'https://vikingfile.com/f/Ab01234567':'https://akirabox.com/abc123def456/file';
+  const f=fixture(undefined,(url)=>url===sourceUrl
+    ? {ok:true,status:200,headers:{},text:async()=>'<span id="filename">PPSA99900.bin</span><span id="size">4 KB</span>'}
+    : binaryProbe(),{sourceUrl});
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.opened.length===1);
+  f.queue.openBrowser(f.id);f.queue.openBrowser(f.id);
+  assert.deepEqual(f.opened,[sourceUrl,sourceUrl,sourceUrl]);
+  assert.equal(f.captures.length,1,'reopening must not allocate another native capture');
+  assert.equal(f.cancelled.length,0,'the armed session remains intact');
+  assert.equal(f.queue.snapshot().length,1);assert.equal(f.queue.snapshot()[0].id,f.id);
+  f.finish(provider==='vikingfile'?'https://vikingfile.com/d/Ab01234567/PPSA99900.bin':file);
+  await until(()=>f.downloads.length===1);f.queue.pause(f.id);
+});
+
+test('repeated clicks during preparation wait for the capture to arm before opening the browser',async()=>{
+  const f=fixture(undefined,()=>binaryProbe(),{armed:false});
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.captures.length===1);
+  f.queue.openBrowser(f.id);assert.equal(f.opened.length,0);assert.equal(f.captures.length,1);
+  f.arm();await until(()=>f.opened.length===1);
+  f.queue.openBrowser(f.id);assert.equal(f.opened.length,2);
+  f.queue.cancelBrowserCapture(f.id);
+});
+
+test('a failed browser reopen reports the error and leaves the existing capture available to retry',async()=>{
+  const f=fixture(undefined,()=>binaryProbe());
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.opened.length===1);
+  const open=f.linking.openURL;f.linking.openURL=()=>false;
+  assert.throws(()=>f.queue.openBrowser(f.id),/browser could not open/);
+  assert.equal(f.captures.length,1);assert.equal(f.cancelled.length,0);
+  f.linking.openURL=open;f.queue.openBrowser(f.id);assert.equal(f.opened.length,2);
+  f.queue.cancelBrowserCapture(f.id);
+});
+
+test('verification clicks do not reopen the browser while a captured file is being validated',async()=>{
+  let releaseProbe;
+  const f=fixture(undefined,()=>new Promise(resolve=>{releaseProbe=()=>resolve(binaryProbe());}));
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.opened.length===1);f.finish();
+  await until(()=>releaseProbe);
+  assert.equal(f.queue.snapshot()[0].captureState,'validating');
+  f.queue.openBrowser(f.id);assert.equal(f.opened.length,1);assert.equal(f.captures.length,1);
+  releaseProbe();await until(()=>f.downloads.length===1);f.queue.pause(f.id);
+});
+
+test('reopening one verification never starts a second capture for another queued game',async()=>{
+  const f=fixture(undefined,()=>binaryProbe());
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.opened.length===1);
+  const other=f.queue.enqueue({id:'PPSA99901',title:'Other fixture'},
+    {id:'other-source',format:'binary',filename:'Other.bin',url:page},'/data');
+  await until(()=>f.queue.snapshot().find(job=>job.id===other)?.state==='awaiting-browser');
+  assert.throws(()=>f.queue.openBrowser(other),/Another download's verification/);
+  f.queue.openBrowser(f.id);assert.equal(f.opened.length,2);assert.equal(f.captures.length,1);
+  f.queue.cancelBrowserCapture(f.id);
+});
+
+test('a verification waiting for file confirmation is not disturbed by another browser click',async()=>{
+  const f=fixture(undefined,()=>{const response=binaryProbe();response.headers['content-disposition']='attachment; filename="archive.7z"';return response;});
+  await until(()=>f.queue.snapshot()[0]?.state==='awaiting-browser');
+  f.queue.openBrowser(f.id);await until(()=>f.opened.length===1);f.finish();
+  await until(()=>f.queue.snapshot()[0].captureState==='confirm');
+  f.queue.openBrowser(f.id);assert.equal(f.opened.length,1);assert.equal(f.captures.length,1);
+  f.queue.confirmCapturedFile(f.id,true);
+  await until(()=>f.downloads.length===1);f.queue.pause(f.id);
+});
 
 test('DataNodes scans past another provider and an HTML candidate, then downloads only the validated gateway', async () => {
   const f = fixture(undefined, (_, __, count) => count === 1 ?

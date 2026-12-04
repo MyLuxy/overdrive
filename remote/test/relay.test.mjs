@@ -24,7 +24,7 @@ async function fixture(options={}) {
 
 test('result waits wake on delivery, time out, and recheck device access after revocation',async()=>{
   const f=await fixture(),device=await f.pair();
-  const enqueue=id=>f.call('POST','device/command',{id,method:'catalog.home',args:{}},device.token);
+  const enqueue=id=>f.call('POST','device/command',{id,method:'catalog.list',args:{query:id}},device.token);
   const wait=(id,signal,waitMs=1000)=>f.relay.dispatch({method:'GET',path:'/api/remote/device/result/'+id,
     headers:{authorization:'Bearer '+device.token},ip:'test',waitMs,signal});
   await enqueue('fast-result');let returned=false;

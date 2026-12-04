@@ -1,5 +1,5 @@
 import {downloadQueue,storageRoots,freeBytes,driveName} from '../../app/state/downloads.js';
-import {filterGames,getGame,NO_FILTERS} from '../../app/state/catalog.js';
+import {filterGames,getGame,editionsOf,NO_FILTERS} from '../../app/state/catalog.js';
 import {FileSystem,Http,Notifications,Downloads,Linking,BackHandler,DeviceInfo} from '@ps5-react/core';
 import english from '../../app/i18n/locales/en.json';
 import {serviceLocalization} from './localization.js';
@@ -28,7 +28,7 @@ const queue=downloadQueue();
 diagnostics.emit('engine.ready',{protocol:1,jobs:queue.snapshot().length});
 const journal=createJournal(store);
 const localJournal=createJournal(store,'local-commands');
-const dispatcher=createDispatcher({queue,listGames:()=>filterGames({filters:NO_FILTERS,query:'',wishlist:[]}),getGame,
+const dispatcher=createDispatcher({queue,listGames:()=>filterGames({filters:NO_FILTERS,query:'',wishlist:[]}),getGame,editionsOf,
   storageRoots,freeBytes,driveName,diskUsage:root=>FileSystem.diskUsage(root),formatsOf:game=>formatIndex[game.id]||[],
   availableReleases:game=>game.releases.filter(release=>!pausedSource(release)),recommended:preferredRelease,version:VERSION,journal});
 const settings=store.get('settings')||{enabled:false,origin:'https://overdriveps5.dev'};

@@ -1,6 +1,7 @@
 import {PROTOCOL} from '../protocol.js';
 import {localPairing} from './pairing.js';
 import {createDiagnostics,diagnosticError,diagnosticTrace,diagnosticRoute} from '../diagnostics.js';
+import {snapshotDelta} from '../state-delta.js';
 
 // Outbound HTTPS only. Closing the browser or losing the relay never stops the local engine.
 export function createBridge({http,store,dispatcher,origin,delay=ms=>new Promise(r=>setTimeout(r,ms)),onChange=()=>{},now=Date.now,diagnostics=createDiagnostics('elf.bridge')}) {
@@ -8,6 +9,7 @@ export function createBridge({http,store,dispatcher,origin,delay=ms=>new Promise
   const savedPairing=store.get('paired-device');
   let stopped=true,generation=0,registering=null,credentials=store.get('relay'),results=[],pairing=[],state={connected:false,error:'',code:null,linked:savedPairing?.linked===true,deviceName:savedPairing?.name||''};
   let pairRequest=null,lastDevices=null,devicesRequest=null,pairingRevision=0;
+  let publication=null,lastPublication=-Infinity,catalogueId='',lastSnapshot=null,lastRevision='';
   const remember=(linked,name='')=>{
     if(state.linked===linked&&state.deviceName===name)return;
     state.linked=linked;state.deviceName=name;store.set('paired-device',{linked,name});
@@ -52,7 +54,7 @@ export function createBridge({http,store,dispatcher,origin,delay=ms=>new Promise
     pairing=pairing.filter(p=>p.id!==id);emit();
   }
   async function loop(epoch) {
-    let backoff=2000,attempt=0;
+    let backoff=2000,attempt=0,idleDelay=2000;
     while(!stopped&&epoch===generation) {
       try {
         attempt++;
@@ -60,7 +62,24 @@ export function createBridge({http,store,dispatcher,origin,delay=ms=>new Promise
         if(stopped||epoch!==generation)return;
         const pending=[];let resultBytes=0;
         for(const result of results){const bytes=JSON.stringify(result).length;if(resultBytes+bytes>512*1024)break;pending.push(result);resultBytes+=bytes;}
-        const reply=await request('console/exchange',{snapshot:dispatcher.snapshot(),results:pending});
+        const currentSnapshot=dispatcher.snapshot();
+        const reply=await request('console/exchange',{...(lastSnapshot&&lastRevision?{delta:{base:lastRevision,patch:snapshotDelta(lastSnapshot,currentSnapshot)}}:{snapshot:currentSnapshot}),results:pending,wait:true,idleWait:true,catalogue:catalogueId});
+        lastSnapshot=currentSnapshot;lastRevision=reply.snapshotRevision||'';
+        if(catalogueId&&reply.catalogueReady===false){catalogueId='';lastPublication=-Infinity;}
+        if(reply.catalogueSupported&&dispatcher.catalogueManifest&&!publication&&now()-lastPublication>=300000){
+          lastPublication=now();
+          publication=(async()=>{
+            const manifest=dispatcher.catalogueManifest();let offset=0;
+            let status=await request('console/catalogue',{revision:manifest.revision,total:manifest.rows.length});
+            while(!stopped&&epoch===generation&&!status.ready&&status.retryMs===undefined){
+              offset=status.offset||0;
+              status=await request('console/catalogue',{revision:manifest.revision,total:manifest.rows.length,offset,rows:manifest.rows.slice(offset,offset+100)});
+            }
+            if(status.ready)catalogueId=manifest.revision;
+            else lastPublication=now()-295000;
+          })().catch(error=>{diagnostics.error('catalogue.publish_failed',error);lastPublication=now()-270000;}).finally(()=>{publication=null;});
+        }
+        idleDelay=reply.waited===true?0:2000;
         if(stopped||epoch!==generation)return;
         results=results.filter(item=>!pending.includes(item));pairing=reply.pairing||[];
         // Older relays still send pending claims; the code already authorized
@@ -90,10 +109,10 @@ export function createBridge({http,store,dispatcher,origin,delay=ms=>new Promise
         if(!state.connected)diagnostics.emit('connection.ready',{attempt,consoleId:credentials?.id});
         diagnostics.emit('exchange.summary',{commands:reply.commands?.length||0,results:pending.length,pending:pairing.length},reply.commands?.length||pending.length?0:60000);
         state.connected=true;state.error='';backoff=2000;attempt=0;emit();
-      }catch(error){if(stopped||epoch!==generation)return;state.connected=false;state.error='Connection unavailable. Downloads continue on this console.';emit();backoff=Math.min(backoff*2,30000);diagnostics.emit('connection.retry',{attempt,backoffMs:backoff,errorType:diagnosticError(error)},30000);}
+      }catch(error){lastSnapshot=null;lastRevision='';if(stopped||epoch!==generation)return;state.connected=false;state.error='Connection unavailable. Downloads continue on this console.';emit();backoff=Math.min(backoff*2,30000);diagnostics.emit('connection.retry',{attempt,backoffMs:backoff,errorType:diagnosticError(error)},30000);}
       // Flush newly executed commands immediately. Once acknowledged, return to
       // the normal idle interval; never increase idle polling or replay actions.
-      await delay(state.connected&&results.length?0:backoff);
+      await delay(state.connected?(results.length?0:idleDelay):backoff);
     }
   }
   return {

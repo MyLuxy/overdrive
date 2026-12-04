@@ -1,7 +1,7 @@
 // Shared by the relay, web client and console service. No native or Node dependencies.
 export const PROTOCOL = 1;
 export const METHODS = Object.freeze(['catalog.home', 'catalog.list', 'catalog.game', 'downloads.enqueue',
-  'downloads.pause', 'downloads.resume', 'downloads.cancel', 'downloads.openBrowser',
+  'downloads.pause', 'downloads.resume', 'downloads.cancel', 'downloads.remove', 'downloads.openBrowser',
   'downloads.confirmCapturedFile', 'downloads.continueWithURL']);
 export function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 export function text(value, max = 160) { return typeof value === 'string' && value.length > 0 && value.length <= max && !/[\x00-\x1f]/.test(value); }
@@ -25,7 +25,9 @@ export function command(value) {
   }
   if (value.method === 'downloads.enqueue') {
     if (!text(a.gameId,100) || !text(a.releaseId,200) || !text(a.root,128)) throw new Error('Choose a game, source and drive.');
-    return {method:value.method,args:{gameId:a.gameId,releaseId:a.releaseId,root:a.root}};
+    if(a.platform!==undefined&&!['ps4','ps5'].includes(a.platform))throw new Error('Invalid edition.');
+    if(a.listingId!==undefined&&!text(a.listingId,100))throw new Error('Invalid listing.');
+    return {method:value.method,args:{gameId:a.gameId,releaseId:a.releaseId,root:a.root,...(a.platform?{platform:a.platform}:{}),...(a.listingId?{listingId:a.listingId}:{})}};
   }
   if (!text(a.id,256)) throw new Error('Invalid download.');
   if (value.method === 'downloads.confirmCapturedFile') {
@@ -47,6 +49,7 @@ export function publicSnapshot(value) {
   // None of those belong on the relay.
   return {protocol:PROTOCOL,version:clean(value.version,40),name:clean(value.name,60),
     mode:clean(value.mode,24),
+    ...(Array.isArray(value.capabilities)&&value.capabilities.includes('downloads.remove')?{capabilities:['downloads.remove']}:{}),
     drives:(Array.isArray(value.drives)?value.drives:[]).filter(d=>d.root==='/data'||/^\/mnt\/(usb|ext)\d+$/.test(d.root)).slice(0,20).map(d=>({root:clean(d.root,128),name:clean(d.name,80),free:number(d.free),total:number(d.total)})),
     jobs:(Array.isArray(value.jobs)?value.jobs:[]).slice(0,100).map(j=>({id:clean(j.id,256),title:clean(j.title),
       gameId:clean(j.gameId,100),cover:typeof j.cover==='string'&&j.cover.startsWith('https://')?clean(j.cover,2048):'',

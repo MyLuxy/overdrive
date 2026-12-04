@@ -2460,7 +2460,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const viking = sourceKind(source2) === "vikingfile" || vikingLinkPage(source2);
         const anchor = viking ? "" : captureAnchor(job2.titleId);
         if (browserCapture && (viking || anchor)) {
-          if (captures.has(id)) return;
+          if (captures.has(id)) {
+            // Closing the browser page does not end its armed capture. An explicit
+            // second click must reopen the page, without launching another scanner.
+            // Preparation opens it once armed; validation/confirmation must finish.
+            if (job2.captureState === "capturing") {
+              if (!linking?.openURL(webURL(job2.browserUrl).url)) throw new Error("The browser could not open. Retry or enter the final file link.");
+              console.log("[browser-capture] browser reopened; keeping the armed capture");
+            }
+            return;
+          }
           // A verification may be done while another download runs: the captured link waits in the
           // queue for its turn, and if it expired by then the download asks for the check again. The
           // console's browser is read for one capture at a time.

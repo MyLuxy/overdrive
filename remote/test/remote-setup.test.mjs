@@ -65,3 +65,36 @@ test('automatic pairing replaces the QR with connected status without Allow or R
   assert.ok(!f.find(tree,node=>node.type==='qr'));
   assert.deepEqual(f.calls,['service.connect']);f.unmount();
 });
+
+function settingsPage(initialPage){
+  const slots=[],focused=[];let cursor=0,backs=0;
+  const file=readFileSync(new URL('../../app/ui/SettingsScreen.jsx',import.meta.url),'utf8');
+  const source=file.slice(file.indexOf('  function SettingsScreen('),file.indexOf('export { SettingsScreen }'));
+  const context=vm.createContext({
+    useT:()=>key=>key,useSettingsValues:()=>({drives:[]}),useNavActions:()=>({focusLater:key=>focused.push(key)}),
+    useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],value=>{slots[i]=value;}];},
+    useHints(){},HOME_HINTS:[],PAGE_HINTS:[],systemLocale:()=> 'en',titleIn(){},
+    jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),View:'view',FocusScope:'scope',Home:'home',RemoteSetup:'remote',Detail:'detail'
+  });
+  vm.runInContext(source+'\nthis.Screen=SettingsScreen;',context);
+  const render=()=>{cursor=0;return context.Screen({initialPage,onBack(){backs++;}});};
+  const find=(tree,predicate)=>{if(!tree||typeof tree!=='object')return null;if(predicate(tree))return tree;const children=tree.props?.children;for(const child of Array.isArray(children)?children.flat():[children]){const result=find(child,predicate);if(result)return result;}return null;};
+  return {render,find,focused,get backs(){return backs;}};
+}
+
+test('Discover Link action opens QR settings directly and Back leaves settings for the banner',()=>{
+  const f=settingsPage('remote'),tree=f.render();
+  assert.ok(f.find(tree,node=>node.type==='remote'));
+  assert.equal(f.find(tree,node=>node.props?.focusKey==='settings:home').props.inert,true);
+  f.find(tree,node=>node.type==='remote').props.onClose();
+  assert.equal(f.backs,1);assert.deepEqual(f.focused,[],'NavProvider restores the banner; the hidden settings button must not receive focus');
+});
+
+test('opening QR settings from the normal settings page still returns to its original button',()=>{
+  const f=settingsPage();let tree=f.render();
+  assert.equal(f.find(tree,node=>node.type==='remote'),null);
+  f.find(tree,node=>node.type==='home').props.onOpen('remote');tree=f.render();
+  assert.ok(f.find(tree,node=>node.type==='remote'));f.find(tree,node=>node.type==='remote').props.onClose();tree=f.render();
+  assert.equal(f.find(tree,node=>node.type==='remote'),null);assert.equal(f.backs,0);assert.deepEqual(f.focused,['settings:remote']);
+  assert.equal(f.find(tree,node=>node.props?.focusKey==='settings:home').props.inert,false);
+});

@@ -1,6 +1,7 @@
 // ../pub-game-store/native/browse/PopularRail.jsx
 // reconstructed from the esbuild bundle in eboot.bin
 
+import { LINK_BANNER_FOCUS } from './link-banner-navigation.js';
 import { jsx } from 'react/jsx-runtime';
 import { memo, useState } from 'react';
 import { GameRail } from './GameRail.jsx';
@@ -51,6 +52,7 @@ import { RowCard, useRowWindow } from './near.js';
           width: WIDTH4,
           detailed: true,
           focusKey: key,
+          nextFocusDown: LINK_BANNER_FOCUS,
           rowEnd: index === POPULAR.length - 1,
           deferArt: index >= reach,
           onFocus: () => {

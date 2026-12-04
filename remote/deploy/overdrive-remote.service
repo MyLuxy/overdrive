@@ -7,7 +7,7 @@ Type=simple
 User=overdrive-remote
 Group=overdrive-remote
 WorkingDirectory=/opt/overdrive-remote/current
-ExecStart=/opt/overdrive-website/node/bin/node /opt/overdrive-remote/current/server.mjs
+ExecStart=/opt/overdrive-website/node/bin/node --max-old-space-size=144 --max-semi-space-size=2 /opt/overdrive-remote/current/server.mjs
 Environment=HOST=127.0.0.1
 Environment=PORT=4330
 Environment=OVERDRIVE_PUBLIC_ORIGIN=https://overdriveps5.dev

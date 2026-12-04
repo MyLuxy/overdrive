@@ -15,6 +15,7 @@ import { t } from '../i18n/core.js';
 import { isRecord, readJSON } from './read-json.js';
 import { FileSystem, Http } from '@ps5-react/core';
 import { stateDir } from './state-dir.js';
+import { hiddenHomebrew } from './homebrew-visibility.js';
 
   var API = "https://prosperostore.net/api/v1";
   var DIR = stateDir();
@@ -84,7 +85,7 @@ import { stateDir } from './state-dir.js';
     }
   };
   function toEntry(item) {
-    if (!isRecord(item) || item.status !== "available" || !APP_ID.test(item.id ?? "") || !TITLE_ID.test(item.titleid ?? "")) return null;
+    if (!isRecord(item) || hiddenHomebrew(item) || item.status !== "available" || !APP_ID.test(item.id ?? "") || !TITLE_ID.test(item.titleid ?? "")) return null;
     const title = text(item.name, 200).trim();
     if (!title) return null;
     const format = text(item.format, 12).toLowerCase();
@@ -180,6 +181,7 @@ import { stateDir } from './state-dir.js';
   // An app's own file: its description, release notes, download and SHA-256. Checked against the list
   // (same title id, an installable format, a GitHub release file), else the page offers no download.
   function loadDetails(entry2) {
+    if (hiddenHomebrew(entry2)) return Promise.reject(new Error("Homebrew app unavailable"));
     if (details.has(entry2.id)) return Promise.resolve(entry2);
     if (loading.has(entry2.id)) return loading.get(entry2.id);
     const pending = fetchJSON(`apps/${encodeURIComponent(entry2.homebrew.apiId)}.json`).then((app) => {

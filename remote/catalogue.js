@@ -5,8 +5,10 @@ import {sourceFormat} from './source-format.js';
 const clean=(value,max=160)=>typeof value==='string'?value.slice(0,max):'';
 const image=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value.slice(0,2048):'';
 export const fold=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+export const platformsOf=game=>[...new Set([game.platform,...(game.platforms||[])])].filter(value=>['ps4','ps5'].includes(value)).sort();
 export function gameCard(game){
   return {id:clean(game.id,100),title:clean(game.title),platform:clean(game.platform,12),
+    ...(Array.isArray(game.platforms)?{platforms:platformsOf(game)}:{}),
     cover:image(game.art?.cover||game.cover),hero:image(game.art?.hero||game.hero),logo:image(game.art?.logo||game.logo),
     sizeGb:Number.isFinite(game.sizeGb)?game.sizeGb:0,genres:(game.genres||[]).slice(0,6).map(value=>clean(value,60)),
     year:game.year||null,metacritic:game.metacritic||null,releaseDate:clean(game.releaseDate,24),
@@ -14,7 +16,7 @@ export function gameCard(game){
 }
 export function cataloguePage(all,args,formatsOf=game=>game.formats||[]){
   const query=fold(args.query),genre=args.genre||'all',format=args.format||'all';
-  const matches=all.filter(game=>(!args.platform||args.platform==='all'||game.platform===args.platform)&&
+  const matches=all.filter(game=>(!args.platform||args.platform==='all'||platformsOf(game).includes(args.platform))&&
     (!query||fold(game.title).includes(query)||fold(game.id).includes(query))&&
     (genre==='all'||game.genres?.includes(genre))&&(format==='all'||formatsOf(game).includes(format)));
   const order={title:(a,b)=>a.title.localeCompare(b.title),rating:(a,b)=>(b.metacritic||0)-(a.metacritic||0),
@@ -41,11 +43,11 @@ export function catalogueHome(all){
       {title:'New releases',games:[...all].sort((a,b)=>String(b.releaseDate||'').localeCompare(String(a.releaseDate||''))).slice(0,5)}]
       .map(chart=>({...chart,games:chart.games.map(gameCard)}))};
 }
-export function gameDetail(game,{releases=game.releases||[],recommended=-1,related=[]}={}){
-  return {...gameCard(game),summary:clean(game.shortDescription||game.summary,2000),
+export function gameDetail(game,{releases=game.releases||[],recommended=-1,related=[],editions=[]}={}){
+  return {...gameCard(game),editions:editions.map(edition=>({id:clean(edition.id,100),platform:clean(edition.platform,12)})),summary:clean(game.shortDescription||game.summary,2000),
     about:(game.about||[]).slice(0,16).map(value=>clean(value,1500)),
     shots:(game.shots||[]).slice(0,8).map(shot=>({url:image(shot.url),thumb:image(shot.thumb)})).filter(shot=>shot.url),
-    releases:releases.slice(0,100).map(release=>({id:clean(release.id,200),provider:clean(release.provider||release.source,80),
+    releases:releases.slice(0,100).map(release=>({id:clean(release.id,200),gameId:clean(game.id,100),platform:clean(release.platform||game.platform,12),provider:clean(release.provider||release.source,80),
       ...sourceFormat(release),filename:clean(release.filename,240),
       size:Number.isFinite(release.sizeBytes)?release.sizeBytes:0,recommended:release===releases[recommended]})),
     related:related.slice(0,8).map(gameCard)};

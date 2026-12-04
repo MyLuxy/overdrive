@@ -257,13 +257,13 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     });
   }
 
-  function SettingsScreen({ onBack }) {
+  function SettingsScreen({ onBack, initialPage }) {
     const t2 = useT();
     const values = useSettingsValues();
     const { focusLater } = useNavActions();
     const [page, setPage] = useState(null);
     const [dialog, setDialog] = useState(null);
-    const [remote,setRemote] = useState(false);
+    const [remote,setRemote] = useState(initialPage === "remote");
     useHints(page ? PAGE_HINTS : HOME_HINTS);
     const ctx = { values, drives: values.drives, system: systemLocale(), titleIn };
     const optionKey = (id, index) => `settings:option:${id}:${index}`;
@@ -314,7 +314,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         },
         children: /* @__PURE__ */ (0, jsx)(Detail, { id: page, ctx, t2, onPick: pick })
       }) : null,
-      remote ? (0, jsx)(RemoteSetup,{onClose:()=>{setRemote(false);focusLater("settings:remote");}}) : null,
+      remote ? (0, jsx)(RemoteSetup,{onClose:()=>{if(initialPage === "remote"){onBack();return;}setRemote(false);focusLater("settings:remote");}}) : null,
       dialog && dialog.type === "phone" ? /* @__PURE__ */ (0, jsx)(PhoneSetup, {
         service: dialog.service,
         onField: (field) => setDialog({ type: "field", field, service: dialog.service, value: values.services[field] || "", index: Math.max(0, fieldIndex(field)) }),

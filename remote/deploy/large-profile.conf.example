@@ -1,0 +1,7 @@
+# Optional, reviewed 5,000-session profile. NOT enabled by deployment scripts.
+# This changes the existing RAM quota and requires a separate operator decision.
+# Install as zz-large-profile.conf so it overrides scalable-profile.conf.
+[Service]
+ExecStart=
+ExecStart=/opt/overdrive-website/node/bin/node --max-old-space-size=256 --max-semi-space-size=4 /opt/overdrive-remote/current/server.mjs
+MemoryMax=512M
