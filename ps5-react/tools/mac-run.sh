@@ -3,10 +3,11 @@
 #
 # Uses ps5-react/.venv for Pillow (Homebrew's python3 is externally managed) and
 # puts it on PATH so the `python3` calls inside cli.py resolve to the same
-# interpreter. LLVM 18 comes from Homebrew, Node from nvm, and the MacPorts
+# interpreter. LLVM 18, cmake and ninja come from Homebrew (/opt/homebrew on
+# Apple Silicon, /usr/local on Intel), Node from nvm, and the MacPorts
 # libraries plus a locally built SDL2 are preferred when present.
 #
-# /usr/local/bin is left out when MacPorts supplies cmake: the preview's
+# Homebrew's bin is left out when MacPorts supplies cmake: the preview's
 # CMakeLists asks `brew --prefix`, and mixing Homebrew's OpenSSL/CURL with the
 # MacPorts copies breaks the link.
 set -eu
@@ -36,7 +37,10 @@ fi
 node_dir=$(dirname "$node")
 
 prefixes=
-tail=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# cmake, ninja and `brew --prefix` come from the same Homebrew as LLVM 18, so a Mac
+# with both an Intel and an Apple Silicon Homebrew never mixes architectures.
+brew_bin=${llvm%/opt/llvm@18/bin}/bin
+tail=$brew_bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 if [ -d "$HOME/.local/overdrive-sdl2" ]; then
     prefixes=$HOME/.local/overdrive-sdl2
 fi
@@ -47,6 +51,14 @@ fi
 
 PATH="$venv/bin:$llvm:$node_dir:/opt/local/bin:$tail"
 export PATH
+# Homebrew's clang defaults to the Command Line Tools SDK, while CMake finds curl
+# and zlib in the SDK xcrun selects (often Xcode's). Two different SDKs make CMake
+# pass that SDK's usr/include as -isystem, ahead of clang's own stddef.h, and
+# libc++ stops compiling. One SDKROOT keeps the compiler and CMake on the same SDK.
+if [ -z "${SDKROOT:-}" ] && sdk=$(xcrun --show-sdk-path 2>/dev/null); then
+    SDKROOT=$sdk
+    export SDKROOT
+fi
 if [ -n "$prefixes" ]; then
     export CMAKE_PREFIX_PATH="$prefixes${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 fi
