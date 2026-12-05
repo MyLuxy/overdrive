@@ -5,7 +5,7 @@ register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.me
 const { createDownloadQueue } = await import('./download-queue.js');
 const { createCatalogTorboxResolver } = await import('./catalog-torbox.js');
 
-function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expireFirst = false, realdebrid = false } = {}) {
+function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expireFirst = false, realdebrid = false, background = false, partURL = 'https://datanodes.to/abc/part1' } = {}) {
   const files = new Map(), directories = new Set(['/data']);
   const contexts = [], transport = [], reports = [];
   const fs = {
@@ -33,7 +33,7 @@ function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expire
     if (realdebrid) return { url: 'https://node.real-debrid.com/file.zip', viaRealDebrid: true, expectedBytes: 1234 };
     return auto.resolve(entry, context);
   } };
-  const queue = createDownloadQueue({ fs, dataDir: '/data', platform: 'desktop', sources,
+  const queue = createDownloadQueue({ fs, dataDir: '/data', platform: 'desktop', background, sources,
     downloads: { enqueue(options) {
       transport.push(options);
       if (expireFirst && transport.length === 1) return {
@@ -51,7 +51,7 @@ function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expire
   const release = { id: 'source', filename: 'demo.exfat', format: 'exfat',
     url: 'https://datanodes.to/abc/demo.exfat', sizeBytes: 999, archivePassword: 'keep-me',
     ...(gameId === 'link' ? { link: true } : {}),
-    ...(parts ? { parts: [{ number: 1, sources: [{ url: 'https://datanodes.to/abc/part1' }] }] } : {}),
+    ...(parts ? { parts: [{ number: 1, sources: [{ url: partURL }] }] } : {}),
   };
   const id = queue.enqueue({ id: gameId, title: 'Demo' }, release, '/data');
   return { queue, id, contexts, transport, reports };
@@ -110,6 +110,18 @@ test('multipart TorBox downloads also use sixteen connections', async () => {
   const f = fixture({ parts: true, waitParts: false });
   await until(() => f.transport.length);
   assert.equal(f.transport[0].connections, 16);
+});
+
+test('multipart TorBox downloads in the background service take eight connections', async () => {
+  const f = fixture({ parts: true, waitParts: false, background: true });
+  await until(() => f.transport.length);
+  assert.equal(f.transport[0].connections, 8);
+});
+
+test('multipart downloads from other hosts keep four connections in the background service', async () => {
+  const f = fixture({ parts: true, waitParts: false, background: true, partURL: 'https://files.example.org/part1' });
+  await until(() => f.transport.length);
+  assert.equal(f.transport[0].connections, 4);
 });
 
 test('Real-Debrid conversion can refresh an expired catalog URL without leaking metadata to transport', async () => {

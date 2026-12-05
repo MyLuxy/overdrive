@@ -276,6 +276,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // The packages this session serves to the console's own download: rest mode would suspend the app
     // and cut them, so the console stays awake while the app runs with one.
     const serving = /* @__PURE__ */ new Set();
+    const connectionsFor = (options, viaTorbox, viaDebrid) =>
+      Math.min(background ? backgroundConnections(options, viaDebrid) : 64, downloadConnections(options, viaTorbox));
     let jobs = [];
     let active2 = null;
     let ticks = 0;
@@ -1090,9 +1092,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
         }
         // Archive.org's nodes shed parallel ranges when many arrive together (an HTTP 503 reads as
-        // "Server is busy"): four connections there, the sixty-four the other hosts take.
-        const ceiling = background ? backgroundConnections(transfer, job2.viaTorbox || job2.viaRealDebrid) : 64;
-        const connections = Math.min(ceiling, job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox));
+        // "Server is busy"): four connections there.
+        const connections = job2.options.archive ? 4 : connectionsFor(transfer, job2.viaTorbox, job2.viaTorbox || job2.viaRealDebrid);
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);
@@ -1677,13 +1678,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const task = downloads.enqueue({
             ...part.options,
             rejectHtml: true,
-            connections: downloadConnections(part.options, part.viaTorbox),
+            connections: connectionsFor(part.options, part.viaTorbox, part.viaTorbox || part.viaRealDebrid),
             adaptive: true,
             destination: part.destination,
             storageRoot: job2.root,
             recoverCompleted: true
           });
           active2.task = task;
+          let throughputLogged = Date.now();
           const off = task.subscribe((progress) => {
             if (job2.state === "pausing") return;
             if (ACTIVE.includes(progress.state)) job2.state = progress.state;
@@ -1695,6 +1697,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             job2.received = progress.received || 0;
             job2.connections = progress.connections || 0;
             job2.bytesPerSecond = progress.bytesPerSecond || 0;
+            if (progress.state === "downloading" && Date.now() - throughputLogged >= THROUGHPUT_LOG_MS) {
+              throughputLogged = Date.now();
+              console.log(throughputLine(job2, progress));
+            }
             if (++ticks % 20 === 0) {
               delete job2.launches;
               try {
