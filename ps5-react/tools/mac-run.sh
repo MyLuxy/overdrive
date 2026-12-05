@@ -48,6 +48,14 @@ fi
 
 PATH="$venv/bin:$llvm:$node_dir:/opt/local/bin:$tail"
 export PATH
+# Homebrew's clang defaults to the Command Line Tools SDK, while CMake finds curl
+# and zlib in the SDK xcrun selects (often Xcode's). Two different SDKs make CMake
+# pass that SDK's usr/include as -isystem, ahead of clang's own stddef.h, and
+# libc++ stops compiling. One SDKROOT keeps the compiler and CMake on the same SDK.
+if [ -z "${SDKROOT:-}" ] && sdk=$(xcrun --show-sdk-path 2>/dev/null); then
+    SDKROOT=$sdk
+    export SDKROOT
+fi
 if [ -n "$prefixes" ]; then
     export CMAKE_PREFIX_PATH="$prefixes${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 fi
