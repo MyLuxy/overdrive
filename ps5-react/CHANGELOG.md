@@ -10,6 +10,14 @@
   prefetch and responsive local covers. These remain separate deployment and
   hardware-validation steps; no new PS5 build is produced here.
 
+## Unreleased - faster debrid downloads in the background service
+
+- Let downloads from TorBox, Real-Debrid and Premiumize CDNs use all eight
+  handles of the headless pool, single-file and multipart alike; other hosts
+  keep four. Widen the headless receive window from 256 KiB to 1 MiB.
+- Log each download's speed, connections and retries to the service log every
+  30 seconds. Throughput and game impact still need PS5 validation.
+
 ## Unreleased - background service recovery and queue controls
 
 - Initialize the headless translator before the queue, embed all locale resources
