@@ -42,7 +42,7 @@ constexpr std::size_t block_size = 128 * 1024, block_count = 128;
 // Leave sockets and kernel receive buffers available to the running game and
 // system services. This cap also covers native requests outside the JS queue.
 constexpr unsigned max_connections = 8, max_jobs = 8, max_ranges = 65536;
-/// A connection receives about one window per round trip, so 256 KiB capped each one near 8 Mbit/s at 250 ms.
+/// A connection receives about one window per round trip; 1 MiB allows about 32 Mbit/s per connection at 250 ms.
 constexpr int receive_window = 1024 * 1024;
 #else
 constexpr int receive_window = 2 * 1024 * 1024;
