@@ -42,7 +42,10 @@ constexpr std::size_t block_size = 128 * 1024, block_count = 128;
 // Leave sockets and kernel receive buffers available to the running game and
 // system services. This cap also covers native requests outside the JS queue.
 constexpr unsigned max_connections = 8, max_jobs = 8, max_ranges = 65536;
+/// A connection receives about one window per round trip, so 256 KiB capped each one near 8 Mbit/s at 250 ms.
+constexpr int receive_window = 1024 * 1024;
 #else
+constexpr int receive_window = 2 * 1024 * 1024;
 constexpr unsigned max_connections = 64, max_jobs = 8, max_ranges = 65536;
 #endif
 // The smallest part a range is split into: each split costs a request and closes the cut connection.
@@ -568,12 +571,7 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
     int enabled = 1;
     // The console's default receive window caps each connection far below the link on
     // high-latency origins; 2 MiB matches what Spectrum requests. A refusal keeps the default.
-    int window =
-#ifdef PS5_REACT_HEADLESS
-      256*1024;
-#else
-      2*1024*1024;
-#endif
+    int window = receive_window;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
     return setsockopt(fd, SOL_SOCKET, 0x1200, &enabled, sizeof enabled) == 0 ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
   });

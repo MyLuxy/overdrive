@@ -12,8 +12,10 @@ SOURCE = r'''
 int main() {
 #ifdef PS5_REACT_HEADLESS
   static_assert(network::max_connections == 8);
+  static_assert(network::receive_window == 1024 * 1024);
 #else
   static_assert(network::max_connections == 64);
+  static_assert(network::receive_window == 2 * 1024 * 1024);
 #endif
   for (const char* host : {"tb-cdn.io", "node.tb-cdn.io", "node.tb-cdn.st", "nexus.latm.tb-cdn.cx", "nexus.erth.tb-cdn.earth", "cdn.torbox.app"}) {
     const std::string url = std::string("https://") + host + "/file";
