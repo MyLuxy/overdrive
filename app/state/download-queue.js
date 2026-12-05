@@ -10,7 +10,7 @@
 import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
 import { archivePassword } from './archive-password.js';
-import { downloadConnections } from './download-connections.js';
+import { backgroundConnections, downloadConnections } from './download-connections.js';
 import { BrowserRequired, archiveRefusal, cancellation, createSourceResolver, sourceKind, webURL } from './download-sources.js';
 import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCapturedLink } from './browser-links.js';
 import { readJSON } from './read-json.js';
@@ -1085,7 +1085,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         }
         // Archive.org's nodes shed parallel ranges when many arrive together (an HTTP 503 reads as
         // "Server is busy"): four connections there, the sixty-four the other hosts take.
-        const connections = Math.min(background ? 4 : 64, job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox));
+        const ceiling = background ? backgroundConnections(transfer, job2.viaTorbox || job2.viaRealDebrid) : 64;
+        const connections = Math.min(ceiling, job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox));
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);

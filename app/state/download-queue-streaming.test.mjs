@@ -406,6 +406,12 @@ test('headless downloads reserve network capacity for the game and system servic
   assert.equal(fixture.enqueued[0].connections,4);
 });
 
+test('headless downloads from the TorBox CDN take eight connections', async () => {
+  const fixture = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg'});
+  await settled(fixture);
+  assert.equal(fixture.enqueued[0].connections, 8);
+});
+
 test('authenticated packages keep their cookies in the independent helper', async () => {
   const helper = fakeHelper();
   const fixture = harness({format: 'pkg', helper, originHeaders: {Cookie: 'session=private', Referer: 'https://cdn.example/'}});
