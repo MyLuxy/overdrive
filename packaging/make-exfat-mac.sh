@@ -45,7 +45,10 @@ slack=$(( ${EXFAT_SLACK_MB:-32} * 1024 * 1024 ))
 clusters=$(find "$app" -type f -exec stat -f%z {} + |
     awk -v c="$cluster_bytes" '{ n += int(($1 + c - 1) / c) } END { print n + 0 }')
 directories=$(find "$app" -type d | wc -l | tr -d ' ')
-payload=$(( (clusters + directories) * cluster_bytes ))
+# macOS may tag every copied file with an extended attribute, which exFAT holds in an AppleDouble
+# file of one cluster until it is removed below, so each file reserves a second cluster.
+files=$(find "$app" -type f | wc -l | tr -d ' ')
+payload=$(( (clusters + files + directories) * cluster_bytes ))
 size=$(( (payload + slack + 1048575) / 1048576 * 1048576 ))
 printf '→ exFAT: %s MiB, %s clusters, label %s, cluster %s\n' "$((size / 1048576))" "$clusters" "$label" "$cluster"
 
@@ -89,6 +92,7 @@ cp -R "$app/." "$mount_point/"
 
 # Finder and Spotlight may add their own directories; they are not part of the app.
 rm -rf "$mount_point/.Spotlight-V100" "$mount_point/.fseventsd" "$mount_point/.Trashes"
+find "$mount_point" -name '._*' -type f -delete
 src=$(find "$app" -type f | wc -l | tr -d ' ')
 dst=$(find "$mount_point" -type f \
     -not -path "$mount_point/.Spotlight-V100/*" \
