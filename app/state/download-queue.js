@@ -24,6 +24,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
   var ACTIVE = ["resolving", "connecting", "downloading", "verifying", "extracting", "installing", "pausing"];
   var BUSY = ["queued", ...ACTIVE];
   var COMPLETE = ["downloaded", "file-downloaded", "installer-required", "installed", "extraction-required", "extracted"];
+  /** The service log gets one speed line per download this often, so a slow transfer can be diagnosed from a submitted log. */
+  var THROUGHPUT_LOG_MS = 30e3;
+  function throughputLine(job, progress) {
+    const percent = job.total ? ` ${Math.floor(job.written / job.total * 100)}%` : "";
+    return `[download-queue] ${job.id}: ${(job.bytesPerSecond / 1048576).toFixed(1)} MB/s on ${job.connections} connections, ${progress.retries || 0} retries${percent}`;
+  }
   var ADOPTED = "A partial download from another source holds this name. Retry starts over and replaces it, or resume it from its original source.";
   var DELETED = "Its partial files were deleted. Restart to download it again, or remove it.";
   var REMOVAL_CUT = "The app closed while deleting its files. Delete it again.";
@@ -1090,6 +1096,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);
+        let throughputLogged = Date.now();
         unsubscribe = task.subscribe((progress) => {
           if (job2.state === "pausing") return;
           if (ACTIVE.includes(progress.state)) job2.state = progress.state;
@@ -1100,6 +1107,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.received = progress.received || 0;
           job2.connections = progress.connections || 0;
           job2.bytesPerSecond = progress.bytesPerSecond || 0;
+          if (progress.state === "downloading" && Date.now() - throughputLogged >= THROUGHPUT_LOG_MS) {
+            throughputLogged = Date.now();
+            console.log(throughputLine(job2, progress));
+          }
           if (job2.written > 0) {
             delete job2.adopted;
             // Receiving again: a later refusal may sign in again (archive-account.js).
