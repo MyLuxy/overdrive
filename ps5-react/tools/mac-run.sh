@@ -7,7 +7,7 @@
 # Apple Silicon, /usr/local on Intel), Node from nvm, and the MacPorts
 # libraries plus a locally built SDL2 are preferred when present.
 #
-# /usr/local/bin is left out when MacPorts supplies cmake: the preview's
+# Homebrew's bin is left out when MacPorts supplies cmake: the preview's
 # CMakeLists asks `brew --prefix`, and mixing Homebrew's OpenSSL/CURL with the
 # MacPorts copies breaks the link.
 set -eu
@@ -37,7 +37,10 @@ fi
 node_dir=$(dirname "$node")
 
 prefixes=
-tail=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# cmake, ninja and `brew --prefix` come from the same Homebrew as LLVM 18, so a Mac
+# with both an Intel and an Apple Silicon Homebrew never mixes architectures.
+brew_bin=${llvm%/opt/llvm@18/bin}/bin
+tail=$brew_bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 if [ -d "$HOME/.local/overdrive-sdl2" ]; then
     prefixes=$HOME/.local/overdrive-sdl2
 fi
