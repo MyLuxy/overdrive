@@ -6,6 +6,8 @@
 #   npm run build         build the app and package the image
 #   npm run build:app     build the app only (ps5-react/dist/PPSA99058)
 #
+# Set OVERDRIVE_SERVICE=1 to include the background service, overdrive-service.elf.
+#
 # The build is pinned to LLVM 18. It is looked for where apt and Homebrew put
 # it; set LLVM=<its bin directory> to point elsewhere. Packaging needs root
 # (make-exfat.sh mounts the image to fill it), so it asks through sudo.
@@ -39,7 +41,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 
 echo "→ building the PS5 app with LLVM at $llvm"
-(cd "$root/ps5-react" && python3 tools/build_ps5.py --app-dir "$root/app" --llvm "$llvm")
+(cd "$root/ps5-react" && python3 tools/build_ps5.py --app-dir "$root/app" --llvm "$llvm" ${OVERDRIVE_SERVICE:+--with-service})
 [ "$package" = 1 ] || exit 0
 
 echo "→ packaging Overdrive.exfat (sudo: the image is mounted to fill it)"
