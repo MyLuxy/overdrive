@@ -137,3 +137,39 @@ test('the real TorBox client submits the original catalog URL and resolves its w
   assert.equal(create.options.headers.Authorization, 'Bearer test-key');
   assert.match(calls.at(-1).url, /web_id=7&file_id=3$/);
 });
+
+test('a release over the host per-link limit skips TorBox before asking it and says why', async () => {
+  const entries = [{ ...rows(true)[0], per_link_size_limit: 100 }];
+  const h = harness({ entries });
+  const result = await h.resolve({ ...release(), sizeBytes: 101 }, { catalog: true });
+  assert.equal(result.original, true);
+  assert.equal(h.prepared.length, 0);
+  assert.deepEqual(result.torboxSkipped, { reason: 'size', host: 'datanodes.to', limitBytes: 100 });
+});
+
+test('a release within the host per-link limit still converts', async () => {
+  const entries = [{ ...rows(true)[0], per_link_size_limit: 100 }];
+  const h = harness({ entries });
+  const result = await h.resolve({ ...release(), sizeBytes: 100 }, { catalog: true });
+  assert.equal(result.url, CDN);
+  assert.equal(result.torboxSkipped, undefined);
+});
+
+test('TorBox refusing the file as too big reports the size reason', async () => {
+  const h = harness({ prepareError: new Error('File size too big.') });
+  const result = await h.resolve(release(), { catalog: true });
+  assert.equal(result.original, true);
+  assert.deepEqual(result.torboxSkipped, { reason: 'size', host: 'datanodes.to' });
+});
+
+test('other conversion failures and offline hosts report their reason without error text', async () => {
+  const failed = await harness({ prepareError: new Error('denied test-key') }).resolve(release(), { catalog: true });
+  assert.deepEqual(failed.torboxSkipped, { reason: 'failed', host: 'datanodes.to' });
+  const offline = await harness({ entries: rows(false) }).resolve(release(), { catalog: true });
+  assert.deepEqual(offline.torboxSkipped, { reason: 'offline', host: 'datanodes.to' });
+});
+
+test('hosts TorBox does not support and releases without a key report nothing', async () => {
+  assert.equal((await harness({ entries: [] }).resolve(release(), { catalog: true })).torboxSkipped, undefined);
+  assert.equal((await harness({ key: '' }).resolve(release(), { catalog: true })).torboxSkipped, undefined);
+});

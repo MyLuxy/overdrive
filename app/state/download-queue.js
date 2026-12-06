@@ -270,6 +270,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // The packages this session serves to the console's own download: rest mode would suspend the app
     // and cut them, so the console stays awake while the app runs with one.
     const serving = /* @__PURE__ */ new Set();
+    const torboxSkipNoticed = /* @__PURE__ */ new Set();
+    /** Tells the user once per download why TorBox was passed over, since the host's own speed is far slower. */
+    function announceTorboxSkip(job2, skip) {
+      if (!skip?.host || torboxSkipNoticed.has(job2.id)) return;
+      torboxSkipNoticed.add(job2.id);
+      const values = { host: skip.host, limit: skip.limitBytes ? formatBytes(skip.limitBytes) : "" };
+      const key = skip.reason === "size" ? skip.limitBytes ? "downloads.notice.torboxLimit" : "downloads.notice.torboxTooBig"
+        : skip.reason === "offline" ? "downloads.notice.torboxOffline" : "downloads.notice.torboxFailed";
+      notifications.show(t(key, values), job2.title);
+    }
     let jobs = [];
     let active2 = null;
     let ticks = 0;
@@ -1026,7 +1036,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             if (!job2.release.url && !job2.release.browserUrl) throw new Error("This release has no download URL.");
             // A pasted link may come from a service of the user's own (a qBittorrent's WebUI), whose
             // file is behind its password: the release carries the headers for it (link-download.js).
-            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
+            const { viaTorbox, viaRealDebrid, torboxSkipped, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
+            announceTorboxSkip(job2, torboxSkipped);
             job2.viaTorbox = viaTorbox === true;
             job2.viaRealDebrid = viaRealDebrid === true;
             job2.options = {
@@ -1643,7 +1654,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const source2 = job2.release.parts[index].sources[part.sourceIndex || 0];
           job2.currentSource = source2;
           if (!part.options) {
-            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
+            const { viaTorbox, viaRealDebrid, torboxSkipped, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
+            announceTorboxSkip(job2, torboxSkipped);
             part.viaTorbox = viaTorbox === true;
             part.viaRealDebrid = viaRealDebrid === true;
             part.options = { ...resolved, expectedBytes: resolved.expectedBytes || source2.sizeBytes || void 0, sha256: source2.sha256 || void 0 };

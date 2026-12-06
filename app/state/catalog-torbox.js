@@ -15,6 +15,15 @@ function matchingHost(rows, host) {
   }));
 }
 
+/** TorBox caps each file host's link size apart from the plan's own limit, and publishes the cap as per_link_size_limit. */
+function overLinkLimit(entry, sizeBytes) {
+  const limit = entry.per_link_size_limit;
+  return Number.isSafeInteger(limit) && limit > 0 && Number.isSafeInteger(sizeBytes) && sizeBytes > limit ? limit : 0;
+}
+
+/** TorBox's createwebdownload answers "File size too big." when the file is over the host or plan limit. */
+const TOO_BIG = /size too big/i;
+
 function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
   createClient = key => createTorbox({ http, key }), log = message => console.log(message) }) {
   let cached = [], expires = 0;
@@ -30,20 +39,24 @@ function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
     return cached;
   }
 
+  async function skipped(release, context, torboxSkipped) {
+    return { ...await fallback.resolve(release, context), torboxSkipped };
+  }
+
   async function resolve(release, context = {}) {
     const key = getKey();
     // Captured/manual links and split manifests retain their explicit route.
     if (!context.catalog || !key || context.directURL || release.manifestUrl ||
         release.headers && Object.keys(release.headers).length) return fallback.resolve(release, context);
     const url = release.browserUrl || release.url;
-    let host;
+    let host, entry;
     try {
       host = webURL(url).host;
-      const entry = matchingHost(await hosters(context.signal), host);
+      entry = matchingHost(await hosters(context.signal), host);
       if (!entry) return fallback.resolve(release, context);
       if (entry.status !== true) {
         log(`[torbox-auto] ${host} is offline at TorBox; using the original source`);
-        return fallback.resolve(release, context);
+        return skipped(release, context, { reason: 'offline', host });
       }
     } catch (error) {
       if (context.signal?.aborted || error.name === 'AbortError') throw error;
@@ -52,6 +65,12 @@ function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
       log('[torbox-auto] Host list unavailable; using the original source');
       return fallback.resolve(release, context);
     }
+    const limitBytes = overLinkLimit(entry, release.sizeBytes);
+    if (limitBytes) {
+      log(`[torbox-auto] ${host} links are limited to ${limitBytes} bytes at TorBox and this file is ${release.sizeBytes}; using the original source`);
+      return skipped(release, context, { reason: 'size', host, limitBytes });
+    }
+    let reason = 'failed';
     try {
       log(`[torbox-auto] Preparing ${host} through TorBox`);
       context.onProgress?.({ service: 'TorBox', progress: 0 });
@@ -69,11 +88,12 @@ function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
     } catch (error) {
       if (context.signal?.aborted || error.name === 'AbortError') throw error;
       // Never log API errors/URLs here: their text can contain the user's key.
-      log(`[torbox-auto] Conversion failed for ${host}; using the original source`);
+      if (TOO_BIG.test(error?.message || '')) reason = 'size';
+      log(`[torbox-auto] Conversion failed for ${host}${reason === 'size' ? ' (file too big)' : ''}; using the original source`);
     } finally {
       context.onProgress?.(null);
     }
-    return fallback.resolve(release, context);
+    return skipped(release, context, { reason, host });
   }
 
   return { resolve };
