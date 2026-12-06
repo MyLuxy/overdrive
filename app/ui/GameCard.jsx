@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { prefetchWhenSettled } from '../game/art.js';
 import { focusEnd, focusStart, latin, useLocale } from '../i18n/index.js';
 import { genreLabel, onCdn } from '../state/catalog.js';
+import { installedAppsOn, installedTitles } from '../state/installed-games.js';
 import { formatSize } from '../state/size.js';
 import { useStoreActions, useWishlist } from '../state/store.jsx';
 import { CardFocus } from './CardFocus.jsx';
@@ -17,7 +18,7 @@ import { colors } from './colors.js';
 import { EASE_OUT } from './ease.js';
 import { lightGame, unlight } from './lightBar.js';
 import { canScale, px } from './scale.js';
-import { Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
+import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
 
   var focusMotion = { type: "tween", duration: 0.3, ease: EASE_OUT };
   var CAPTION = 54;
@@ -52,6 +53,12 @@ import { Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
       },
       added.current
     ) });
+  }
+  var installedApps = installedAppsOn(Platform.OS, FileSystem);
+  var INSTALLED_BADGE = { position: "absolute", left: 12, top: 12, width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14999, backgroundColor: "#000000bf" };
+  function InstalledBadge({ titleId }) {
+    if (!installedTitles(installedApps).has(titleId)) return null;
+    return jsx(View, { style: INSTALLED_BADGE, children: jsx(Icon, { name: "check", size: 16, color: colors.fg }) });
   }
   var boxes = /* @__PURE__ */ new Map();
   function boxOf(width, detailed) {
@@ -93,6 +100,7 @@ import { Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
           transition: focusMotion,
           children: [
             /* @__PURE__ */ (0, jsx)(Cover, { game, style: box.cover, defer: deferArt }),
+            jsx(InstalledBadge, { titleId: game.titleId || game.id }),
             /* @__PURE__ */ (0, jsx)(WishBadge, { id: game.id }),
             onCdn(game) ? /* @__PURE__ */ (0, jsx)(CdnMark, {}) : null,
             /* @__PURE__ */ (0, jsx)(CardFocus, { focused, width, height: box.height, platforms: game.platforms })

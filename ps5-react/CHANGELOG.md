@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - installed games
+
+- Read installed apps from `/user/appmeta`, internal and extended storage alike,
+  and mark installed games with a check badge on their covers.
+- Refuse a release whose version is already installed, or older, and ask before
+  downloading one that names no version. Newer releases download as updates.
+- Show the installed version under the game page's Download button. Rendering on
+  the console still requires PS5 validation.
+
 ## Unreleased - browser companion latency
 
 - Flush completed bridge results without waiting for another idle interval;
