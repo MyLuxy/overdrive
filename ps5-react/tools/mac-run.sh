@@ -3,7 +3,8 @@
 #
 # Uses ps5-react/.venv for Pillow (Homebrew's python3 is externally managed) and
 # puts it on PATH so the `python3` calls inside cli.py resolve to the same
-# interpreter. LLVM 18 comes from Homebrew, Node from nvm, and the MacPorts
+# interpreter. LLVM 18, cmake and ninja come from Homebrew (/opt/homebrew on
+# Apple Silicon, /usr/local on Intel), Node from nvm, and the MacPorts
 # libraries plus a locally built SDL2 are preferred when present.
 #
 # /usr/local/bin is left out when MacPorts supplies cmake: the preview's
@@ -36,7 +37,7 @@ fi
 node_dir=$(dirname "$node")
 
 prefixes=
-tail=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+tail=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 if [ -d "$HOME/.local/overdrive-sdl2" ]; then
     prefixes=$HOME/.local/overdrive-sdl2
 fi
