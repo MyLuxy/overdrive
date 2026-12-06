@@ -676,8 +676,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const head = response.status === 206 ? await response.text() : "";
         const identity = packageIdentity(head);
         if (!identity || identity.contentId === void 0) throw new Error(`the served link did not show a PKG header with its content ID (HTTP ${response.status})`);
-        console.log(`[download-queue] ${job2.id}: installing ${path} through ${served.localUrl}`);
-        return { ...served, contentId: identity.contentId };
+        const probed = packages.proxyStats().find((item) => item.token === served.token)?.requests || 0;
+        console.log(`[download-queue] ${job2.id}: installing ${path} through 127.0.0.1:${served.port}, link ${served.token.slice(0, 8)}`);
+        return { ...served, contentId: identity.contentId, probed };
       } catch (error2) {
         console.log(`[download-queue] ${job2.id}: ${path} installs by its path, it could not be served: ${error2.message}`);
         if (served) packages.proxyRemove(served.token);
@@ -692,7 +693,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     /**
      * Waits until the console has fetched the whole served package, has stopped asking for it, or the
      * link is gone. True only when every byte was fetched, so the package may be deleted; false when it
-     * was given up or a pause or cancel ended the wait, which keeps the package for another install.
+     * was given up, which keeps the package. The app's own header probe is not the console starting.
+     * A pause or cancel during the wait fails the install as it would while installing.
      */
     async function fetchedWhole(served) {
       let stopped = false;
@@ -706,13 +708,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         }
         if (!entry) return false;
         if ((entry.unique ?? entry.delivered) >= entry.total) return true;
-        if (entry.idleMs >= (entry.requests ? SERVED_IDLE_MS : SERVED_START_MS)) {
-          console.log(`[download-queue] the console stopped fetching ${served.localUrl}; its package is kept`);
+        if (entry.idleMs >= ((entry.requests || 0) > (served.probed || 0) ? SERVED_IDLE_MS : SERVED_START_MS)) {
+          console.log(`[download-queue] the console stopped fetching link ${served.token.slice(0, 8)}; its package is kept`);
           return false;
         }
         await wait(SERVED_POLL_MS);
       }
-      return false;
+      throw new Error("cancelled");
     }
     async function install(job2) {
       const paths = job2.packages ?? [job2.downloadDestination || job2.artifact.destination];
