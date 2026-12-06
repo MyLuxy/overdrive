@@ -20,7 +20,10 @@
   requests (roughly 3 GB at 4 MiB), while one browser request ran past 5 GB at
   100 MB/s. Resumed downloads keep their checkpointed range size.
 - Log each download's speed, connections and retries to the service log every
-  30 seconds. Throughput and game impact still need PS5 validation.
+  30 seconds.
+- Tested on a PS5 on firmware 8.40 with test build 72d34353: in-Overdrive TorBox
+  downloads held 92 to 119 MB/s on eight connections with no retries and no
+  429s, and a 19 GB download while a demanding game was running caused no stutter.
 
 ## Unreleased - background service recovery and queue controls
 
