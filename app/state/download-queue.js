@@ -28,7 +28,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
   var THROUGHPUT_LOG_MS = 30e3;
   function throughputLine(job, progress) {
     const percent = job.total ? ` ${Math.floor(job.written / job.total * 100)}%` : "";
-    return `[download-queue] ${job.id}: ${(job.bytesPerSecond / 1048576).toFixed(1)} MB/s on ${job.connections} connections, ${progress.retries || 0} retries${percent}`;
+    return `[download-queue] ${job.id}: ${(job.bytesPerSecond / 1048576).toFixed(1)} MiB/s on ${job.connections} connections, ${progress.retries || 0} retries${percent}`;
   }
   var ADOPTED = "A partial download from another source holds this name. Retry starts over and replaces it, or resume it from its original source.";
   var DELETED = "Its partial files were deleted. Restart to download it again, or remove it.";
