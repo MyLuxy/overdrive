@@ -19,6 +19,7 @@ import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
 import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
 import { formatBytes } from './size.js';
+import { installCheck, installedAppsOn, invalidateInstalledTitles, versionLabel } from './installed-games.js';
 import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, requirePart, validateVikingCapture, vikingLinkPage } from './viking-capture.js';
 
   var ACTIVE = ["resolving", "connecting", "downloading", "verifying", "extracting", "installing", "pausing"];
@@ -261,6 +262,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     wait = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms))
   }) {
     const legacy = `${dataDir}/overdrive/downloads.json`;
+    const installedApps = installedAppsOn(platform, fs);
     const directory = stateDir2 === `${dataDir}/overdrive` || durable(fs, stateDir2) ? stateDir2 : `${dataDir}/overdrive`;
     const file = `${directory}/downloads.json`;
     const backup = `${file}.bak`;
@@ -690,6 +692,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
         }
         job2.state = "installed";
+        invalidateInstalledTitles();
         const freed = await deleteInstalled(job2, paths, installed);
         if (freed) job2.packagesDeleted = true;
         job2.message = freed ? t("downloads.installedFreed", { size: formatBytes(freed) }) : t("downloads.installed");
@@ -706,6 +709,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       change();
     }
     const canInstall = () => Boolean(packages) && platform === "ps5";
+    function refuseInstalled(game, release, reinstall) {
+      const { state, installed } = installCheck(installedApps, game, release);
+      if (state !== "same" && (state !== "unknown" || reinstall)) return;
+      const label = versionLabel(installed.version);
+      const already = label ? `Already installed (${label}).` : "Already installed.";
+      if (state === "same") throw new Error(`${already} Uninstall it on the PS5 to download it again.`);
+      throw new Error(`${already} This release does not name its version, so it may be the same game.`);
+    }
     // PKG streaming (issue #50): a plain PKG goes by its link to the console's own download queue, which
     // installs it in the background, with Overdrive closed too, and with no copy on the drive first.
     // Archives and game images stay here, as does anything the console refuses: that downloads as before.
@@ -978,6 +989,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
       console.log(`[download-queue] ${job2.id}: the console took it ${taken.name}`);
       job2.state = "installed";
+      invalidateInstalledTitles();
       job2.streamed = true;
       job2.written = job2.total || 0;
       job2.bytesPerSecond = 0;
@@ -1996,6 +2008,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         learned || (learned = job2.consoleTitleId !== known);
         if (!game?.installed || !jobs.includes(job2) || job2.state !== "downloaded") continue;
         job2.state = "installed";
+        invalidateInstalledTitles();
         job2.message = t("downloads.installed");
         job2.error = "";
         job2.installedTitleId = game.title_id;
@@ -2306,7 +2319,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       // `streamMode`: "console" hands a PKG to the PS5's own Downloads, "here" keeps it in Overdrive;
       // none tries the console first, as before the question existed.
-      enqueue(game, release, root2, { streamMode } = {}) {
+      enqueue(game, release, root2, { streamMode, reinstall = false } = {}) {
         const id = `${game.id}/${release.id}`;
         const existing = jobs.find((job2) => job2.id === id);
         if (existing) return existing.id;
@@ -2315,6 +2328,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (release.unavailableReason && !(archiveAuth?.enabled?.() && archiveAuth.isArchive(release.browserUrl || release.url || ""))) throw new Error(release.unavailableReason);
         const artifact2 = artifactFor(release, root2);
         if (fs.exists(artifact2.destination)) throw new Error("Destination already exists. Choose another release or inspect the existing file.");
+        refuseInstalled(game, release, reinstall);
         if (jobs.some((job2) => job2.artifact.destination === artifact2.destination)) throw new Error("Another queued release owns this filename.");
         const orphan = fs.exists(`${artifact2.destination}.part`);
         if (jobs.length === 32) jobs = jobs.filter((job2) => !COMPLETE.includes(job2.state));
@@ -2505,6 +2519,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const paths = [job2.artifact?.destination, job2.downloadDestination, job2.output, ...job2.packages ?? []];
           if (job2.state !== "installer-required" || !paths.includes(path)) continue;
           job2.state = "installed";
+          invalidateInstalledTitles();
           job2.message = t("downloads.installed");
           job2.error = "";
           found = true;
