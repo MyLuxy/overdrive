@@ -598,6 +598,19 @@ idleMs, unique, gets, asked}` for each link (`delivered` counts body bytes sent,
 twice) and `Packages.proxyRemove(token)` forgets one. Its first requests and any
 origin error are logged as `pkg-proxy:` lines.
 
+`Packages.proxy({path, total, file, token, port})` serves a local package file in
+place of `url`, for a package the console's install service cannot read by path:
+a PKG on extended storage (`/mnt/ext*`) is refused there with `0x80B2150F`
+(PlayGo "invalid content_uri"). `path` is a `.pkg` or `.fpkg` under `/data`,
+`/mnt/usb` or `/mnt/ext`, as `Packages.install` takes, and its size must equal
+`total`. The server answers `HEAD` from `total` and reads each `GET` range from the
+file in 1 MiB pieces, with the same headers, token and statistics as a served link;
+it never serves a path a client names, only the file registered under the token.
+Hand the returned `localUrl` to `Packages.install({url})`. The host advertises this
+with `packages.proxyFiles=true` (`Packages.proxyFiles`), and the wrapper throws
+`Packages.proxy: this host cannot serve files` without it. This extension did not
+change the ABI version, and has no hardware evidence yet.
+
 Optional `headers` is an object containing origin headers such as `Cookie` or
 `Referer`. The host advertises this extension with `packages.proxyHeaders=true`;
 the wrapper refuses authenticated forwarding on older hosts. Transport framing,

@@ -94,6 +94,8 @@
 //                                  127.0.0.1, HEAD answered here, GET ranges fetched from `url`; works while
 //                                  the app runs; an earlier token and port ask for the same link (pkg_proxy.hpp)
 //                                  optional LF-separated origin header lines; proxyHeaders=true advertises support.
+//                                  proxyFiles=true: a `url` starting with "/" is a .pkg or .fpkg under /data, /mnt/usb or
+//                                  /mnt/ext (as `install` takes) served from the file, whose size must be `total`
 //                                  Credentials disable automatic redirects; each range is validated before use.
 //   packages.proxyStats()          [{token, total, delivered, unique, requests, idleMs, gets, asked}];
 //                                  unique counts the union of delivered byte ranges, delivered includes retries

@@ -68,12 +68,16 @@ JSValue install(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 // ABI v21: the same link served by the app, for a console that refuses the origin's own answers.
 // (url, total, file, token?, port?) -> {url, localUrl, token, port}; a token and port from an earlier
-// session ask for the same link again.
+// session ask for the same link again. A first argument starting with "/" is a package file served
+// instead (proxyFiles), under the folders `install` takes.
 JSValue proxy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   pkg_proxy::Request request;
   double total = 0;
-  if (argc < 2 || !package_link(ctx, argv[0], request.url, 8192) || JS_ToFloat64(ctx, &total, argv[1]) || !(total >= 1) || total > 9e15)
-    return JS_ThrowTypeError(ctx, "packages.proxy: expected an http(s) link and its size in bytes");
+  const bool file = argc > 0 && JS_IsString(argv[0]) && string_argument(ctx, argc, argv, 0).compare(0, 1, "/") == 0;
+  if (file && !package_path(ctx, argv[0], request.path))
+    return JS_ThrowTypeError(ctx, "packages.proxy: a file must be a .pkg or .fpkg path under /data, /mnt/usb or /mnt/ext");
+  if (argc < 2 || (!file && !package_link(ctx, argv[0], request.url, 8192)) || JS_ToFloat64(ctx, &total, argv[1]) || !(total >= 1) || total > 9e15)
+    return JS_ThrowTypeError(ctx, "packages.proxy: expected an http(s) link or a package file path, and its size in bytes");
   request.total = static_cast<std::uint64_t>(total);
   request.file = string_argument(ctx, argc, argv, 2);
   request.token = string_argument(ctx, argc, argv, 3);
@@ -177,6 +181,7 @@ JSValue ps5_react_package_api(JSContext* ctx) {
   JS_SetPropertyStr(ctx, api, "install", JS_NewCFunction(ctx, install, "install", 3));
   JS_SetPropertyStr(ctx, api, "proxy", JS_NewCFunction(ctx, proxy, "proxy", 6));
   JS_SetPropertyStr(ctx, api, "proxyHeaders", JS_TRUE);
+  JS_SetPropertyStr(ctx, api, "proxyFiles", JS_TRUE);
   JS_SetPropertyStr(ctx, api, "proxyStats", JS_NewCFunction(ctx, proxy_stats, "proxyStats", 0));
   JS_SetPropertyStr(ctx, api, "proxyRemove", JS_NewCFunction(ctx, proxy_remove, "proxyRemove", 1));
   JS_SetPropertyStr(ctx, api, "startHelper", JS_NewCFunction(ctx, start_helper, "startHelper", 3));
