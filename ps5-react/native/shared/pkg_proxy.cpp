@@ -532,7 +532,7 @@ bool servable_file(const std::string& path, std::uint64_t total, std::string& er
 // sends as `forward_body` does. 404 when the file cannot be opened; true when the connection may take
 // the next request, false when it must close because the file ended early or the console went away.
 bool serve_file(Link& link, int fd, const char* head, std::size_t head_size, std::uint64_t first, std::uint64_t last, bool keep) {
-  const int file = open(link.path.c_str(), O_RDONLY | O_CLOEXEC);
+  const int file = open(link.path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
   if (file < 0) {
     log(link.tag + " cannot open the served file: " + std::strerror(errno));
     reply(fd, 404, "Not Found");
