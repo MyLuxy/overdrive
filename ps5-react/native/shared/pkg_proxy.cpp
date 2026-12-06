@@ -20,6 +20,7 @@
 #include <cstring>
 #include <curl/curl.h>
 #include <exception>
+#include <fcntl.h>
 #include <list>
 #include <map>
 #include <memory>
@@ -28,6 +29,7 @@
 #include <new>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -52,9 +54,12 @@ constexpr unsigned kMaxConnections = 8;
 constexpr std::size_t kMaxRequest = 8192;
 // The first requests of each link are logged, so app.log shows how the console asks; the rest are not.
 constexpr unsigned kLoggedRequests = 6;
+// A served file is read and sent in pieces of this size, so one range never holds more in memory.
+constexpr std::size_t kFileChunk = 1u << 20;
 
 struct Link {
   std::string url;
+  std::string path;  // a local file served in place of `url`
   std::vector<std::string> headers;
   std::string tag;  // the first eight characters of the token, for the log
   std::uint64_t total = 0;
@@ -505,16 +510,68 @@ bool read_body(int fd, const std::string& request, std::string& body) {
   return true;
 }
 
+// A local file is served only as the exact path the app registered, never one a client names: this
+// checks that it is written plainly (absolute, no empty or ".." part), is a regular file and has the size the
+// console will be told.
+bool servable_file(const std::string& path, std::uint64_t total, std::string& error) {
+  if (path.empty() || path[0] != '/' || path.size() >= 4096 || path.find('\0') != std::string::npos) { error = "the file path must be absolute"; return false; }
+  for (std::size_t start = 1; start <= path.size();) {
+    auto end = path.find('/', start);
+    if (end == std::string::npos) end = path.size();
+    const std::string part = path.substr(start, end - start);
+    if (part.empty() || part == "." || part == "..") { error = "the file path must not contain empty, . or .. parts"; return false; }
+    start = end + 1;
+  }
+  struct stat info;
+  if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) { error = "the file is not a regular file: " + path; return false; }
+  if (static_cast<std::uint64_t>(info.st_size) != total) { error = "the file's size is not the package size"; return false; }
+  return true;
+}
+
+// Sends the body of a range of a served file, `kFileChunk` at a time, after the head. Counts what it
+// sends as `forward_body` does. 404 when the file cannot be opened; true when the connection may take
+// the next request, false when it must close because the file ended early or the console went away.
+bool serve_file(Link& link, int fd, const char* head, std::size_t head_size, std::uint64_t first, std::uint64_t last, bool keep) {
+  const int file = open(link.path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (file < 0) {
+    log(link.tag + " cannot open the served file: " + std::strerror(errno));
+    reply(fd, 404, "Not Found");
+    return false;
+  }
+  std::vector<char> chunk(kFileChunk);
+  bool ok = send_all(fd, head, head_size);
+  std::uint64_t at = first;
+  while (ok && at <= last && !stopping) {
+    const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), last - at + 1));
+    const auto count = pread(file, chunk.data(), want, static_cast<off_t>(at));
+    if (count < 0 && errno == EINTR) continue;
+    if (count <= 0 || !send_all(fd, chunk.data(), static_cast<std::size_t>(count))) { ok = false; break; }
+    {
+      std::lock_guard covered(link.coverage_mutex);
+      link.coverage.add(at, at + static_cast<std::uint64_t>(count));
+      link.unique = link.coverage.bytes;
+    }
+    link.delivered += static_cast<std::uint64_t>(count);
+    at += static_cast<std::uint64_t>(count);
+  }
+  close(file);
+  return ok && at > last && keep;
+}
+
 // Adds a link; the caller holds `mutex`.
 bool add_locked(const Request& request, Served& out, std::string& error) {
   std::string token = request.token;
   if (!valid_token(token) && !new_token(token)) { error = "no random bytes for the link's token"; return false; }
   std::vector<std::string> headers;
   if (!pkg_http::headers(request.headers, headers)) { error = "invalid package origin headers"; return false; }
+  if (request.path.empty() ? request.url.empty() : !servable_file(request.path, request.total, error)) {
+    if (error.empty()) error = "no link or file to serve";
+    return false;
+  }
   const auto found = links.find(token);
   if (found != links.end() && found->second->total != request.total) { error = "the package size changed"; return false; }
   // A link the helper already serves (the app reopened while it ran) keeps what it has sent so far.
-  if (found == links.end() || found->second->url != request.url || found->second->headers != headers) {
+  if (found == links.end() || found->second->url != request.url || found->second->path != request.path || found->second->headers != headers) {
     auto link = std::make_shared<Link>();
     link->headers = std::move(headers);
     if (found != links.end()) {
@@ -528,6 +585,7 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
       link->asked = previous.asked.load();
     }
     link->url = request.url;
+    link->path = request.path;
     link->tag = token.substr(0, 8);
     link->total = request.total;
     link->last = ticks();
@@ -657,6 +715,7 @@ bool serve_request(Connection& connection, std::string& pending, CURL*& curl, bo
 
   ++link->gets;
   link->asked += last - first_byte + 1;
+  if (!link->path.empty()) return serve_file(*link, fd, head, static_cast<std::size_t>(head_size), first_byte, last, keep);
   // Ranges are fetched ahead by several origin connections and handed over whole; whatever the
   // ring cannot serve goes to the origin exactly as before.
   if (ranged) {

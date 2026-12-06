@@ -42,9 +42,15 @@ with tempfile.TemporaryDirectory(prefix='pkg-proxy-test-') as folder:
     subprocess.run([*shlex.split(os.environ.get('CXX', 'c++')), '-std=c++20', '-Wall', '-Wextra', '-Werror', '-pthread',
         '-I', str(root/'native/shared'), str(root/'tools/tests/pkg_proxy_test.cpp'),
         str(root/'native/shared/pkg_proxy.cpp'), '-o', str(binary), *flags], check=True)
-    process = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    served_size = 3 * 1024 * 1024 + 123
+    served_data = bytes(range(256)) * (served_size // 256 + 1)
+    served_data = served_data[:served_size]
+    served_file = Path(folder) / 'local.pkg'
+    served_file.write_bytes(served_data)
+    process = subprocess.Popen([str(binary), str(served_file), folder, str(served_size)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         port = int(process.stdout.readline())
+        local_url = process.stdout.readline().strip()
         base = f'http://127.0.0.1:{port}'
         control = base + '/control/test-secret-with-more-than-sixteen-bytes'
         def request(path, method='GET', body=None, headers=None):
@@ -92,8 +98,41 @@ with tempfile.TemporaryDirectory(prefix='pkg-proxy-test-') as folder:
         # Reject framing/header injection before touching the origin.
         invalid = f'-\n{size}\n{origin_url}/private\ngame.pkg\nHost: evil\n'
         assert request(control + '/add2', 'POST', invalid)[0] >= 400
+        def raw(path, method='GET', headers=None):
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+            connection.request(method, urlsplit(path).path, headers=headers or {})
+            result = connection.getresponse(); content = result.read()
+            reply = (result.status, dict(result.getheaders()), content)
+            connection.close(); return reply
+        def served_stats():
+            token = urlsplit(local_url).path.split('/')[1]
+            line = next(l for l in request(control + '/stats')[1].decode().splitlines() if l.startswith(token))
+            fields = line.split(); return int(fields[1]), int(fields[2]), int(fields[7])
+        status, headers, body = raw(local_url, 'HEAD')
+        assert status == 200 and headers['Content-Length'] == str(served_size) and body == b'', (status, headers)
+        status, headers, body = raw(local_url, headers={'Range': 'bytes=0-4095'})
+        assert status == 206 and body == served_data[:4096], status
+        assert headers['Content-Range'] == f'bytes 0-4095/{served_size}'
+        # A range across the 1 MiB read chunks of the file.
+        first, last = 1048000, 2200000
+        status, headers, body = raw(local_url, headers={'Range': f'bytes={first}-{last}'})
+        assert status == 206 and body == served_data[first:last + 1]
+        assert headers['Content-Range'] == f'bytes {first}-{last}/{served_size}'
+        status, headers, body = raw(local_url, headers={'Range': f'bytes={served_size - 100}-'})
+        assert status == 206 and body == served_data[-100:] and headers['Content-Range'] == f'bytes {served_size - 100}-{served_size - 1}/{served_size}'
+        total, delivered, unique = served_stats()
+        assert total == served_size and delivered == 4096 + (last - first + 1) + 100, (total, delivered, unique)
+        assert unique == 4096 + (last - first + 1) + 100
+        status, headers, body = raw(local_url, headers={'Range': f'bytes={served_size + 10}-{served_size + 20}'})
+        assert status == 416 and headers['Content-Range'] == f'bytes */{served_size}', status
+        status, headers, body = raw(local_url)
+        assert status == 200 and headers['Content-Length'] == str(served_size) and body == served_data
+        total, delivered, unique = served_stats()
+        assert unique == served_size and delivered == served_size + 4096 + (last - first + 1) + 100, (delivered, unique)
+        wrong = local_url.replace(urlsplit(local_url).path.split('/')[1], '0' * 64)
+        assert raw(wrong, 'HEAD')[0] == 404 and raw(wrong)[0] == 404
     finally:
         process.communicate('\n', timeout=15)
         assert process.returncode == 0
         origin.shutdown()
-print('PASS: range identity, cookie forwarding, synthetic HEAD, shared cache, unique coverage, redirect and header guards')
+print('PASS: served local file, range identity, cookie forwarding, synthetic HEAD, shared cache, unique coverage, redirect and header guards')
