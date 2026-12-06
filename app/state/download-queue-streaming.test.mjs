@@ -412,6 +412,15 @@ test('headless downloads from the TorBox CDN take eight connections', async () =
   assert.equal(fixture.enqueued[0].connections, 8);
 });
 
+test('new TorBox CDN downloads request 128 MiB ranges, other hosts 4 MiB', async () => {
+  const torbox = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg'});
+  await settled(torbox);
+  assert.equal(torbox.enqueued[0].rangeBytes, 128 * 1024 * 1024);
+  const other = harness({format: 'binary', streamMode: 'here', background: true});
+  await settled(other);
+  assert.equal(other.enqueued[0].rangeBytes, 4 * 1024 * 1024);
+});
+
 test('authenticated packages keep their cookies in the independent helper', async () => {
   const helper = fakeHelper();
   const fixture = harness({format: 'pkg', helper, originHeaders: {Cookie: 'session=private', Referer: 'https://cdn.example/'}});

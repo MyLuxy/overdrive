@@ -10,7 +10,7 @@
 import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
 import { archivePassword } from './archive-password.js';
-import { backgroundConnections, downloadConnections } from './download-connections.js';
+import { backgroundConnections, downloadConnections, freshRangeBytes } from './download-connections.js';
 import { BrowserRequired, archiveRefusal, cancellation, createSourceResolver, sourceKind, webURL } from './download-sources.js';
 import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCapturedLink } from './browser-links.js';
 import { readJSON } from './read-json.js';
@@ -1069,7 +1069,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         active2.transferring = true;
         const rangeBytes = fs.exists(job2.downloadDestination + ".part")
           ? job2.checkpointRangeBytes || job2.options.rangeBytes || 16 * 1024 * 1024
-          : 4 * 1024 * 1024;
+          : freshRangeBytes(job2.options, job2.viaTorbox);
         if (job2.options.rangeBytes !== rangeBytes || job2.checkpointRangeBytes !== rangeBytes) {
           job2.options.rangeBytes = job2.checkpointRangeBytes = rangeBytes;
           change();
@@ -1670,7 +1670,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           active2.transferring = true;
           const rangeBytes = fs.exists(part.destination + ".part")
             ? part.checkpointRangeBytes || part.options.rangeBytes || 32 * 1024 * 1024
-            : 4 * 1024 * 1024;
+            : freshRangeBytes(part.options, part.viaTorbox);
           if (part.options.rangeBytes !== rangeBytes || part.checkpointRangeBytes !== rangeBytes) {
             part.options.rangeBytes = part.checkpointRangeBytes = rangeBytes;
             change();

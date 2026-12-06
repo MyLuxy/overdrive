@@ -7,6 +7,10 @@ const DEBRID = [...TORBOX, 'real-debrid.com', 'premiumize.me'];
 const BACKGROUND_CONNECTIONS = 4;
 /** One download runs at a time, so a far-away debrid CDN may use the service's whole eight-handle pool. */
 const BACKGROUND_DEBRID_CONNECTIONS = 8;
+/** A new download's range size; a resumed one keeps the size its checkpoint was written with. */
+const RANGE_BYTES = 4 * 1024 * 1024;
+/** TorBox's CDN answers HTTP 429 with a five-minute Retry-After after about 550 to 780 requests, so it gets few large ranges. */
+const TORBOX_RANGE_BYTES = 128 * 1024 * 1024;
 
 function onDomain(options, domains) {
   try {
@@ -25,4 +29,8 @@ function backgroundConnections(options, viaDebrid = false) {
   return viaDebrid || onDomain(options, DEBRID) ? BACKGROUND_DEBRID_CONNECTIONS : BACKGROUND_CONNECTIONS;
 }
 
-export { backgroundConnections, downloadConnections };
+function freshRangeBytes(options, viaTorbox = false) {
+  return viaTorbox || onDomain(options, TORBOX) ? TORBOX_RANGE_BYTES : RANGE_BYTES;
+}
+
+export { backgroundConnections, downloadConnections, freshRangeBytes };

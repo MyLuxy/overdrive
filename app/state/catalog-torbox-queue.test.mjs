@@ -122,6 +122,13 @@ test('multipart downloads from other hosts keep four connections in the backgrou
   const f = fixture({ parts: true, waitParts: false, background: true, partURL: 'https://files.example.org/part1' });
   await until(() => f.transport.length);
   assert.equal(f.transport[0].connections, 4);
+  assert.equal(f.transport[0].rangeBytes, 4 * 1024 * 1024);
+});
+
+test('new multipart TorBox downloads request 128 MiB ranges', async () => {
+  const f = fixture({ parts: true, waitParts: false, background: true });
+  await until(() => f.transport.length);
+  assert.equal(f.transport[0].rangeBytes, 128 * 1024 * 1024);
 });
 
 test('Real-Debrid conversion can refresh an expired catalog URL without leaking metadata to transport', async () => {
