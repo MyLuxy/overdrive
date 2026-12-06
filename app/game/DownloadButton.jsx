@@ -11,6 +11,7 @@ import { DISABLED, DownloadLabel, statusLine } from './DownloadLabel.jsx';
 import { MoreOptions, ProblemNote } from './DownloadProblem.jsx';
 import { canDownload, spaceAdvice, spaceNeeded } from './releases.js';
 import { isOverdriveCdn, preferredRelease } from './sources.js';
+import { finishedNow } from './download-finished.js';
 import { useDownload } from './useDownload.js';
 import { useFreeSpace } from './useFreeSpace.js';
 import { useShadowMount } from './useShadowMount.js';
@@ -207,11 +208,15 @@ import { DownloadFormats, Platform, Text, View, motion } from '@ps5-react/core';
     (0, useEffect)(() => {
       if (canDownload(game) && disabled) focusLater(`favorite:${game.id}`);
     }, []);
+    const seen = (0, useRef)({ job: job2?.id, status });
     (0, useEffect)(() => {
-      if (!COMPLETE.includes(status)) return;
+      const current = { job: job2?.id, status };
+      const finished = finishedNow(seen.current, current);
+      seen.current = current;
+      if (!finished) return;
       setPulse(true);
       onDownloaded();
-    }, [status]);
+    }, [status, job2?.id]);
     return /* @__PURE__ */ (0, jsxs)(View, { style: { width: 408, gap: 12 }, children: [
       /* @__PURE__ */ (0, jsxs)(View, { onPress: advance, autoFocus: canDownload(game) && !disabled, focusKey: mainFocus, nextFocusDown: after(mainFocus), style: (_state) => [
         { position: "relative", height: 72, width: 408, borderRadius: 9 },
