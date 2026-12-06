@@ -685,10 +685,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
     }
     var SERVED_POLL_MS = 2e3;
-    var SERVED_IDLE_MS = 60000;
+    /** How long the console may take to start fetching a served package: its own queue may hold it behind others. */
+    var SERVED_START_MS = 30 * 60e3;
+    /** How long a console that has started may stop asking before the link is given up, as a download paused in its queue. */
+    var SERVED_IDLE_MS = 10 * 60e3;
     /**
-     * Waits until the console has fetched the whole served package, has stopped asking for it for a
-     * minute, or the link is gone; false when a pause or cancel ended the wait first.
+     * Waits until the console has fetched the whole served package, has stopped asking for it, or the
+     * link is gone. True only when every byte was fetched, so the package may be deleted; false when it
+     * was given up or a pause or cancel ended the wait, which keeps the package for another install.
      */
     async function fetchedWhole(served) {
       let stopped = false;
@@ -698,9 +702,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         try {
           entry = packages.proxyStats().find((item) => item.token === served.token);
         } catch {
-          return true;
+          return false;
         }
-        if (!entry || (entry.unique ?? entry.delivered) >= entry.total || entry.idleMs >= SERVED_IDLE_MS) return true;
+        if (!entry) return false;
+        if ((entry.unique ?? entry.delivered) >= entry.total) return true;
+        if (entry.idleMs >= (entry.requests ? SERVED_IDLE_MS : SERVED_START_MS)) {
+          console.log(`[download-queue] the console stopped fetching ${served.localUrl}; its package is kept`);
+          return false;
+        }
         await wait(SERVED_POLL_MS);
       }
       return false;

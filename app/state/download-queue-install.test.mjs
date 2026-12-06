@@ -19,7 +19,7 @@ const RELEASE = {id: 'source-1', filename: 'game.pkg', url: 'https://cdn.example
  * A PKG downloaded in Overdrive and installed from where it lies. `fetched(look)` is how many bytes
  * the console has read of the served link at each look; `refuse` makes the install service say no.
  */
-function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fetched = () => SIZE, probe = 206, idleMs = 0, hang = false} = {}) {
+function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fetched = () => SIZE, probe = 206, idleMs = 0, requests = 3, hang = false} = {}) {
   const store = new Map();
   const dirs = new Set(['/data', root]);
   const events = [], installs = [], proxied = [], probes = [], logs = [];
@@ -59,7 +59,7 @@ function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fet
     proxyStats() {
       events.push('stats');
       const bytes = fetched(looks++);
-      return [{token: TOKEN, total: SIZE, delivered: bytes, unique: bytes, requests: 3, idleMs}];
+      return [{token: TOKEN, total: SIZE, delivered: bytes, unique: bytes, requests, idleMs}];
     },
     proxyRemove(token) { events.push(`remove ${token}`); },
     install(request) {
@@ -139,11 +139,23 @@ test('the link stays and the PKG is kept until the console has fetched every byt
   assert.deepEqual(fixture.events, ['proxy', 'install', 'stats', 'wait', 'stats', 'wait', 'stats', `remove ${TOKEN}`, `delete ${PKG}`, `delete ${PKG}.complete`]);
 });
 
-test('a link the console stopped asking for is removed after its idle limit', async () => {
-  const fixture = harness({fetched: () => SIZE / 4, idleMs: 60000});
+test('a link the console stopped asking for is removed after ten idle minutes and its PKG is kept', async () => {
+  const fixture = harness({fetched: () => SIZE / 4, idleMs: 10 * 60e3});
   const job = await settled(fixture);
   assert.equal(job.state, 'installed', job.error);
-  assert.deepEqual(fixture.events.slice(0, 5), ['proxy', 'install', 'stats', `remove ${TOKEN}`, `delete ${PKG}`]);
+  assert.deepEqual(fixture.events, ['proxy', 'install', 'stats', `remove ${TOKEN}`]);
+});
+
+test('a console that has not started fetching gets thirty minutes, not the idle limit', async () => {
+  const early = harness({fetched: () => 0, requests: 0, idleMs: 10 * 60e3});
+  await until(() => early.events.filter(event => event === 'stats').length >= 3);
+  assert.ok(!early.events.includes(`remove ${TOKEN}`), early.events.join(', '));
+  early.queue.pause(early.id);
+  await settled(early);
+  const late = harness({fetched: () => 0, requests: 0, idleMs: 30 * 60e3});
+  const job = await settled(late);
+  assert.equal(job.state, 'installed', job.error);
+  assert.deepEqual(late.events, ['proxy', 'install', 'stats', `remove ${TOKEN}`]);
 });
 
 test('a refused install removes the link and leaves the PKG to install by hand', async () => {
