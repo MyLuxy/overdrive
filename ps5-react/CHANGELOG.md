@@ -6,9 +6,11 @@
   app serves from the file (`Packages.proxy({path, total, file})`, advertised as
   `packages.proxyFiles`), because the console's install service refuses such a
   path with `0x80B2150F` (PlayGo "invalid content_uri"). The link and the PKG stay
-  until the console has fetched every byte or stopped asking for a minute.
+  until the console has fetched every byte; a console that has not started within
+  30 minutes, or stops asking for 10, gives the link up and keeps the PKG.
   `/data` and `/mnt/usb` packages and hosts without the flag install by path.
-  Not yet validated on a PS5.
+  Tested on a PS5: a 43.8 GB PKG on `/mnt/ext1`, refused by path before, installed
+  through the link; the console fetched it all in about two minutes.
 
 ## Unreleased - browser companion latency
 
