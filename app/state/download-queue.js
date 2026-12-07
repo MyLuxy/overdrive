@@ -33,6 +33,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
   var ADOPTED = "A partial download from another source holds this name. Retry starts over and replaces it, or resume it from its original source.";
   var DELETED = "Its partial files were deleted. Restart to download it again, or remove it.";
   var REMOVAL_CUT = "The app closed while deleting its files. Delete it again.";
+  /** A refusal the player should read: the background service passes on only an error's publicMessage. */
+  function refusal(message) {
+    return Object.assign(new Error(message), { publicMessage: message });
+  }
   // The passwords the catalog's archives are published with. Some entries name none or the wrong one,
   // so after the catalog's own (or none) these are tried in turn. A wrong or missing password is caught
   // on the archive's headers before anything is written ("RAR archive password is missing.",
@@ -531,7 +535,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     const find = (id) => {
       const job2 = jobs.find((item) => item.id === id);
-      if (!job2) throw new Error("Download is no longer in the queue.");
+      if (!job2) throw refusal("Download is no longer in the queue.");
       return job2;
     };
     const artifactFor = (release, root2) => release.parts ? {
@@ -2137,7 +2141,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     function continueJob(job2, url, verifiedOptions) {
       if (job2.state !== "awaiting-browser" || active2?.job === job2) return;
-      webURL(url);
+      try {
+        webURL(url);
+      } catch (error2) {
+        throw refusal(error2.message);
+      }
       if (!(job2.parts?.[job2.partIndex]?.written ?? job2.written) && job2.rootIdentity && !job2.adopted) {
         for (const path of partialFiles(job2)) if (fs.exists(path)) fs.remove(path);
       }
@@ -2395,19 +2403,19 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (existing) return existing.id;
         // Archive.org's stored refusal is the session's, not the file's: with an account set the
         // download signs in and tries it (archive-account.js).
-        if (release.unavailableReason && !(archiveAuth?.enabled?.() && archiveAuth.isArchive(release.browserUrl || release.url || ""))) throw new Error(release.unavailableReason);
+        if (release.unavailableReason && !(archiveAuth?.enabled?.() && archiveAuth.isArchive(release.browserUrl || release.url || ""))) throw refusal(release.unavailableReason);
         const artifact2 = artifactFor(release, root2);
-        if (fs.exists(artifact2.destination)) throw new Error("Destination already exists. Choose another release or inspect the existing file.");
-        if (jobs.some((job2) => job2.artifact.destination === artifact2.destination)) throw new Error("Another queued release owns this filename.");
+        if (fs.exists(artifact2.destination)) throw refusal("Destination already exists. Choose another release or inspect the existing file.");
+        if (jobs.some((job2) => job2.artifact.destination === artifact2.destination)) throw refusal("Another queued release owns this filename.");
         const orphan = fs.exists(`${artifact2.destination}.part`);
         if (jobs.length === 32) jobs = jobs.filter((job2) => !COMPLETE.includes(job2.state));
-        if (jobs.length === 32) throw new Error("Queue has 32 unfinished downloads. Finish or remove one first.");
+        if (jobs.length === 32) throw refusal("Queue has 32 unfinished downloads. Finish or remove one first.");
         if (release.sizeBytes) {
           const pending2 = holding(root2);
           const held = orphan ? Math.min(fs.stat(`${artifact2.destination}.part`)?.size || 0, release.sizeBytes) : 0;
           const need = stillNeeded({ release, artifact: artifact2, total: release.sizeBytes, written: held });
           const shortfall = spaceShortfall(root2, need, fs.diskUsage(root2).free, pending2);
-          if (shortfall) throw new Error(shortfall);
+          if (shortfall) throw refusal(shortfall);
         }
         jobs.push({
           id,
@@ -2531,7 +2539,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const deletion = (async () => {
           storageIdentity(job2);
           const uninstall = await removing(job2, () => deleteJob(job2));
-          if (uninstall) throw new Error(`Deleted from disk, but ShadowMount did not uninstall it: ${uninstall.message}`);
+          if (uninstall) throw refusal(`Deleted from disk, but ShadowMount did not uninstall it: ${uninstall.message}`);
         })().finally(() => deletions.delete(job2));
         deletions.set(job2, deletion);
         return deletion;
@@ -2556,7 +2564,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           // A verification may be done while another download runs: the captured link waits in the
           // queue for its turn, and if it expired by then the download asks for the check again. The
           // console's browser is read for one capture at a time.
-          if (captures.size) throw new Error("Another download's verification is open. Finish or cancel it first.");
+          if (captures.size) throw refusal("Another download's verification is open. Finish or cancel it first.");
           const session = { cancel: cancellation(), task: null };
           captures.set(id, session);
           job2.captureState = "preparing";
@@ -2569,7 +2577,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           else void captureBrowserLink(job2, source2, session);
           return;
         }
-        if (!linking?.openURL(webURL(job2.browserUrl).url)) throw new Error("The browser could not open. Open this source on another device.");
+        if (!linking?.openURL(webURL(job2.browserUrl).url)) throw refusal("The browser could not open. Open this source on another device.");
         job2.message = t("downloads.afterVerification");
         change();
       },
