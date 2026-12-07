@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { prefetchWhenSettled } from '../game/art.js';
 import { focusEnd, focusStart, latin, useLocale } from '../i18n/index.js';
 import { genreLabel, onCdn } from '../state/catalog.js';
-import { installedAppsOn, installedTitles } from '../state/installed-games.js';
+import { downloadQueue } from '../state/downloads.js';
+import { installedAppsOn, installedTitles, watchInstalls } from '../state/installed-games.js';
 import { formatSize } from '../state/size.js';
 import { useStoreActions, useWishlist } from '../state/store.jsx';
 import { CardFocus } from './CardFocus.jsx';
@@ -27,6 +28,8 @@ import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } f
   var rest = { y: 0 };
   var lift = { y: -6 };
   var focusedCard = null;
+  /** The round dark backdrop the wishlist heart and the installed check share in the cover's top corners. */
+  var CORNER_BADGE = { position: "absolute", top: 12, width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14999, backgroundColor: "#000000bf" };
   function useFavoriteAction(fallback = null) {
     const { toggleWish } = useStoreActions();
     return (action) => {
@@ -43,7 +46,7 @@ import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } f
     if (wished && !last.current) added.current += 1;
     last.current = wished;
     if (!wished) return null;
-    return /* @__PURE__ */ (0, jsx)(View, { style: { position: "absolute", right: 12, top: 12, width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14999, backgroundColor: "#000000bf" }, children: /* @__PURE__ */ (0, jsx)(
+    return /* @__PURE__ */ (0, jsx)(View, { style: [CORNER_BADGE, { right: 12 }], children: /* @__PURE__ */ (0, jsx)(
       motion.View,
       {
         initial: added.current ? { scale: 1.7 } : false,
@@ -55,10 +58,21 @@ import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } f
     ) });
   }
   var installedApps = installedAppsOn(Platform.OS, FileSystem);
-  var INSTALLED_BADGE = { position: "absolute", left: 12, top: 12, width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14999, backgroundColor: "#000000bf" };
+  /** The installed title IDs, drawn again when the queue reports a new install so the badge shows without waiting. */
+  function useInstalledTitles() {
+    const [, redraw] = (0, useState)(0);
+    (0, useEffect)(() => {
+      try {
+        return watchInstalls(downloadQueue(), () => redraw((count) => count + 1));
+      } catch {
+        return void 0;
+      }
+    }, []);
+    return installedTitles(installedApps);
+  }
   function InstalledBadge({ titleId }) {
-    if (!installedTitles(installedApps).has(titleId)) return null;
-    return jsx(View, { style: INSTALLED_BADGE, children: jsx(Icon, { name: "check", size: 16, color: colors.fg }) });
+    if (!useInstalledTitles().has(titleId)) return null;
+    return /* @__PURE__ */ (0, jsx)(View, { style: [CORNER_BADGE, { left: 12 }], children: /* @__PURE__ */ (0, jsx)(Icon, { name: "check", size: 16, color: colors.fg }) });
   }
   var boxes = /* @__PURE__ */ new Map();
   function boxOf(width, detailed) {
@@ -100,7 +114,7 @@ import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } f
           transition: focusMotion,
           children: [
             /* @__PURE__ */ (0, jsx)(Cover, { game, style: box.cover, defer: deferArt }),
-            jsx(InstalledBadge, { titleId: game.titleId || game.id }),
+            /* @__PURE__ */ (0, jsx)(InstalledBadge, { titleId: game.titleId || game.id }),
             /* @__PURE__ */ (0, jsx)(WishBadge, { id: game.id }),
             onCdn(game) ? /* @__PURE__ */ (0, jsx)(CdnMark, {}) : null,
             /* @__PURE__ */ (0, jsx)(CardFocus, { focused, width, height: box.height, platforms: game.platforms })

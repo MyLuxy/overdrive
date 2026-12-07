@@ -94,6 +94,19 @@ export function invalidateInstalledTitles() {
   titlesCache = null;
 }
 
+/** Calls onInstall when the queue reports a job installed that it had not before, after making the titles read again. */
+export function watchInstalls(queue, onInstall) {
+  let seen = null;
+  return queue.subscribe((jobs) => {
+    const installed = jobs.filter((job) => job.state === "installed").map((job) => job.id);
+    const fresh = seen !== null && installed.some((id) => !seen.has(id));
+    seen = new Set(installed);
+    if (!fresh) return;
+    invalidateInstalledTitles();
+    onInstall();
+  });
+}
+
 /** A homebrew release carries its app's own version, not the console's content version, so it is never compared. */
 export function installCheck(fs, game, release) {
   if (game.homebrew) return NOT_INSTALLED;

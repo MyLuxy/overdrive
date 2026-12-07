@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   compareVersions, installCheck, knownVersion, installedAppsOn, installedTitles, installedVersion,
-  invalidateInstalledTitles, releaseTitleId, versionLabel,
+  invalidateInstalledTitles, releaseTitleId, versionLabel, watchInstalls,
 } from './installed-games.js';
 
 function consoleWith(apps) {
@@ -174,4 +174,28 @@ test('off the PS5 nothing reports installed', () => {
   assert.deepEqual([...installedTitles(apps, 0)], []);
   assert.deepEqual(installCheck(apps, game, {version: '01.200'}), {state: 'none'});
   assert.equal(installedAppsOn('ps5', fs), fs);
+});
+
+/** A queue that hands each listener the jobs it is given, as the download queue does on every change. */
+function fakeQueue() {
+  const listeners = new Set();
+  return {
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    emit: jobs => listeners.forEach(listener => listener(jobs)),
+  };
+}
+
+test('a job the queue newly reports installed makes the titles read again', () => {
+  const {fs, reads} = consoleWith({PPSA02343: param('01.200.000')});
+  const queue = fakeQueue();
+  let installs = 0;
+  watchInstalls(queue, () => installs++);
+  queue.emit([{id: 'a', state: 'installed'}, {id: 'b', state: 'downloading'}]);
+  installedTitles(fs, 0);
+  queue.emit([{id: 'a', state: 'installed'}, {id: 'b', state: 'downloading'}]);
+  assert.equal(installs, 0);
+  queue.emit([{id: 'a', state: 'installed'}, {id: 'b', state: 'installed'}]);
+  assert.equal(installs, 1);
+  installedTitles(fs, 1);
+  assert.equal(reads.dir, 2);
 });

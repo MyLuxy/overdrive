@@ -19,7 +19,7 @@ import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
 import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
 import { formatBytes } from './size.js';
-import { installCheck, installedAppsOn, invalidateInstalledTitles, versionLabel } from './installed-games.js';
+import { installCheck, installedAppsOn, versionLabel } from './installed-games.js';
 import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, requirePart, validateVikingCapture, vikingLinkPage } from './viking-capture.js';
 
   var ACTIVE = ["resolving", "connecting", "downloading", "verifying", "extracting", "installing", "pausing"];
@@ -692,7 +692,6 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
         }
         job2.state = "installed";
-        invalidateInstalledTitles();
         const freed = await deleteInstalled(job2, paths, installed);
         if (freed) job2.packagesDeleted = true;
         job2.message = freed ? t("downloads.installedFreed", { size: formatBytes(freed) }) : t("downloads.installed");
@@ -989,7 +988,6 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
       console.log(`[download-queue] ${job2.id}: the console took it ${taken.name}`);
       job2.state = "installed";
-      invalidateInstalledTitles();
       job2.streamed = true;
       job2.written = job2.total || 0;
       job2.bytesPerSecond = 0;
@@ -2008,7 +2006,6 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         learned || (learned = job2.consoleTitleId !== known);
         if (!game?.installed || !jobs.includes(job2) || job2.state !== "downloaded") continue;
         job2.state = "installed";
-        invalidateInstalledTitles();
         job2.message = t("downloads.installed");
         job2.error = "";
         job2.installedTitleId = game.title_id;
@@ -2519,7 +2516,6 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const paths = [job2.artifact?.destination, job2.downloadDestination, job2.output, ...job2.packages ?? []];
           if (job2.state !== "installer-required" || !paths.includes(path)) continue;
           job2.state = "installed";
-          invalidateInstalledTitles();
           job2.message = t("downloads.installed");
           job2.error = "";
           found = true;
