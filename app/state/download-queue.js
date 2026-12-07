@@ -283,6 +283,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // Preserve the tested 1.1.5 throughput policy for both single and multipart downloads.
     const connectionsFor = (options, viaTorbox) =>
       background ? backgroundConnections(options, viaTorbox) : downloadConnections(options, viaTorbox);
+    const torboxSkipNoticed = /* @__PURE__ */ new Set();
+    /** Tells the user once per download why TorBox was passed over, since the host's own speed is far slower. */
+    function announceTorboxSkip(job2, skip) {
+      if (!skip?.host || torboxSkipNoticed.has(job2.id)) return;
+      torboxSkipNoticed.add(job2.id);
+      const values = { host: skip.host, limit: skip.limitBytes ? formatBytes(skip.limitBytes) : "" };
+      const key = skip.reason === "size" ? skip.limitBytes ? "downloads.notice.torboxLimit" : "downloads.notice.torboxTooBig"
+        : skip.reason === "offline" ? "downloads.notice.torboxOffline" : "downloads.notice.torboxFailed";
+      notifications.show(t(key, values), job2.title);
+    }
     let jobs = [];
     let active2 = null;
     let ticks = 0;
@@ -557,6 +567,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       return {
         signal, directURL: job2.directURL,
         catalog: job2.gameId !== "link" && !job2.release.link && !authenticatedArchive,
+        onTorboxSkip: (skip) => announceTorboxSkip(job2, skip),
         onProgress(report) {
           const percent = report && Number.isFinite(report.progress)
             ? ` ${Math.round(Math.max(0, Math.min(1, report.progress)) * 100)}%` : "";

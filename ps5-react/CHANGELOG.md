@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - TorBox fallback notice
+
+- Read each host's `per_link_size_limit` from TorBox's host list and skip TorBox
+  for a catalog file over it, instead of asking TorBox and failing (VikingFile
+  links are capped at 100 GiB apart from the plan's own limit).
+- When a catalog download falls back from TorBox to the host, show a notice
+  saying why: over the host limit, refused as too big, host offline at TorBox, or
+  conversion failed. Once per download, also for releases in parts.
+
 ## Unreleased - download refusals through the background service
 
 - With the background service on, a download the queue refuses ("Destination
