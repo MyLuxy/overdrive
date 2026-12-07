@@ -7,15 +7,15 @@ import { getGame } from '../state/catalog.js';
 import { deletesPackages } from '../state/package-cleanup.js';
 import { COMPLETE } from '../state/download-queue.js';
 import { downloadQueue, shadowMountUp } from '../state/downloads.js';
+import { installedAppsOn, installedTitles, invalidateInstalledTitles } from '../state/installed-games.js';
 import { mountedImages, shadowRequest } from '../state/shadowmount.js';
 import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
 
-  function installedTitles() {
-    try {
-      return new Set(FileSystem.readDir("/user/app").map((entry2) => entry2.name));
-    } catch {
-      return /* @__PURE__ */ new Set();
-    }
+  var installedApps = installedAppsOn(Platform.OS, FileSystem);
+  /** Read fresh on every scan, internal and extended storage alike, since the screen rescans after its own installs. */
+  function installedNow() {
+    invalidateInstalledTitles();
+    return installedTitles(installedApps);
   }
   var owned = (job2) => [job2.artifact?.destination, job2.downloadDestination, job2.output, ...job2.packages ?? []];
   function finishedJobs(path) {
@@ -41,7 +41,7 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
     const [version2, setVersion] = (0, useState)(0);
     const rescan = () => setVersion((value) => value + 1);
     const files = (0, useMemo)(() => {
-      const installed = installedTitles();
+      const installed = installedNow();
       return scanDrive(FileSystem, root2).map((file) => ({
         ...file,
         game: file.titleId ? getGame(file.titleId) ?? null : null,
