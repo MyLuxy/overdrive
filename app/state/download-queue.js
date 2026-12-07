@@ -1279,7 +1279,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // result that comes once the transfer has ended is left to the check after it.
     function checkHeaders(job2, path, task) {
       const tries = inspections.get(job2) || 0;
-      if (job2.inspected || checking.has(job2) || tries >= 3 || !archives?.inspectAsync || archives.supportsAsyncInspection === false || !fs.exists(path)) return;
+      if (job2.inspected || checking.has(job2) || tries >= 3 || !archives?.inspectAsync || archives.supportsAsyncInspection === false || !(job2.written > 0)) return;
       inspections.set(job2, tries + 1);
       checking.add(job2);
       headers([path], "while downloading").then(({ kind, refusal, title }) => {
