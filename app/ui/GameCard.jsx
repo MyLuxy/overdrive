@@ -7,8 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import { prefetchWhenSettled } from '../game/art.js';
 import { focusEnd, focusStart, latin, useLocale } from '../i18n/index.js';
 import { genreLabel, onCdn } from '../state/catalog.js';
-import { downloadQueue } from '../state/downloads.js';
-import { installedAppsOn, installedTitles, watchInstalls } from '../state/installed-games.js';
 import { formatSize } from '../state/size.js';
 import { useStoreActions, useWishlist } from '../state/store.jsx';
 import { CardFocus } from './CardFocus.jsx';
@@ -18,8 +16,9 @@ import { Icon } from './Icon.jsx';
 import { colors } from './colors.js';
 import { EASE_OUT } from './ease.js';
 import { lightGame, unlight } from './lightBar.js';
+import { useInstalledTitles } from './useInstalledTitles.js';
 import { canScale, px } from './scale.js';
-import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
+import { Text, View, motion, transitions, useIsFocused } from '@ps5-react/core';
 
   var focusMotion = { type: "tween", duration: 0.3, ease: EASE_OUT };
   var CAPTION = 54;
@@ -56,19 +55,6 @@ import { FileSystem, Platform, Text, View, motion, transitions, useIsFocused } f
       },
       added.current
     ) });
-  }
-  var installedApps = installedAppsOn(Platform.OS, FileSystem);
-  /** The installed title IDs, drawn again when the queue reports a new install so the badge shows without waiting. */
-  function useInstalledTitles() {
-    const [, redraw] = (0, useState)(0);
-    (0, useEffect)(() => {
-      try {
-        return watchInstalls(downloadQueue(), () => redraw((count) => count + 1));
-      } catch {
-        return void 0;
-      }
-    }, []);
-    return installedTitles(installedApps);
   }
   function InstalledBadge({ titleId }) {
     if (!useInstalledTitles().has(titleId)) return null;

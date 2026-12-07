@@ -7,6 +7,8 @@ import { games } from '../data/catalog.js';
 import { prefetchWhenSettled } from '../game/art.js';
 import { latin, useLocale, useT } from '../i18n/index.js';
 import { NO_FILTERS, formatCount, formatDate3, sortGames, sortLabel } from '../state/catalog.js';
+import { gameInstalled } from '../state/installed-games.js';
+import { installedDetail } from './chart-detail.js';
 import { shuffle } from './picks.js';
 import { useNavActions } from '../state/nav.jsx';
 import { useShowLibrary } from '../ui/useSections.js';
@@ -14,6 +16,7 @@ import { Cover } from '../ui/Cover.jsx';
 import { FocusFrame } from '../ui/FocusRing.jsx';
 import { SectionHeader } from '../ui/SectionHeader.jsx';
 import { lightGame, unlight } from '../ui/lightBar.js';
+import { useInstalledTitles } from '../ui/useInstalledTitles.js';
 import { Text, View } from '@ps5-react/core';
 
   // Each chart ranks the whole catalog, with no preference for Archive.org's games: the most reviewed
@@ -39,10 +42,12 @@ import { Text, View } from '@ps5-react/core';
   var thumb = { width: 66, height: 87, borderRadius: 9 };
   function Detail({ chart, game }) {
     const t2 = useT();
-    if (chart !== "rating") return /* @__PURE__ */ (0, jsx)(Text, { style: { marginTop: 6, fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab" }, children: DETAIL[chart](t2, game) });
+    const installed = gameInstalled(useInstalledTitles(), game);
+    const withInstalled = (detail) => installedDetail(detail, installed, t2("browse.installed"));
+    if (chart !== "rating") return /* @__PURE__ */ (0, jsx)(Text, { style: { marginTop: 6, fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab" }, children: withInstalled(DETAIL[chart](t2, game)) });
     return /* @__PURE__ */ (0, jsxs)(View, { style: { marginTop: 6, flexDirection: "row", alignItems: "center", gap: 9 }, children: [
       /* @__PURE__ */ (0, jsx)(View, { style: { borderRadius: 3, backgroundColor: "#f2f2f3", paddingHorizontal: 9 }, children: /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, fontWeight: 700, color: "#000000", lineHeight: 30 }, children: String(game.metacritic ?? "\u2014") }) }),
-      /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab" }, children: "Metacritic" })
+      /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab" }, children: withInstalled("Metacritic") })
     ] });
   }
   function Row3({ rank, game, chart }) {

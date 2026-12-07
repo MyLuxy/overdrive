@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - installed games in Discover lists
+
+- Say "Installed" after the detail line of installed games in Discover's Most
+  popular, New releases and Top rated lists, whose small covers have no badge.
+
 ## Unreleased - replace an older background service
 
 - When the app finds a background service from an older build, it pauses active downloads, asks that

@@ -116,3 +116,8 @@ export function installCheck(fs, game, release) {
   if (order === null) return { state: "unknown", installed };
   return { state: order > 0 ? "newer" : "same", installed };
 }
+
+/** Whether a catalog game is among the installed titles; homebrew never counts, as in installCheck. */
+export function gameInstalled(titles, game) {
+  return !game.homebrew && titles.has(game.titleId || game.id);
+}
