@@ -543,6 +543,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       destination: `${root2}/downloads/extracted/${release.filename}`,
       nextAction: "extracted"
     } : formats.artifact(release, root2);
+    /** A release listed without a format takes its package or image name only once its headers are read, so those names are checked before it downloads. */
+    function existingCopy(release, root2, artifact2) {
+      const paths = [artifact2.destination];
+      if (!release.parts && artifact2.nextAction === "downloaded" && typeof formats.detected === "function")
+        for (const kind of ["pkg", ...formats.images || []]) paths.push(formats.detected(release, root2, kind).destination);
+      return paths.find((path) => fs.exists(path));
+    }
     function sourceOptions(job2, signal) {
       const previous = job2.message;
       const source = job2.currentSource || job2.release;
@@ -2405,7 +2412,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         // download signs in and tries it (archive-account.js).
         if (release.unavailableReason && !(archiveAuth?.enabled?.() && archiveAuth.isArchive(release.browserUrl || release.url || ""))) throw refusal(release.unavailableReason);
         const artifact2 = artifactFor(release, root2);
-        if (fs.exists(artifact2.destination)) throw refusal("Destination already exists. Choose another release or inspect the existing file.");
+        const copy = existingCopy(release, root2, artifact2);
+        if (copy) throw refusal(`Already downloaded: ${copy}. Delete it to download this release again.`);
         if (jobs.some((job2) => job2.artifact.destination === artifact2.destination)) throw refusal("Another queued release owns this filename.");
         const orphan = fs.exists(`${artifact2.destination}.part`);
         if (jobs.length === 32) jobs = jobs.filter((job2) => !COMPLETE.includes(job2.state));
