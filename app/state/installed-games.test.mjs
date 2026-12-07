@@ -30,11 +30,11 @@ const game = {id: 'PPSA02343', title: 'It Takes Two'};
 test('versions compare by their numeric parts, ignoring a leading v and trailing zero parts', () => {
   assert.equal(compareVersions('01.200.000', '01.200'), 0);
   assert.equal(compareVersions('v01.200', '01.200.000'), 0);
-  assert.equal(compareVersions('V1.2', '01.200'), -1);
   assert.equal(compareVersions('01.500', '01.200'), 1);
   assert.equal(compareVersions('01.200', '01.500.000'), -1);
   assert.equal(compareVersions('01.200.001', '01.200'), 1);
-  assert.equal(compareVersions('1.10', '1.9'), 1);
+  assert.equal(compareVersions('1.10', '1.09'), 1);
+  assert.equal(compareVersions('v2.01', '01.100.000'), 1);
 });
 
 test('a missing or unparseable version compares as unknown', () => {
@@ -42,6 +42,13 @@ test('a missing or unparseable version compares as unknown', () => {
   assert.equal(compareVersions('01.200', undefined), null);
   assert.equal(compareVersions('unknown', '01.200'), null);
   assert.equal(compareVersions('01.2a0', '01.200'), null);
+});
+
+test('a minor part written in another width under the same major cannot be ordered', () => {
+  assert.equal(compareVersions('v1.12', '01.100.000'), null);
+  assert.equal(compareVersions('v1.02', '01.020.000'), null);
+  assert.equal(compareVersions('1.10', '1.9'), null);
+  assert.equal(compareVersions('V1.2', '01.200'), null);
 });
 
 test('a version is known only when it has numeric parts', () => {
@@ -57,6 +64,7 @@ test('a version label drops the leading v and trailing zero parts past the secon
   assert.equal(versionLabel('v01.500'), 'v01.500');
   assert.equal(versionLabel('01.200.001'), 'v01.200.001');
   assert.equal(versionLabel(''), '');
+  assert.equal(versionLabel('garbage'), '');
 });
 
 test('a release names the title id its filename starts with, else the game\'s', () => {
@@ -139,6 +147,11 @@ test('a release without a version, or an install without one, is unknown', () =>
   assert.deepEqual(installCheck(fs, game, {version: ''}), {state: 'unknown', installed: {version: '01.200.000'}});
   const blank = consoleWith({PPSA02343: JSON.stringify({})}).fs;
   assert.equal(installCheck(blank, game, {version: '01.200'}).state, 'unknown');
+});
+
+test('a release whose minor part is written in another width asks instead of refusing', () => {
+  const {fs} = consoleWith({PPSA02343: param('01.100.000')});
+  assert.equal(installCheck(fs, game, {version: 'v1.12'}).state, 'unknown');
 });
 
 test('a release of another region checks that region\'s install', () => {
