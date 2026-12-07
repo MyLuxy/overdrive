@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - game page completion toast
+
+- Show "Download complete" on a game page only when its download finishes while
+  the page is open, not every time the page opens on a finished download or a
+  finished release is picked.
+
 ## Unreleased - service heartbeat during checkpoint syncs
 
 - Start the background header check from the bytes written so far instead of
