@@ -3,7 +3,7 @@
 
 import '../assets/Inter-Regular.ttf';
 import { jsx, jsxs } from 'react/jsx-runtime';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { STALE_PARTIAL, cause, explainError } from '../downloads/errors.js';
 import { WAITING, clientOf, shownState } from '../downloads/labels.js';
 import { Choice, TextAction } from './Choice.jsx';
@@ -18,6 +18,7 @@ import { useShadowMount } from './useShadowMount.js';
 import { formatPercent2 } from '../i18n/core.js';
 import { useT } from '../i18n/index.js';
 import { editionsOf } from '../state/catalog.js';
+import { installCheck, installedAppsOn, installedVersion, knownVersion, releaseTitleId, versionLabel } from '../state/installed-games.js';
 import { BUSY, COMPLETE } from '../state/download-queue.js';
 import { downloadRoot, setDownloadRoot, storageIndex } from '../state/download-root.js';
 import { downloadQueue, driveName, freeBytes, storageRoots } from '../state/downloads.js';
@@ -30,11 +31,12 @@ import { ShimmerText } from '../ui/ShimmerText.jsx';
 import { Shine } from '../ui/Shine.jsx';
 import { EASE_OUT } from '../ui/ease.js';
 import { pkgMode } from '../state/pkg-mode.js';
-import { DownloadFormats, Platform, Text, View, motion } from '@ps5-react/core';
+import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-react/core';
 
   var WIDTH6 = 272;
   var GB2 = 1e9;
   var STATUS = { fontFamily: "Inter-Regular", fontSize: 21, lineHeight: 30 };
+  var installedApps = installedAppsOn(Platform.OS, FileSystem);
   function DownloadButton({ game, start, onDownloaded, nextDown, onRequestDialog }) {
     const t2 = useT();
     const releases = game.releases || [];
@@ -77,18 +79,26 @@ import { DownloadFormats, Platform, Text, View, motion } from '@ps5-react/core';
     // A PKG goes to the PS5's own Downloads, in the background, or stays in Overdrive: the player says
     // which before it starts, or once for every PKG (pkg-mode.js). A file that may turn out to be a PKG
     // (a ".binary") follows what was remembered, and tries the console first otherwise.
-    const startNew = () => {
+    const startNew = (options) => {
       const mode = pkgMode();
       const pkg = Platform.OS === "ps5" && ["pkg", "fpkg"].includes(String(release?.format || "").toLowerCase()) && !release?.parts;
-      if (pkg && mode === "ask") onRequestDialog({ kind: "stream", game, release, submit: (choice) => download.advance(choice) });
-      else download.advance(mode === "overdrive" ? "here" : mode === "console" ? "console" : void 0);
+      if (pkg && mode === "ask") onRequestDialog({ kind: "stream", game, release, submit: (choice) => download.advance(choice, options) });
+      else download.advance(mode === "overdrive" ? "here" : mode === "console" ? "console" : void 0, options);
     };
-    const begin = () => {
+    const [refused, setRefused] = useState(null);
+    const stoppedByInstall = () => {
+      const check = release ? installCheck(installedApps, game, release) : { state: "none" };
+      setRefused(check.state === "same" ? { releaseId: release.id, version: check.installed.version } : null);
+      if (check.state === "unknown") onRequestDialog({ kind: "installed", game, installed: check.installed, releaseHasVersion: knownVersion(release.version), submit: () => begin({ reinstall: true }) });
+      return check.state === "same" || check.state === "unknown";
+    };
+    const begin = (options) => {
       if (stale) restart();
       else if (lacking) return;
+      else if (status === "idle" && !options?.reinstall && stoppedByInstall()) return;
       // A homebrew app has one source, its developer's GitHub release: the tips are about choosing hosts.
-      else if (status === "idle" && release && !game.homebrew) onRequestDialog({ kind: "tips", game, release, submit: startNew, changeSource: () => chooseSource() });
-      else if (status === "idle") startNew();
+      else if (status === "idle" && release && !game.homebrew) onRequestDialog({ kind: "tips", game, release, submit: () => startNew(options), changeSource: () => chooseSource() });
+      else if (status === "idle") startNew(options);
       else download.advance();
     };
     const { openEdition, focusLater, push } = useNavActions();
@@ -138,12 +148,16 @@ import { DownloadFormats, Platform, Text, View, motion } from '@ps5-react/core';
     // A converted download is really coming from the service: said beside its state here and in the
     // queue's row (downloads/DownloadRow.jsx), so the source on screen is not a lie.
     const via = clientOf(job2);
-    const stateText = via ? `${state} \xB7 ${t2("download.via", { service: via })}` : state;
+    const installed = useMemo(() => release ? installedVersion(installedApps, releaseTitleId(game, release)) : null, [game.id, release?.id, download.status]);
+    const installedLabel = installed ? versionLabel(installed.version) : "";
+    const installedText = status !== "idle" || !installed ? null : installedLabel ? t2("installed.status", { version: installedLabel }) : t2("installed.statusNoVersion");
+    const stateText = installedText ?? (via ? `${state} \xB7 ${t2("download.via", { service: via })}` : state);
+    const refusal = refused && refused.releaseId === release?.id ? { title: t2("installed.title", { version: versionLabel(refused.version) }), action: t2("installed.uninstallFirst") } : null;
     const detail2 = sizeless ? t2("download.soFar", { size: formatBytes(job2?.written || 0) }) : line;
     const problem = browser ? {
       title: step ? t2("download.browser.partTitle", step) : t2("download.browser.title"),
       action: t2("download.browser.action")
-    } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || status === "installed" || status === "streamed" ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") };
+    } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : refusal ?? (lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || status === "installed" || status === "streamed" ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") });
     const notice = job2?.message;
     const pick2 = (index) => {
       if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused"].includes(job2.state)) downloadQueue().remove(job2.id);

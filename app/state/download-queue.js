@@ -19,6 +19,7 @@ import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
 import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
 import { formatBytes } from './size.js';
+import { installCheck, installedAppsOn, versionLabel } from './installed-games.js';
 import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, requirePart, validateVikingCapture, vikingLinkPage } from './viking-capture.js';
 
   var ACTIVE = ["resolving", "connecting", "downloading", "verifying", "extracting", "installing", "pausing"];
@@ -271,6 +272,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     wait = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms))
   }) {
     const legacy = `${dataDir}/overdrive/downloads.json`;
+    const installedApps = installedAppsOn(platform, fs);
     const directory = stateDir2 === `${dataDir}/overdrive` || durable(fs, stateDir2) ? stateDir2 : `${dataDir}/overdrive`;
     const file = `${directory}/downloads.json`;
     const backup = `${file}.bak`;
@@ -795,6 +797,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       change();
     }
     const canInstall = () => Boolean(packages) && platform === "ps5";
+    function refuseInstalled(game, release, reinstall) {
+      const { state, installed } = installCheck(installedApps, game, release);
+      if (state !== "same" && (state !== "unknown" || reinstall)) return;
+      const label = versionLabel(installed.version);
+      const already = label ? `Already installed (${label}).` : "Already installed.";
+      if (state === "same") throw refusal(`${already} Uninstall it on the PS5 to download it again.`);
+      throw refusal(`${already} This release does not name its version, so it may be the same game.`);
+    }
     // PKG streaming (issue #50): a plain PKG goes by its link to the console's own download queue, which
     // installs it in the background, with Overdrive closed too, and with no copy on the drive first.
     // Archives and game images stay here, as does anything the console refuses: that downloads as before.
@@ -2415,7 +2425,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       // `streamMode`: "console" hands a PKG to the PS5's own Downloads, "here" keeps it in Overdrive;
       // none tries the console first, as before the question existed.
-      enqueue(game, release, root2, { streamMode } = {}) {
+      enqueue(game, release, root2, { streamMode, reinstall = false } = {}) {
         const id = `${game.id}/${release.id}`;
         const existing = jobs.find((job2) => job2.id === id);
         if (existing) return existing.id;
@@ -2425,6 +2435,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const artifact2 = artifactFor(release, root2);
         const copy = existingCopy(release, root2, artifact2);
         if (copy) throw refusal(`Already downloaded: ${copy}. Delete it to download this release again.`);
+        refuseInstalled(game, release, reinstall);
         if (jobs.some((job2) => job2.artifact.destination === artifact2.destination)) throw refusal("Another queued release owns this filename.");
         const orphan = fs.exists(`${artifact2.destination}.part`);
         if (jobs.length === 32) jobs = jobs.filter((job2) => !COMPLETE.includes(job2.state));

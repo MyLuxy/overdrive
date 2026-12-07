@@ -34,14 +34,14 @@ import { sameRelease } from '../state/release-sets.js';
       }
     }, [job2?.id]);
     // `streamMode` for a new download: "console" or "here" (pkg-mode.js), none to try the console first.
-    const advance = (streamMode) => {
+    const advance = (streamMode, { reinstall = false } = {}) => {
       try {
         setError("");
         const queue = downloadQueue();
         if (!job2) {
           if (release) {
             started.current = true;
-            queue.enqueue(game, release, root2, { streamMode });
+            queue.enqueue(game, release, root2, { streamMode, reinstall });
           }
         } else if (BUSY.includes(job2.state) && job2.state !== "pausing" && job2.state !== "installing") queue.pause(job2.id);
         else if (job2.state === "installer-required") queue.install(job2.id);

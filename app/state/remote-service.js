@@ -69,7 +69,7 @@ export function createServiceQueue(control) {
   queue.enqueue=(game,release,root,options={})=>{
     if(!control.state){void control.ensure({retry:true}).catch(()=>{});throw new Error(control.error||'The background service is starting. Please try again shortly.');}
     // Queue identity is deterministic in the existing engine, including duplicate suppression.
-    void send('enqueue',[{id:game.id,title:game.title},release,root,options]).catch(error=>{if(error.message!==control.error)Notifications.show('Overdrive',error.message);});
+    void send('enqueue',[{id:game.id,title:game.title,...(game.homebrew?{homebrew:true}:{})},release,root,options]).catch(error=>{if(error.message!==control.error)Notifications.show('Overdrive',error.message);});
     return game.id+'/'+release.id;
   };
   for(const name of ['pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser','confirmCapturedFile',
