@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - game page back link from favorites
+
+- A game opened from Favorites, Files or Settings names that screen on its back
+  link instead of showing the raw key (`game.back.favorites`), in every language.
+
 ## Unreleased - browser companion latency
 
 - Flush completed bridge results without waiting for another idle interval;
