@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  compareVersions, installCheck, knownVersion, installedAppsOn, installedTitles, installedVersion,
+  compareVersions, gameInstalled, installCheck, knownVersion, installedAppsOn, installedTitles, installedVersion,
   invalidateInstalledTitles, releaseTitleId, versionLabel, watchInstalls,
 } from './installed-games.js';
 
@@ -198,4 +198,12 @@ test('a job the queue newly reports installed makes the titles read again', () =
   assert.equal(installs, 1);
   installedTitles(fs, 1);
   assert.equal(reads.dir, 2);
+});
+
+test('a game counts as installed by its title ID, or its ID when it has none, and homebrew never does', () => {
+  const titles = new Set(['PPSA02343', 'CUSA00001']);
+  assert.equal(gameInstalled(titles, {id: 'it-takes-two', titleId: 'PPSA02343'}), true);
+  assert.equal(gameInstalled(titles, {id: 'CUSA00001'}), true);
+  assert.equal(gameInstalled(titles, {id: 'PPSA02343', titleId: 'PPSA09999'}), false);
+  assert.equal(gameInstalled(titles, {id: 'PPSA02343', homebrew: true}), false);
 });
