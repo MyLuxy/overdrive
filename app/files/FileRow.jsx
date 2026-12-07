@@ -35,6 +35,7 @@ import { Text, View, useIsFocused } from '@ps5-react/core';
   function detail(t2, file, shadowMount) {
     const parts = [t2(typeOf2(file))];
     if (file.titleId) parts.push(file.titleId);
+    if (file.atUsbRoot) parts.push(t2("files.usbRoot"));
     if (file.installed) parts.push(t2("files.installed"));
     else if (file.kind === "images") parts.push(t2(shadowMount ? "files.byShadowMount" : "files.waitingShadowMount"));
     else if (isPackage(file.name)) parts.push(t2("files.notInstalled"));
@@ -69,7 +70,7 @@ import { Text, View, useIsFocused } from '@ps5-react/core';
           /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, fontWeight: 600, color: "#000000" }, children: t2("files.confirmDelete", { size: formatBytes(file.size) }) })
         ] }) : busy ? /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 18 }, children: [
           /* @__PURE__ */ (0, jsx)(ProgressBar, { fraction: installing.fraction, width: 240, active: true }),
-          /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: "#f2f2f3" }, children: t2("files.installing", { percent: formatPercent2(Math.round(installing.fraction * 100)) }) })
+          /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: "#f2f2f3" }, children: t2(installing.move ? "files.move.progress" : "files.installing", { percent: formatPercent2(Math.round(installing.fraction * 100)) }) })
         ] }) : /* @__PURE__ */ (0, jsx)(
           Text,
           {

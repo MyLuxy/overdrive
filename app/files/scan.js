@@ -33,19 +33,21 @@
   function scanDrive(fs, root2) {
     const files = [];
     for (const kind of KINDS) {
-      for (const folder of kind.folders) {
+      for (const folder of [...kind.folders, ...(kind.key === 'packages' && /^\/mnt\/usb\d+$/.test(root2) ? [''] : [])]) {
         let entries2;
         try {
-          entries2 = fs.readDir(`${root2}/${folder}`);
+          entries2 = fs.readDir(folder ? `${root2}/${folder}` : root2);
         } catch {
           continue;
         }
         for (const entry2 of entries2) {
           if (SIDECAR.test(entry2.name)) continue;
-          const path = `${root2}/${folder}/${entry2.name}`;
+          if (!folder && (entry2.isDirectory || !isPackage(entry2.name))) continue;
+          const path = folder ? `${root2}/${folder}/${entry2.name}` : `${root2}/${entry2.name}`;
           const titleId = TITLE_ID.exec(entry2.name)?.[0] ?? null;
           files.push({
             kind: kind.key,
+            atUsbRoot: folder === '',
             path,
             name: entry2.name,
             isDirectory: entry2.isDirectory,

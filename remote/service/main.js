@@ -1,6 +1,7 @@
 import {downloadQueue,storageRoots,freeBytes,driveName} from '../../app/state/downloads.js';
 import {filterGames,getGame,editionsOf,NO_FILTERS} from '../../app/state/catalog.js';
-import {FileSystem,Http,Notifications,Downloads,Linking,BackHandler,DeviceInfo} from '@ps5-react/core';
+import {FileSystem,Http,Notifications,Downloads,Linking,BackHandler,DeviceInfo,Packages,Power} from '@ps5-react/core';
+import {createUsbPackageMover} from '../../app/files/usb-package-move.js';
 import english from '../../app/i18n/locales/en.json';
 import {serviceLocalization} from './localization.js';
 import {reloadServices} from '../../app/state/download-services.js';
@@ -25,6 +26,9 @@ const refreshLocale=serviceLocalization({english,
   language:()=>loadList('settings.json','settings').language,
   systemLanguage:()=>DeviceInfo.get()?.language});
 const queue=downloadQueue();
+const packageMover=createUsbPackageMover({fs:FileSystem,http:Http,downloads:Downloads,packages:Packages,
+  queue,roots:storageRoots,dataDir:directory,onBusy:()=>Power.keepAwake(queue.awake||packageMover.awake)});
+queue.subscribe(()=>{if(packageMover.awake)Power.keepAwake(true);});
 diagnostics.emit('engine.ready',{protocol:1,jobs:queue.snapshot().length});
 const journal=createJournal(store);
 const localJournal=createJournal(store,'local-commands');
@@ -54,6 +58,7 @@ let draining=false,shuttingDown=false;
 async function local(request) {
   const a=request.args||{};
   if(request.method==='service.stop'){
+    if(packageMover.awake)throw Object.assign(new Error('Active USB move'),{publicMessage:'Wait for the USB file move before stopping the service.'});
     if(queue.awake)throw Object.assign(new Error('Active downloads'),{publicMessage:'Pause active downloads before stopping the service.'});
     diagnostics.emit('engine.stopping',{jobs:queue.snapshot().length});shuttingDown=true;bridge.stop();
     mailbox.publish({protocol:1,version:VERSION,identity:globalThis.__overdriveServiceIdentity||'',heartbeat:0,stopped:true,jobs:queue.snapshot(),awake:false});
@@ -76,6 +81,9 @@ async function local(request) {
   if(request.method==='service.devices')return bridge.devices();
   if(request.method==='service.revoke')return bridge.revoke(a.id);
   if(request.method==='queue.snapshot')return queue.snapshot();
+  // File moves are private TV commands, never accepted through the web relay.
+  if(request.method==='files.moveToUsb')return packageMover.start({path:a.path,root:a.root});
+  if(request.method==='files.cancelMove'){packageMover.cancel(a.id);return {ok:true};}
   // TV requests use the full existing queue contract, never this broader path on the relay.
   const localMethods=['enqueue','pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser',
     'confirmCapturedFile','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives'];
@@ -97,7 +105,8 @@ setInterval(()=>{
 setInterval(()=>{
   if(shuttingDown)return;
   mailbox.publish({protocol:1,version:VERSION,identity:globalThis.__overdriveServiceIdentity||'',pid:'service',heartbeat:Date.now(),
-    enabled:settings.enabled,remote:bridge.snapshot(),jobs:refreshLocale.snapshot(queue.snapshot()),awake:queue.awake});
+    enabled:settings.enabled,remote:bridge.snapshot(),jobs:refreshLocale.snapshot(queue.snapshot()),
+    fileMove:packageMover.snapshot(),awake:queue.awake||packageMover.awake});
 },500);
 setInterval(()=>{
   refreshLocale();

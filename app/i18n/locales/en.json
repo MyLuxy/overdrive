@@ -711,5 +711,23 @@
     "settings.licensesValue": "Open source",
     "settings.licensesLead": "Overdrive is free software: these are the licenses of the app and of the projects it builds on.",
     "settings.licensesSide": "Included notices",
-    "settings.licensesEmpty": "The notices aren't in this build."
-  }
+    "settings.licensesEmpty": "The notices aren't in this build.",
+    "hints.moveUsb": "To USB",
+    "files.usbRoot": "USB root",
+    "files.move.title": "Move PS4 PKG",
+    "files.move.body": "Choose a USB drive. PS4Mount reads the PKG from its root.",
+    "files.move.noUsb": "Connect another USB drive to move this PKG.",
+    "files.move.confirm": "Move",
+    "files.move.progress": "Moving · {percent}",
+    "files.move.done": "PKG moved to the USB root.",
+    "files.move.keptSource": "PKG copied. The original was kept.",
+    "files.move.exists": "A file with this name already exists on the USB drive.",
+    "files.move.space": "Not enough free space on the USB drive.",
+    "files.move.notPs4": "Choose a complete PS4 PKG file.",
+    "files.move.busy": "Wait for the current file operation.",
+    "files.move.storage": "Reconnect the original drive and try again.",
+    "files.move.unsupported": "Update Overdrive to move PKG files.",
+    "files.move.cancelled": "Move cancelled. The original was kept.",
+    "files.move.interrupted": "Move interrupted. Check both drives.",
+    "files.move.failed": "Move failed. Check the drive and retry."
+}

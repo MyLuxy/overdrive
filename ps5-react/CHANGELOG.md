@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.5
+
+- Restore background download parallelism and the native 64-connection budget,
+  retaining provider-specific limits.
+- Add a Files action to move PS4 packages to a selected USB drive's root for
+  PS4Mount, with asynchronous progress, cancellation and storage checks (#99).
+- Fix cancellation during extraction: remove the completed archive and unfinished
+  output instead of refusing cleanup because a final file exists (#139).
+- Include the integrated community fixes detailed below. The user reports positive
+  results on console with build `48b0a432518f+af542275d497`; its verified EXFAT is
+  reused for this release without recompilation.
+
 ## Unreleased - integrated community fixes for 1.1.5
 
 - Integrate KaiserBh's PRs #154, #158, #159, #160, #163, #164, #165, #166,

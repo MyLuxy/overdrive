@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { deletionTargets, scanDrive } from './scan.js';
+import {usbPackageMoveState,watchUsbPackageMove} from './usb-package-move-client.js';
 import { getGame } from '../state/catalog.js';
 import { deletesPackages } from '../state/package-cleanup.js';
 import { COMPLETE } from '../state/download-queue.js';
@@ -39,6 +40,10 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
   }
   function useFiles(root2) {
     const [version2, setVersion] = (0, useState)(0);
+    const [moving,setMoving] = useState(usbPackageMoveState);
+    useEffect(()=>watchUsbPackageMove(setMoving),[]);
+    useEffect(()=>{if(moving&&['completed','failed','cancelled'].includes(moving.state))setVersion(value=>value+1);},[moving?.id,moving?.state]);
+    const movingBusy=moving&&!['completed','failed','cancelled'].includes(moving.state);
     const rescan = () => setVersion((value) => value + 1);
     const files = (0, useMemo)(() => {
       const installed = installedNow();
@@ -60,6 +65,7 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
       };
     }, [version2]);
     const install = (file) => {
+      if(movingBusy)return;
       if (installing && !installing.done && !installing.error) return;
       let task;
       try {
@@ -92,6 +98,7 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
       );
     };
     const remove = async (file) => {
+      if(movingBusy)throw new Error('Wait for the USB file move.');
       const { queue, jobs } = finishedJobs(file.path);
       const image = jobs.find((job2) => job2.artifact.nextAction === "shadowmount");
       if (image) {
@@ -113,7 +120,7 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
       for (const job2 of jobs) queue.remove(job2.id);
       rescan();
     };
-    return { files, installing, install, remove, rescan, shadowMount };
+    return { files, installing, install, remove, rescan, shadowMount, moving };
   }
 
 export { useFiles };

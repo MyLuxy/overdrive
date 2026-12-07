@@ -3,12 +3,16 @@
 
 import '../assets/Inter-Regular.ttf';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { FileRow } from './FileRow.jsx';
 import { StorageBar } from './StorageBar.jsx';
 import { KINDS, isPackage, totals } from './scan.js';
 import { useFiles } from './useFiles.js';
+import {UsbMoveDialog} from './UsbMoveDialog.jsx';
+import {isPs4Package} from './usb-package-move.js';
+import {movePs4Package,cancelUsbPackageMove} from './usb-package-move-client.js';
 import { useT } from '../i18n/index.js';
+import {formatPercent2} from '../i18n/core.js';
 import { driveName, storageRoots } from '../state/downloads.js';
 import { useNavActions } from '../state/nav.jsx';
 import { formatBytes } from '../state/size.js';
@@ -64,11 +68,16 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
   }
   function FilesScreen({ onBack }) {
     const t2 = useT();
-    const [roots] = (0, useState)(storageRoots);
+    const [roots,setRoots] = (0, useState)(storageRoots);
     const [drive, setDrive] = (0, useState)(0);
     const [kind, setKind] = (0, useState)("all");
     const root2 = roots[drive];
-    const { files, installing, install, remove, shadowMount } = useFiles(root2);
+    const { files, installing, install, remove, shadowMount, moving } = useFiles(root2);
+    const moveBusy=moving&&!['completed','failed','cancelled'].includes(moving.state);
+    const installBusy=installing&&!installing.done&&!installing.error;
+    const [moveDialog,setMoveDialog]=useState(null);
+    const alive=useRef(true), focusedRef=useRef(null);
+    useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const sums = (0, useMemo)(() => totals(files), [files]);
     const shown = kind === "all" ? files : files.filter((file) => file.kind === kind);
     const usage = (0, useMemo)(() => {
@@ -88,10 +97,16 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
       return () => clearTimeout(timer);
     }, [armed]);
     const focusFile = (file) => {
+      focusedRef.current=file;
       setFocused(file);
       if (armed && armed !== file.path) setArmed(null);
     };
     const onAction = (action) => {
+      if(action==='triangle'){
+        if(moveBusy){cancelUsbPackageMove();return true;}
+        if(focused&&isPs4Package(focused)&&!installBusy){setArmed(null);setMoveDialog(focused);return true;}
+      }
+      if(moveBusy&&action==='square')return true;
       if (action !== "square" || !focused) return false;
       if (armed !== focused.path) {
         setArmed(focused.path);
@@ -113,6 +128,25 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
       return true;
     };
     const hints = !focused ? RAIL_HINTS : armed === focused.path ? ARMED_HINTS : isPackage(focused.name) ? PACKAGE_HINTS : FILE_HINTS;
+    const shownHints=moveBusy ? moving.state==='committing'?[HINT.back]:[{button:'triangle',label:'add.cancel'},HINT.back]
+      : focused&&isPs4Package(focused)&&!installBusy&&armed!==focused.path ? [...hints.slice(0,-1),{button:'triangle',label:'hints.moveUsb'},HINT.back] : hints;
+    const closeMove=()=>{setMoveDialog(null);if(focusedRef.current)focusLater(fileKey(focusedRef.current.path));};
+    const moveFile=(file,targetRoot)=>{
+      setNotice('');
+      void movePs4Package(file.path,targetRoot).then(result=>{
+        if(!alive.current)return;
+        setNotice(t2(result.keptSource?'files.move.keptSource':'files.move.done'));
+        if(focusedRef.current?.path===file.path){
+          const nextRoots=storageRoots();setRoots(nextRoots);setDrive(Math.max(0,nextRoots.indexOf(targetRoot)));setKind('packages');
+          if(nextRoots.includes(targetRoot))focusLater(fileKey(result.destination));
+        }
+      },error=>{
+        if(!alive.current)return;
+        const code=error.moveCode;
+        const key=code==='exists'?'exists':code==='space'?'space':code==='notPs4'||code==='invalidFile'?'notPs4':code==='busy'||code==='busyFile'?'busy':code==='storageChanged'||code==='recovery'?'storage':code==='unsupported'?'unsupported':code==='cancelled'?'cancelled':code==='interrupted'?'interrupted':'failed';
+        setNotice(t2(`files.move.${key}`));
+      });
+    };
     const free = usage ? t2("files.free", { free: formatBytes(usage.free), total: formatBytes(usage.total) }) : "";
     return /* @__PURE__ */ (0, jsx)(FocusScope, { autoFocus: true, onBack: back2, onAction, children: /* @__PURE__ */ (0, jsxs)(View, { style: { flex: 1 }, children: [
       /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", paddingHorizontal: 48, paddingTop: 48, paddingBottom: 36 }, children: [
@@ -120,7 +154,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
           t2("files.title"),
           /* @__PURE__ */ (0, jsx)(Text, { style: { fontWeight: 400, color: "#8a8a94" }, children: `  ${t2("files.summary", { count: sums.all.count, size: formatBytes(sums.all.size) })}` })
         ] }),
-        /* @__PURE__ */ (0, jsx)(Text, { style: { width: 600, textAlign: "end", fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab", numberOfLines: 2, ellipsizeMode: "tail", lineHeight: 30 }, children: notice })
+          /* @__PURE__ */ (0, jsx)(Text, { style: { width: 600, textAlign: "end", fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab", numberOfLines: 2, ellipsizeMode: "tail", lineHeight: 30 }, children: moveBusy?t2('files.move.progress',{percent:formatPercent2(Math.round((moving.written||0)/(moving.total||1)*100))}):notice })
       ] }),
       /* @__PURE__ */ (0, jsxs)(View, { style: { flex: 1, flexDirection: "row", gap: 48, paddingHorizontal: 48 }, children: [
         /* @__PURE__ */ (0, jsxs)(View, { style: { width: 372, gap: 6 }, children: [
@@ -134,7 +168,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
                 current: index === drive,
                 detail: index === drive ? free : null,
                 focusKey: `files-drive:${path}`,
-                onFocus: () => setFocused(null),
+                onFocus: () => {setFocused(null);focusedRef.current=null;},
                 onPress: () => {
                   setDrive(index);
                   setArmed(null);
@@ -155,7 +189,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
                 current: kind === item.key,
                 detail: sums[item.key].count ? formatBytes(sums[item.key].size) : null,
                 focusKey: `files-kind:${item.key}`,
-                onFocus: () => setFocused(null),
+                onFocus: () => {setFocused(null);focusedRef.current=null;},
                 onPress: () => setKind(item.key),
                 autoFocus: !files.length && item.key === "all"
               },
@@ -173,17 +207,18 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
                 focusKey: fileKey(file.path),
                 autoFocus: index === 0,
                 armed: armed === file.path,
-                installing: installing?.path === file.path ? installing : null,
+                installing: moveBusy&&moving.path===file.path ? {move:true,fraction:(moving.written||0)/(moving.total||1)} : installing?.path === file.path ? installing : null,
                 shadowMount,
                 onFocus: () => focusFile(file),
-                onPress: isPackage(file.name) ? () => install(file) : void 0
+                onPress: isPackage(file.name)&&!moveBusy ? () => install(file) : void 0
               },
               file.path
             )
           ) }) }) : /* @__PURE__ */ (0, jsx)(Empty2, {})
         ] })
       ] }),
-      /* @__PURE__ */ (0, jsx)(ButtonHints, { hints })
+      /* @__PURE__ */ (0, jsx)(ButtonHints, { hints:shownHints }),
+      moveDialog ? (0,jsx)(UsbMoveDialog,{file:moveDialog,onClose:closeMove,onMove:root=>moveFile(moveDialog,root)}) : null
     ] }) });
   }
 
