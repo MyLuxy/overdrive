@@ -26,8 +26,16 @@ if [ -z "$llvm" ] || [ ! -x "$llvm/clang" ]; then
     exit 1
 fi
 
-PATH="$venv/bin:$llvm:/opt/local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+case $llvm in
+    */opt/llvm@18/bin) brew_bin=${llvm%/opt/llvm@18/bin}/bin ;;
+    *) brew_bin=/opt/homebrew/bin ;;
+esac
+PATH="$venv/bin:$llvm:/opt/local/bin:$brew_bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
+if [ -z "${SDKROOT:-}" ] && sdk=$(xcrun --show-sdk-path 2>/dev/null); then
+    SDKROOT=$sdk
+    export SDKROOT
+fi
 
 # The PS5 build does not link the desktop's libraries, but a MacPorts setup keeps
 # CMake away from a mixed Homebrew/MacPorts prefix when one is present.
