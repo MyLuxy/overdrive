@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased - integrated community fixes for 1.1.5
+
+- Integrate KaiserBh's PRs #154, #158, #159, #160, #163, #164, #165, #166,
+  #167, #168, #169, #170 and #171. Preserve the contributor's original commits.
+- Retain the 1.1.5 throughput test policy when integrating #158: background
+  downloads use the foreground provider policy, the native pool has 64 handles
+  and receive windows request 2 MiB. Keep larger TorBox ranges, resume handling
+  and speed diagnostics. Existing provider-specific caps remain in place.
+- Combine existing-file and installed-version refusals with #165's deliberate
+  public error messages. Record pending console checks in
+  ../docs/console-tests-community-prs.md; no new console build is produced here.
+
 ## Unreleased - installed games in Discover lists
 
 - Say "Installed" after the detail line of installed games in Discover's Most

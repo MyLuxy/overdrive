@@ -42,7 +42,7 @@ const release = version => ({
 test('a release of the version already installed is refused, naming that version, and nothing is queued', () => {
   const {queue, enqueued} = queueOn('ps5', {PPSA02343: '01.200.000'});
   assert.throws(() => queue.enqueue(game, release('v01.200'), ROOT),
-    {message: 'Already installed (v01.200). Uninstall it on the PS5 to download it again.'});
+    {message: 'Already installed (v01.200). Uninstall it on the PS5 to download it again.', publicMessage: 'Already installed (v01.200). Uninstall it on the PS5 to download it again.'});
   assert.deepEqual(queue.snapshot(), []);
   assert.deepEqual(enqueued, []);
 });
@@ -61,7 +61,7 @@ test('a newer release than the installed one is queued as an update', () => {
 test('a release without a version is refused while the game is installed, unless it is a reinstall', () => {
   const refused = queueOn('ps5', {PPSA02343: '01.200.000'});
   assert.throws(() => refused.queue.enqueue(game, release(''), ROOT), error =>
-    /^Already installed \(v01\.200\)/.test(error.message) && !/Uninstall it/.test(error.message));
+    /^Already installed \(v01\.200\)/.test(error.message) && !/Uninstall it/.test(error.message) && error.publicMessage === error.message);
   assert.deepEqual(refused.queue.snapshot(), []);
   const confirmed = queueOn('ps5', {PPSA02343: '01.200.000'});
   assert.equal(confirmed.queue.enqueue(game, release(''), ROOT, {reinstall: true}), 'PPSA02343/r1');

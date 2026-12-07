@@ -37,7 +37,7 @@ const binary = {id: 'r1', filename: 'PPSA02343-game-01.200-r1.binary', url: 'htt
 test('a release whose package is already in packages/ is refused before it downloads', () => {
   const pkg = `${ROOT}/downloads/packages/PPSA02343-game-01.200-r1.pkg`;
   const {queue, enqueued} = queueWith([pkg]);
-  assert.throws(() => queue.enqueue(game, binary, ROOT), error => error.message.includes(pkg) && /already/i.test(error.message));
+  assert.throws(() => queue.enqueue(game, binary, ROOT), error => error.message.includes(pkg) && /already/i.test(error.message) && error.publicMessage === error.message);
   assert.deepEqual(queue.snapshot(), []);
   assert.deepEqual(enqueued, []);
 });
