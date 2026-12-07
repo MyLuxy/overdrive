@@ -6,8 +6,11 @@
   and mark installed games with a check badge on their covers.
 - Refuse a release whose version is already installed, or older, and ask before
   downloading one that names no version. Newer releases download as updates.
-- Show the installed version under the game page's Download button. Rendering on
-  the console still requires PS5 validation.
+- Show the installed version under the game page's Download button, and let the
+  Files screen count games installed on extended storage too.
+- Pass the homebrew flag when the app enqueues through the background service.
+- Treat a release whose minor version is written in another width ("v1.12"
+  beside "01.100.000") as unknown, so it asks rather than refusing an update.
 
 ## Unreleased - browser companion latency
 
