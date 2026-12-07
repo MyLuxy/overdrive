@@ -2058,7 +2058,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     function continueJob(job2, url, verifiedOptions) {
       if (job2.state !== "awaiting-browser" || active2?.job === job2) return;
-      webURL(url);
+      try {
+        webURL(url);
+      } catch (error2) {
+        throw refusal(error2.message);
+      }
       if (!(job2.parts?.[job2.partIndex]?.written ?? job2.written) && job2.rootIdentity && !job2.adopted) {
         for (const path of partialFiles(job2)) if (fs.exists(path)) fs.remove(path);
       }

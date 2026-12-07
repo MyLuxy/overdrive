@@ -85,3 +85,19 @@ test('the service mailbox answers the app with the refusal, and still hides an u
   assert.equal(box.response('refused').error, reason);
   assert.equal(box.response('crashed').error, 'The service could not complete this action.');
 });
+
+test('a link typed for a download that waits on its host is refused with a message the service passes on', async () => {
+  const queue = createDownloadQueue({
+    fs: memoryFs(), dataDir: ROOT, platform: 'desktop',
+    downloads: {enqueue: () => ({done: new Promise(() => {}), snapshot: {state: 'downloading'}, subscribe: () => () => {}, cancel() {}})},
+    formats: {artifact: (release, where) => ({directory: where + '/downloads/files', destination: where + '/downloads/files/' + release.filename, nextAction: 'downloaded'})},
+    notifications: {show() {}}, power: {keepAwake() {}},
+    sources: {resolve: async () => { throw Object.assign(new Error('Browser verification required'), {name: 'BrowserRequired', browserUrl: 'https://host.example/f/1'}); }},
+  });
+  const id = queue.enqueue(GAME, release('a', {url: '', browserUrl: 'https://host.example/f/1', requiresBrowser: true}), ROOT);
+  for (const until = Date.now() + 5000; queue.snapshot().find(job => job.id === id)?.state !== 'awaiting-browser' && Date.now() < until;)
+    await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(queue.snapshot().find(job => job.id === id)?.state, 'awaiting-browser');
+  const error = refusal(() => queue.continueWithURL(id, 'https://'));
+  assert.equal(error.publicMessage, 'Invalid HTTP URL.');
+});
