@@ -138,38 +138,43 @@ test('the real TorBox client submits the original catalog URL and resolves its w
   assert.match(calls.at(-1).url, /web_id=7&file_id=3$/);
 });
 
+/** Resolves through the harness and returns the result with the skip TorBox reported, if any. */
+async function resolveWithSkip(h, entry) {
+  let skip;
+  const result = await h.resolve(entry, { catalog: true, onTorboxSkip: value => { skip = value; } });
+  return { result, skip };
+}
+
 test('a release over the host per-link limit skips TorBox before asking it and says why', async () => {
   const entries = [{ ...rows(true)[0], per_link_size_limit: 100 }];
   const h = harness({ entries });
-  const result = await h.resolve({ ...release(), sizeBytes: 101 }, { catalog: true });
+  const { result, skip } = await resolveWithSkip(h, { ...release(), sizeBytes: 101 });
   assert.equal(result.original, true);
   assert.equal(h.prepared.length, 0);
-  assert.deepEqual(result.torboxSkipped, { reason: 'size', host: 'datanodes.to', limitBytes: 100 });
+  assert.deepEqual(skip, { reason: 'size', host: 'datanodes.to', limitBytes: 100 });
 });
 
 test('a release within the host per-link limit still converts', async () => {
   const entries = [{ ...rows(true)[0], per_link_size_limit: 100 }];
-  const h = harness({ entries });
-  const result = await h.resolve({ ...release(), sizeBytes: 100 }, { catalog: true });
+  const { result, skip } = await resolveWithSkip(harness({ entries }), { ...release(), sizeBytes: 100 });
   assert.equal(result.url, CDN);
-  assert.equal(result.torboxSkipped, undefined);
+  assert.equal(skip, undefined);
 });
 
 test('TorBox refusing the file as too big reports the size reason', async () => {
-  const h = harness({ prepareError: new Error('File size too big.') });
-  const result = await h.resolve(release(), { catalog: true });
+  const { result, skip } = await resolveWithSkip(harness({ prepareError: new Error('File size too big.') }), release());
   assert.equal(result.original, true);
-  assert.deepEqual(result.torboxSkipped, { reason: 'size', host: 'datanodes.to' });
+  assert.deepEqual(skip, { reason: 'size', host: 'datanodes.to' });
 });
 
 test('other conversion failures and offline hosts report their reason without error text', async () => {
-  const failed = await harness({ prepareError: new Error('denied test-key') }).resolve(release(), { catalog: true });
-  assert.deepEqual(failed.torboxSkipped, { reason: 'failed', host: 'datanodes.to' });
-  const offline = await harness({ entries: rows(false) }).resolve(release(), { catalog: true });
-  assert.deepEqual(offline.torboxSkipped, { reason: 'offline', host: 'datanodes.to' });
+  const failed = await resolveWithSkip(harness({ prepareError: new Error('denied test-key') }), release());
+  assert.deepEqual(failed.skip, { reason: 'failed', host: 'datanodes.to' });
+  const offline = await resolveWithSkip(harness({ entries: rows(false) }), release());
+  assert.deepEqual(offline.skip, { reason: 'offline', host: 'datanodes.to' });
 });
 
 test('hosts TorBox does not support and releases without a key report nothing', async () => {
-  assert.equal((await harness({ entries: [] }).resolve(release(), { catalog: true })).torboxSkipped, undefined);
-  assert.equal((await harness({ key: '' }).resolve(release(), { catalog: true })).torboxSkipped, undefined);
+  assert.equal((await resolveWithSkip(harness({ entries: [] }), release())).skip, undefined);
+  assert.equal((await resolveWithSkip(harness({ key: '' }), release())).skip, undefined);
 });

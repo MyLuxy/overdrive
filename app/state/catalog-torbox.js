@@ -39,8 +39,10 @@ function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
     return cached;
   }
 
-  async function skipped(release, context, torboxSkipped) {
-    return { ...await fallback.resolve(release, context), torboxSkipped };
+  /** Reports the skip before the host's own resolver runs, since that one may throw to ask for the browser. */
+  function skipped(release, context, skip) {
+    context.onTorboxSkip?.(skip);
+    return fallback.resolve(release, context);
   }
 
   async function resolve(release, context = {}) {

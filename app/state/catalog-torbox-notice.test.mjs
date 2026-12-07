@@ -11,7 +11,7 @@ configure(() => ({}), JSON.parse(readFileSync(new URL('../i18n/locales/en.json',
 const HOST = 'datanodes.to';
 const ORIGINAL = `https://${HOST}/abc/demo.exfat`;
 
-function fixture({ limit, prepareError, parts = 0 } = {}) {
+function fixture({ limit, prepareError, fallbackError, parts = 0 } = {}) {
   const files = new Map(), directories = new Set(['/data']);
   const transport = [], notices = [];
   const fs = {
@@ -27,7 +27,10 @@ function fixture({ limit, prepareError, parts = 0 } = {}) {
     http: { request: async () => ({ status: 200, text: async () => JSON.stringify({ success: true,
       data: [{ domains: [HOST], status: true, ...(limit ? { per_link_size_limit: limit } : {}) }] }) }) },
     getKey: () => 'test-key', log() {},
-    fallback: { resolve: async entry => ({ url: entry.url }) },
+    fallback: { resolve: async entry => {
+      if (fallbackError) throw fallbackError;
+      return { url: entry.url };
+    } },
     createClient: () => ({ prepare: async () => {
       if (prepareError) throw prepareError;
       return { url: 'https://download.tb-cdn.st/demo.exfat', sizeBytes: 999 };
@@ -64,7 +67,6 @@ test('a file over the host limit at TorBox downloads from the host and says why'
   const f = fixture({ limit: 500 });
   await until(() => f.transport.length);
   assert.equal(f.transport[0].url, ORIGINAL);
-  assert.equal(f.transport[0].torboxSkipped, undefined);
   const [notice] = torboxNotices(f.notices);
   assert.ok(notice, 'a notice names the TorBox fallback');
   assert.ok(notice.title.includes(HOST));
@@ -93,4 +95,11 @@ test('a release in parts says it once, not once per part', async () => {
   const f = fixture({ limit: 500, parts: 2 });
   await until(() => f.transport.length >= 2);
   assert.equal(torboxNotices(f.notices).length, 1);
+});
+
+test('the notice still shows when the host then asks for its page to be opened in the browser', async () => {
+  const f = fixture({ limit: 500, fallbackError: new Error('Browser verification required. Open the source, then enter its final file URL.') });
+  await until(() => torboxNotices(f.notices).length);
+  assert.match(torboxNotices(f.notices)[0].title, /limit/);
+  assert.equal(f.transport.length, 0);
 });

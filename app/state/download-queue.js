@@ -547,6 +547,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       return {
         signal, directURL: job2.directURL,
         catalog: job2.gameId !== "link" && !job2.release.link && !authenticatedArchive,
+        onTorboxSkip: (skip) => announceTorboxSkip(job2, skip),
         onProgress(report) {
           const percent = report && Number.isFinite(report.progress)
             ? ` ${Math.round(Math.max(0, Math.min(1, report.progress)) * 100)}%` : "";
@@ -1036,8 +1037,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             if (!job2.release.url && !job2.release.browserUrl) throw new Error("This release has no download URL.");
             // A pasted link may come from a service of the user's own (a qBittorrent's WebUI), whose
             // file is behind its password: the release carries the headers for it (link-download.js).
-            const { viaTorbox, viaRealDebrid, torboxSkipped, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
-            announceTorboxSkip(job2, torboxSkipped);
+            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
             job2.viaTorbox = viaTorbox === true;
             job2.viaRealDebrid = viaRealDebrid === true;
             job2.options = {
@@ -1654,8 +1654,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const source2 = job2.release.parts[index].sources[part.sourceIndex || 0];
           job2.currentSource = source2;
           if (!part.options) {
-            const { viaTorbox, viaRealDebrid, torboxSkipped, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
-            announceTorboxSkip(job2, torboxSkipped);
+            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
             part.viaTorbox = viaTorbox === true;
             part.viaRealDebrid = viaRealDebrid === true;
             part.options = { ...resolved, expectedBytes: resolved.expectedBytes || source2.sizeBytes || void 0, sha256: source2.sha256 || void 0 };
