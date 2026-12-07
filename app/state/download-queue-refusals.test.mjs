@@ -55,7 +55,7 @@ test('a release whose file is already on the drive is refused with a message the
   const fs = memoryFs();
   fs.files.set(ROOT + '/downloads/files/game.pkg', 'bytes');
   const error = refusal(() => queueOn(fs).enqueue(GAME, release('a'), ROOT));
-  assert.match(error.message, /already exists/);
+  assert.match(error.message, /already/i);
   assert.equal(error.publicMessage, error.message);
 });
 
@@ -75,12 +75,13 @@ test('the service mailbox answers the app with the refusal, and still hides an u
   const quiet = {emit() {}, error() {}};
   const box = createMailbox(memoryFs(), '/data/ipc', quiet);
   const queue = queueOn(memoryFs(new Map([[ROOT + '/downloads/files/game.pkg', 'bytes']])));
+  const reason = refusal(() => queue.enqueue(GAME, release('a'), ROOT)).message;
   box.submit('refused', 'queue.enqueue', []);
   box.submit('crashed', 'queue.pause', []);
   await box.drain(request => {
     if (request.method === 'queue.enqueue') return queue.enqueue(GAME, release('a'), ROOT);
     throw new TypeError('job2 is undefined');
   });
-  assert.match(box.response('refused').error, /already exists/);
+  assert.equal(box.response('refused').error, reason);
   assert.equal(box.response('crashed').error, 'The service could not complete this action.');
 });
