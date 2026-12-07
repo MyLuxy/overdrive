@@ -78,13 +78,30 @@ test('a busy older service has its active jobs paused, is stopped, and the user 
   } finally {w.client.dispose();}
 });
 
-test('an older service that stays busy installing is left alone and the user is told to wait', async () => {
+test('an older service that stays busy is left alone and the user is told to wait', async () => {
   const w = world({installing: true});
   try {
-    await assert.rejects(w.client.ensure(), /An older Overdrive service is still busy installing\. Wait for it to finish, then reopen Overdrive\./);
+    await assert.rejects(w.client.ensure(), /An older Overdrive service is still busy\. Wait for it to finish, then reopen Overdrive\.$/);
     assert.deepEqual(methods(w), []);
     assert.equal(w.starts, 0);
-    await assert.rejects(w.client.ensure(), /still busy installing/);
+    await assert.rejects(w.client.ensure(), /still busy/);
+    assert.equal(w.starts, 0);
+  } finally {w.client.dispose();}
+});
+
+test('queued jobs are paused too, since the older service counts them as busy', async () => {
+  const w = world({jobs: [{id: 'q', state: 'queued'}]});
+  try {
+    await w.client.ensure();
+    assert.deepEqual(w.sent.filter((r) => r.method === 'queue.pause').map((r) => r.args.values[0]), ['q']);
+    assert.equal(w.starts, 1);
+  } finally {w.client.dispose();}
+});
+
+test('downloads paused before the older service turned out to be busy are named in the message', async () => {
+  const w = world({installing: true, jobs: [{id: 'a', state: 'downloading'}]});
+  try {
+    await assert.rejects(w.client.ensure(), /An older Overdrive service is still busy\. Wait for it to finish, then reopen Overdrive and resume your paused downloads in Downloads\.$/);
     assert.equal(w.starts, 0);
   } finally {w.client.dispose();}
 });
@@ -99,10 +116,10 @@ test('a mismatch that survives one replacement throws the original message inste
   } finally {w.client.dispose();}
 });
 
-test('a refused stop surfaces the service reply', async () => {
-  const w = world({stopError: 'The service could not complete this action.'});
+test('a refused stop asks the user to wait rather than to pause downloads the app cannot reach', async () => {
+  const w = world({stopError: 'Pause active downloads before stopping the service.'});
   try {
-    await assert.rejects(w.client.ensure(), /The service could not complete this action\./);
+    await assert.rejects(w.client.ensure(), /An older Overdrive service is still busy\. Wait for it to finish, then reopen Overdrive\.$/);
     assert.equal(w.starts, 0);
   } finally {w.client.dispose();}
 });

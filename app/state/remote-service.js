@@ -7,6 +7,7 @@ export const serviceAvailable=()=>Platform.OS==='ps5'&&!Platform.isHeadless&&Fil
 let client;
 export function serviceClient(){return client??=(createServiceClient({fs:FileSystem,packages:Packages,notify:message=>Notifications.show('Overdrive',message)}));}
 const PAUSABLE=['queued','resolving','connecting','downloading','verifying','extracting','pausing'];
+const BUSY='An older Overdrive service is still busy. Wait for it to finish, then reopen Overdrive';
 const MISMATCH='A different Overdrive service is running. Restart your PS5, then reopen Overdrive.';
 export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),diagnostics=createDiagnostics('app.service',{now})}) {
   const mailbox=createMailbox(fs,DIRECTORY+'/ipc',diagnostics),listeners=new Set();
@@ -15,6 +16,7 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
   const fresh=()=>state&&now()-state.heartbeat<5000&&state.protocol===1;
   const publish=()=>{for(const listener of listeners)listener(state);};
   /** An older build's service ignores this build's identity, so it is paused, asked to stop and replaced instead of blocking every action. */
+  const busy=()=>pausedForReplacement?BUSY+' and resume your paused downloads in Downloads.':BUSY+'.';
   async function replaceOlderService(old) {
     replaced=true;const started=now();
     const active=(old.jobs||[]).filter(job=>PAUSABLE.includes(job.state));
@@ -22,22 +24,22 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
     try{
       if(old.awake===true) {
         const pauses=new Set(active.map(job=>{const id=nextId();mailbox.submit(id,'queue.pause',{values:[job.id]});return id;}));
+        pausedForReplacement=active.length>0;
         const settled=()=>{const status=mailbox.status();return !status||status.awake!==true||now()-status.heartbeat>=5000;};
         for(let waited=now();!settled();await sleep(100)){
           for(const id of pauses)if(mailbox.response(id))pauses.delete(id);
-          if(now()-waited>=15000)throw new Error('An older Overdrive service is still busy installing. Wait for it to finish, then reopen Overdrive.');
+          if(now()-waited>=15000)throw new Error(busy());
         }
         for(const id of pauses)mailbox.response(id);
-        pausedForReplacement=active.length>0;
       }
       const id=nextId();mailbox.submit(id,'service.stop',{});
       for(let waited=now();;await sleep(100)) {
         const reply=mailbox.response(id),status=mailbox.status();
-        if(reply&&!reply.ok)throw new Error(reply.error);
+        if(reply&&!reply.ok){diagnostics.emit('service.stopRefused',{error:reply.error});throw new Error(busy());}
         if(reply||!status||status.stopped||now()-status.heartbeat>=5000)break;
         if(now()-waited>=10000)throw new Error('The older Overdrive service did not stop. Restart your PS5, then reopen Overdrive.');
       }
-    }catch(error){replacementFailure=error.message;throw error;}
+    }catch(error){pausedForReplacement=false;replacementFailure=error.message;throw error;}
     diagnostics.emit('service.replaced',{durationMs:now()-started,jobs:active.length});
   }
   async function ensure({compatibleOnly=true,retry=false}={}){
