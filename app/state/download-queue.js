@@ -1085,7 +1085,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         }
         // Archive.org's nodes shed parallel ranges when many arrive together (an HTTP 503 reads as
         // "Server is busy"): four connections there, the sixty-four the other hosts take.
-        const connections = Math.min(background ? 4 : 64, job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox));
+        // 1.1.5 test: restore the pre-service host policy, including in the background.
+        const connections = job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox);
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);

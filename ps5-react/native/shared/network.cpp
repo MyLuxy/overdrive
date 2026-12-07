@@ -38,13 +38,8 @@ using Clock = std::chrono::steady_clock;
 // Every transfer holds one block while it fills, so the pool must stay well above the connection
 // count: at 64 connections, 256 KiB blocks left none free for the writer queue.
 constexpr std::size_t block_size = 128 * 1024, block_count = 128;
-#ifdef PS5_REACT_HEADLESS
-// Leave sockets and kernel receive buffers available to the running game and
-// system services. This cap also covers native requests outside the JS queue.
-constexpr unsigned max_connections = 8, max_jobs = 8, max_ranges = 65536;
-#else
+// 1.1.5 test: use the pre-service connection budget in both process types.
 constexpr unsigned max_connections = 64, max_jobs = 8, max_ranges = 65536;
-#endif
 // The smallest part a range is split into: each split costs a request and closes the cut connection.
 constexpr std::uint64_t min_split = 1024 * 1024;
 // Two writers keep one large write going while the next batch is copied; more did not raise PS5 storage
@@ -568,12 +563,7 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
     int enabled = 1;
     // The console's default receive window caps each connection far below the link on
     // high-latency origins; 2 MiB matches what Spectrum requests. A refusal keeps the default.
-    int window =
-#ifdef PS5_REACT_HEADLESS
-      256*1024;
-#else
-      2*1024*1024;
-#endif
+    int window = 2*1024*1024;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
     return setsockopt(fd, SOL_SOCKET, 0x1200, &enabled, sizeof enabled) == 0 ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
   });

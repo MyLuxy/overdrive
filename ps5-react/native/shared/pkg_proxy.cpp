@@ -47,7 +47,7 @@ constexpr int kSendFlags = 0;
 #endif
 // The console's queue opens a few connections per package and keeps them open between ranges; past
 // this it is asked to come back.
-constexpr unsigned kMaxConnections = 8;
+constexpr unsigned kMaxConnections = 32;
 // A request line and its headers; the console's are a few hundred bytes.
 constexpr std::size_t kMaxRequest = 8192;
 // The first requests of each link are logged, so app.log shows how the console asks; the rest are not.
@@ -208,7 +208,7 @@ bool parse_range(const std::string& value, std::uint64_t total, std::uint64_t& f
 // console had before.
 constexpr std::size_t kRingBytes = 32u << 20;  // the window, whatever the package's size
 constexpr std::size_t kChunkBytes = 2u << 20;  // one origin request
-constexpr unsigned kChunkJobs = 2;             // origin connections filling the ring
+constexpr unsigned kChunkJobs = 8;             // origin connections filling the ring
 constexpr unsigned kChunkQuiet = 2;            // ... while the console has gone quiet
 constexpr std::int64_t kQuietMs = 5000;        // silence that means a slow console, not a gap
 constexpr int kRingWaitMs = 20000;             // a range not whole in this long is passed through

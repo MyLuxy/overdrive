@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.5 private test - restore download throughput budgets
+
+- Temporarily restore the pre-service connection policy for background file
+  downloads: up to 64 connections, with existing provider-specific caps retained.
+- Restore the headless native pool to 64 connections and its requested socket
+  receive window to 2 MiB. Restore PKG proxy clients to 32 and read-ahead workers
+  to eight. Keep range validation, unique-byte accounting, cancellation recovery
+  and small-metadata-probe handling from 1.1.4.
+- This is a throughput comparison build for issue #155, not evidence that the
+  previously reported console-wide network outage is resolved.
+
 ## Unreleased - browser companion latency
 
 - Flush completed bridge results without waiting for another idle interval;

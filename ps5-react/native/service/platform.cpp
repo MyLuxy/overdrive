@@ -169,7 +169,7 @@ bool platform_start(std::string& error) {
   const int initialized_result=sceNetInit();initialized=initialized_result==0;pool=sceNetPoolCreate("overdrive-service",1024*1024,0);
   char status[160];std::snprintf(status,sizeof status,"[service-native] network_init=%d pool=%d errno=%d",initialized_result,pool,errno);service::log(status);
   if(pool<0){error="Cannot initialize the service network pool.";return false;}
-  service::log("[service-native] network_limits connections_per_pool=8 receive_window=256KiB queue_connections=4");
+  service::log("[service-native] network_limits connections_per_pool=64 receive_window=2MiB queue_connections=host_policy pkg_read_ahead=8 profile=1.1.5-test");
 #endif
   return true;
 }

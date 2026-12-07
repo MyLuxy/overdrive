@@ -25,3 +25,19 @@ test('capability is optional for older snapshots and cannot expose unrelated fie
  const base={protocol:1,name:'PS5',drives:[],jobs:[]};assert.equal(publicSnapshot(base).capabilities,undefined);
  assert.deepEqual(publicSnapshot({...base,capabilities:['downloads.remove','https://private.invalid/token']}).capabilities,['downloads.remove']);
 });
+
+test('removal travels through the authenticated relay and updates every paired device',async()=>{
+ const {createRelay}=await import('../relay.mjs');const relay=createRelay({origin:'https://relay.invalid',diagnostics:{emit(){},error(){}}});const f=fixture();
+ const send=(method,path,body={},token)=>relay.dispatch({method,path:'/api/remote/'+path,body,headers:token?{authorization:'Bearer '+token}:{},ip:'removal-test'});
+ const console=await send('POST','consoles',{protocol:1});const exchange=(body)=>send('POST','console/exchange',body,console.token);
+ await exchange({snapshot:f.dispatcher.snapshot(),results:[]});const devices=[];
+ for(const name of ['Phone','Tablet']){const code=await send('POST','console/pair',{},console.token);const claim=await send('POST','pair',{code:code.code,name});devices.push(await send('POST','pair/status',claim));}
+ for(const device of devices)assert.equal((await send('GET','device/state',{},device.token)).snapshot.jobs.length,1);
+ await send('POST','device/command',{id:'remove-done',method:'downloads.remove',args:{id:'done'}},devices[0].token);
+ const pending=await exchange({snapshot:f.dispatcher.snapshot(),results:[]});assert.equal(pending.commands.length,1);
+ const result=await f.dispatcher.dispatch(pending.commands[0]);assert.equal(result.ok,true);
+ await exchange({snapshot:f.dispatcher.snapshot(),results:[result]});
+ const confirmed=await send('GET','device/result/remove-done',{},devices[0].token);assert.equal(confirmed.result.value.removed,'done');
+ for(const device of devices){const state=await send('GET','device/state',{},device.token);assert.deepEqual(state.snapshot.jobs,[]);assert.deepEqual(state.snapshot.capabilities,['downloads.remove']);}
+ relay.close?.();
+});

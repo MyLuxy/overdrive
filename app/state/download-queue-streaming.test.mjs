@@ -395,15 +395,24 @@ const HELPER_LAN = 'http://192.168.1.20:42000/' + 'e'.repeat(64) + '/game.pkg';
 test('removing a sent PKG history row leaves the independent helper serving it',async()=>{
   const helper=fakeHelper();
   const fixture=harness({format:'pkg',helper,originHeaders:{Cookie:'session=private'}});
-  await settled(fixture);fixture.queue.remove(fixture.id);
+  await settled(fixture);const completed=fixture.queue.snapshot().find(job=>job.id===fixture.id);
+  fixture.queue.remove(fixture.id);
   assert.equal(fixture.queue.snapshot().some(job=>job.id===fixture.id),false);
+  assert.deepEqual(JSON.parse(fixture.files.get('/data/overdrive/downloads.json')).jobs,[],'removal is persisted on the console');
   assert.deepEqual(helper.removed,[]);
+  const again=fixture.queue.enqueue({id:completed.gameId,title:completed.title},completed.release,'/data');
+  assert.equal(again,fixture.id);assert.notEqual(fixture.queue.snapshot()[0].state,'installed','the same source starts a new job instead of reusing completed history');
+  await settled(fixture);assert.equal(helper.added.length,2,'a fresh request reaches the independent helper');
 });
 
-test('headless downloads reserve network capacity for the game and system services',async()=>{
-  const fixture=harness({format:'binary',streamMode:'here',background:true});
-  await settled(fixture);
-  assert.equal(fixture.enqueued[0].connections,4);
+test('headless downloads retain foreground throughput and provider connection caps',async()=>{
+  for (const [url,connections] of [['https://cdn.example/file.bin',64],['https://node.tb-cdn.io/file.bin',16]]) {
+    for (const background of [false,true]) {
+      const fixture=harness({url,format:'binary',streamMode:'here',background});
+      await settled(fixture);
+      assert.equal(fixture.enqueued[0].connections,connections);
+    }
+  }
 });
 
 test('authenticated packages keep their cookies in the independent helper', async () => {

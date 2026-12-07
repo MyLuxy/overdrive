@@ -10,11 +10,7 @@ SOURCE = r'''
 #include "network.cpp"
 #include <cassert>
 int main() {
-#ifdef PS5_REACT_HEADLESS
-  static_assert(network::max_connections == 8);
-#else
   static_assert(network::max_connections == 64);
-#endif
   for (const char* host : {"tb-cdn.io", "node.tb-cdn.io", "node.tb-cdn.st", "nexus.latm.tb-cdn.cx", "nexus.erth.tb-cdn.earth", "cdn.torbox.app"}) {
     const std::string url = std::string("https://") + host + "/file";
     assert(network::connection_limit(url, 64) == 16);
@@ -42,4 +38,4 @@ with tempfile.TemporaryDirectory(prefix="ps5-react-network-policy-") as tmp:
                         str(ROOT / "tools/tests/network_test_platform.cpp"),
                         "-lcurl", *([] if sys.platform == "darwin" else ["-lcrypto"]), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
-print("Native policy: foreground/background pool budgets, host caps and domain boundaries passed.")
+print("Native policy: restored foreground/background budgets, host caps and domain boundaries passed.")
