@@ -15,6 +15,9 @@
 namespace pkg_proxy {
 struct Request {
   std::string url, file;
+  // A local file served in place of `url`: absolute, `total` bytes, GET ranges read from it. The
+  // caller decides which folders may be served; here only its shape and size are checked.
+  std::string path;
   std::uint64_t total = 0;
   // Both optional: a link served in an earlier session asks for its own token and port again, so the
   // URL the console already holds reaches it once more.

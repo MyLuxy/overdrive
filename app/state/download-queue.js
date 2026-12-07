@@ -669,6 +669,62 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         return 0;
       }
     }
+    /**
+     * The console's install service refuses a path on extended storage (0x80B2150F, PlayGo "invalid
+     * content_uri"), so such a package is served from the app on 127.0.0.1 and installed by that
+     * link, as PS5 PKG Manager does. Null when the package installs by its path as before.
+     */
+    async function serveFile(job2, path) {
+      if (!path.startsWith("/mnt/ext") || typeof packages.proxy !== "function" || packages.proxyFiles !== true) return null;
+      let served = null;
+      try {
+        const total = fs.stat(path)?.size;
+        if (!total) return null;
+        served = packages.proxy({ path, total, file: path.slice(path.lastIndexOf("/") + 1) });
+        const response = await http.request(served.localUrl, { headers: { Range: `bytes=0-${PKG_PROBE_BYTES - 1}` }, followRedirects: false, maxBytes: 64 * 1024 });
+        const head = response.status === 206 ? await response.text() : "";
+        const identity = packageIdentity(head);
+        if (!identity || identity.contentId === void 0) throw new Error(`the served link did not show a PKG header with its content ID (HTTP ${response.status})`);
+        const probed = packages.proxyStats().find((item) => item.token === served.token)?.requests || 0;
+        console.log(`[download-queue] ${job2.id}: installing ${path} through 127.0.0.1:${served.port}, link ${served.token.slice(0, 8)}`);
+        return { ...served, contentId: identity.contentId, probed };
+      } catch (error2) {
+        console.log(`[download-queue] ${job2.id}: ${path} installs by its path, it could not be served: ${error2.message}`);
+        if (served) packages.proxyRemove(served.token);
+        return null;
+      }
+    }
+    var SERVED_POLL_MS = 2e3;
+    /** How long the console may take to start fetching a served package: its own queue may hold it behind others. */
+    var SERVED_START_MS = 30 * 60e3;
+    /** How long a console that has started may stop asking before the link is given up, as a download paused in its queue. */
+    var SERVED_IDLE_MS = 10 * 60e3;
+    /**
+     * Waits until the console has fetched the whole served package, has stopped asking for it, or the
+     * link is gone. True only when every byte was fetched, so the package may be deleted; false when it
+     * was given up, which keeps the package. The app's own header probe is not the console starting.
+     * A pause or cancel during the wait fails the install as it would while installing.
+     */
+    async function fetchedWhole(served) {
+      let stopped = false;
+      active2.task = { cancel: () => { stopped = true; } };
+      while (!stopped) {
+        let entry;
+        try {
+          entry = packages.proxyStats().find((item) => item.token === served.token);
+        } catch {
+          return false;
+        }
+        if (!entry) return false;
+        if ((entry.unique ?? entry.delivered) >= entry.total) return true;
+        if (entry.idleMs >= ((entry.requests || 0) > (served.probed || 0) ? SERVED_IDLE_MS : SERVED_START_MS)) {
+          console.log(`[download-queue] the console stopped fetching link ${served.token.slice(0, 8)}; its package is kept`);
+          return false;
+        }
+        await wait(SERVED_POLL_MS);
+      }
+      throw new Error("cancelled");
+    }
     async function install(job2) {
       const paths = job2.packages ?? [job2.downloadDestination || job2.artifact.destination];
       const backport = (path) => /backport/i.test(path);
@@ -681,7 +737,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.error = "";
           job2.message = "";
           change();
-          const task = packages.install({ path, name: job2.title });
+          const served = await serveFile(job2, path);
+          const task = packages.install(served ? { url: served.localUrl, name: job2.title, contentId: served.contentId } : { path, name: job2.title });
           active2.task = task;
           const off = task.subscribe((progress) => {
             job2.written = progress.written || 0;
@@ -690,12 +747,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           });
           try {
             await task.done;
-            installed.push(path);
+            if (!served || await fetchedWhole(served)) installed.push(path);
           } catch (error2) {
             console.log(`[download-queue] install refused ${path}: ${consoleFailure(error2.message)}`);
             if (!backport(path) || paths.every(backport)) throw error2;
           } finally {
             off();
+            if (served) packages.proxyRemove(served.token);
           }
         }
         job2.state = "installed";
@@ -722,6 +780,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     var STREAMABLE = ["pkg", "fpkg", "binary"];
     var PKG_PROBE_BYTES = 4096;
     var PS4_CONTENT_ID = /[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_\d{2}-[A-Z0-9]{16}/;
+    /** What a package's first bytes say: null for anything but a PKG, and no `contentId` for a PS4 header that names none. */
+    var packageIdentity = (head) => {
+      const ps4 = head.startsWith("\x7FCNT");
+      if (!ps4 && !head.startsWith("\x7FFIH")) return null;
+      return { ps4, contentId: ps4 ? head.slice(0, 256).match(PS4_CONTENT_ID)?.[0] : "" };
+    };
     // How long the console has to start fetching the link before the app leaves it to the console.
     var STREAM_WATCH_MS = streamWatchMs;
     // How big the package is, from the range the host answered with: next to the internal drive's free
@@ -760,18 +824,17 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           return null;
         }
         const head = await response.text();
-        const ps4 = head.startsWith("\x7FCNT"), ps5 = head.startsWith("\x7FFIH");
-        const contentId = ps4 ? head.slice(0, 256).match(PS4_CONTENT_ID)?.[0] : "";
+        const identity = packageIdentity(head);
         // Said out loud: a silent decline leaves "downloading it here instead" with no reason next to it.
-        if (!ps4 && !ps5) {
+        if (!identity) {
           console.log(`[download-queue] ${job2.id}: not streamed, its first bytes are not a PKG`);
           return null;
         }
-        if (contentId === void 0) {
+        if (identity.contentId === void 0) {
           console.log(`[download-queue] ${job2.id}: not streamed, its PS4 header names no content ID`);
           return null;
         }
-        return { url, contentId, kind: ps4 ? "PS4" : "PS5", total: packageSize(response.headers), headers: response.headers,
+        return { url, contentId: identity.contentId, kind: identity.ps4 ? "PS4" : "PS5", total: packageSize(response.headers), headers: response.headers,
           ...(Object.keys(requestHeaders).length ? {requestHeaders} : {}) };
       }
       return null;

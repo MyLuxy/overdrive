@@ -18,7 +18,7 @@ bool configure_transport(void* handle, const std::string& url, bool redirects) {
 void platform_log(const char*) {}
 }
 
-int main() {
+int main(int argc, char** argv) {
   pkg_http::Response response;
   response.header("HTTP/1.1 206 Partial Content\r\n");
   response.header("Content-Range: bytes 10-19/100\r\n");
@@ -51,6 +51,27 @@ int main() {
   std::string error;
   assert(pkg_proxy::start(0, "test-secret-with-more-than-sixteen-bytes", port, error));
   std::cout << port << std::endl;
+  if (argc == 4) {
+    const std::string file = argv[1], folder = argv[2];
+    const std::uint64_t size = std::stoull(argv[3]);
+    pkg_proxy::Request request;
+    request.total = size;
+    request.file = "game.pkg";
+    pkg_proxy::Served served;
+    request.path = file;
+    request.total = size + 1;
+    assert(!pkg_proxy::serve(request, served, error) && !error.empty());
+    request.total = size;
+    for (const std::string& refused : {std::string("game.pkg"), folder + "/../" + file.substr(file.rfind('/') + 1),
+                                       folder + "//" + file.substr(file.rfind('/') + 1), folder, folder + "/missing.pkg"}) {
+      request.path = refused;
+      error.clear();
+      assert(!pkg_proxy::serve(request, served, error) && !error.empty());
+    }
+    request.path = file;
+    assert(pkg_proxy::serve(request, served, error));
+    std::cout << served.local_url << std::endl;
+  }
   std::string stop;
   std::getline(std::cin, stop);
   pkg_proxy::stop();

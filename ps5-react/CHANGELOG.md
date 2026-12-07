@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased - install from extended storage
+
+- Packages on extended storage (`/mnt/ext*`) install through a loopback link the
+  app serves from the file (`Packages.proxy({path, total, file})`, advertised as
+  `packages.proxyFiles`), because the console's install service refuses such a
+  path with `0x80B2150F` (PlayGo "invalid content_uri"). The link and the PKG stay
+  until the console has fetched every byte; a console that has not started within
+  30 minutes, or stops asking for 10, gives the link up and keeps the PKG.
+  `/data` and `/mnt/usb` packages and hosts without the flag install by path.
+  Tested on a PS5: a 43.8 GB PKG on `/mnt/ext1`, refused by path before, installed
+  through the link; the console fetched it all in about two minutes.
+
 ## 1.1.5 private test - restore download throughput budgets
 
 - Temporarily restore the pre-service connection policy for background file

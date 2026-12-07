@@ -544,6 +544,8 @@ export const Archives = Object.freeze({
  * is fetched from `url`. It is for a link whose origin refuses that HEAD (a pre-signed S3 or R2 link),
  * and it works only while the app runs; the `token` and `port` of an earlier session serve the same
  * link again. `proxyStats()` lists what the console fetched of each, `proxyRemove(token)` forgets one.
+ * `proxy({path, total, file})` serves a local package file the same way, where the console's install
+ * service cannot read its path (extended storage); `proxyFiles` tells whether the host can.
  */
 export const Packages = Object.freeze({
   /** Starts the bundled independent service through the PS5 ELF loader. */
@@ -555,14 +557,19 @@ export const Packages = Object.freeze({
     const id = host().packages.install(url ?? path, name, contentId);
     return networkTask(id, 'Packages.install', url ?? path, 'packages');
   },
-  proxy({url, total, file = '', token = '', port = 0, headers = {}}) {
+  /** Whether `proxy` takes a local file `path` in place of `url`. */
+  get proxyFiles() {
+    return host().packages.proxyFiles === true;
+  },
+  proxy({url, path, total, file = '', token = '', port = 0, headers = {}}) {
     const block = Object.entries(headers).map(([name, value]) => {
       if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(String(value)))
         throw new Error('Packages.proxy: invalid origin header');
       return `${name}: ${value}\n`;
     }).join('');
     if (block && host().packages.proxyHeaders !== true) throw new Error('Packages.proxy: this host cannot forward origin headers');
-    return host().packages.proxy(url, total, file, token, port, block);
+    if (path !== undefined && host().packages.proxyFiles !== true) throw new Error('Packages.proxy: this host cannot serve files');
+    return host().packages.proxy(path ?? url, total, file, token, port, block);
   },
   proxyStats() {
     return host().packages.proxyStats();
