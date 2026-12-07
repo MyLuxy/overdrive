@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - replace an older background service
+
+- When the app finds a background service from an older build, it pauses active downloads, asks that
+  service to stop and starts the new one, instead of asking for a PS5 restart. A service that is busy
+  installing is left alone and the app says to wait.
+- Paused downloads stay paused after the swap; the app says so and they resume from Downloads.
+
 ## Unreleased - browser companion latency
 
 - Flush completed bridge results without waiting for another idle interval;
