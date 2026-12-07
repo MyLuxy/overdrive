@@ -10,7 +10,7 @@
 import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
 import { archivePassword } from './archive-password.js';
-import { downloadConnections } from './download-connections.js';
+import { backgroundConnections, downloadConnections, freshRangeBytes } from './download-connections.js';
 import { BrowserRequired, archiveRefusal, cancellation, createSourceResolver, sourceKind, webURL } from './download-sources.js';
 import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCapturedLink } from './browser-links.js';
 import { readJSON } from './read-json.js';
@@ -24,6 +24,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
   var ACTIVE = ["resolving", "connecting", "downloading", "verifying", "extracting", "installing", "pausing"];
   var BUSY = ["queued", ...ACTIVE];
   var COMPLETE = ["downloaded", "file-downloaded", "installer-required", "installed", "extraction-required", "extracted"];
+  /** The service log gets one speed line per download this often, so a slow transfer can be diagnosed from a submitted log. */
+  var THROUGHPUT_LOG_MS = 30e3;
+  function throughputLine(job, progress) {
+    const percent = job.total ? ` ${Math.floor(job.written / job.total * 100)}%` : "";
+    return `[download-queue] ${job.id}: ${(job.bytesPerSecond / 1048576).toFixed(1)} MiB/s on ${job.connections} connections, ${progress.retries || 0} retries${percent}`;
+  }
   var ADOPTED = "A partial download from another source holds this name. Retry starts over and replaces it, or resume it from its original source.";
   var DELETED = "Its partial files were deleted. Restart to download it again, or remove it.";
   var REMOVAL_CUT = "The app closed while deleting its files. Delete it again.";
@@ -270,6 +276,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // The packages this session serves to the console's own download: rest mode would suspend the app
     // and cut them, so the console stays awake while the app runs with one.
     const serving = /* @__PURE__ */ new Set();
+    // Preserve the tested 1.1.5 throughput policy for both single and multipart downloads.
+    const connectionsFor = (options, viaTorbox) =>
+      background ? backgroundConnections(options, viaTorbox) : downloadConnections(options, viaTorbox);
     let jobs = [];
     let active2 = null;
     let ticks = 0;
@@ -1061,7 +1070,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         active2.transferring = true;
         const rangeBytes = fs.exists(job2.downloadDestination + ".part")
           ? job2.checkpointRangeBytes || job2.options.rangeBytes || 16 * 1024 * 1024
-          : 4 * 1024 * 1024;
+          : freshRangeBytes(job2.options, job2.viaTorbox);
         if (job2.options.rangeBytes !== rangeBytes || job2.checkpointRangeBytes !== rangeBytes) {
           job2.options.rangeBytes = job2.checkpointRangeBytes = rangeBytes;
           change();
@@ -1090,6 +1099,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);
+        let throughputLogged = Date.now();
         unsubscribe = task.subscribe((progress) => {
           if (job2.state === "pausing") return;
           if (ACTIVE.includes(progress.state)) job2.state = progress.state;
@@ -1100,6 +1110,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.received = progress.received || 0;
           job2.connections = progress.connections || 0;
           job2.bytesPerSecond = progress.bytesPerSecond || 0;
+          if (progress.state === "downloading" && Date.now() - throughputLogged >= THROUGHPUT_LOG_MS) {
+            throughputLogged = Date.now();
+            console.log(throughputLine(job2, progress));
+          }
           if (job2.written > 0) {
             delete job2.adopted;
             // Receiving again: a later refusal may sign in again (archive-account.js).
@@ -1658,7 +1672,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           active2.transferring = true;
           const rangeBytes = fs.exists(part.destination + ".part")
             ? part.checkpointRangeBytes || part.options.rangeBytes || 32 * 1024 * 1024
-            : 4 * 1024 * 1024;
+            : freshRangeBytes(part.options, part.viaTorbox);
           if (part.options.rangeBytes !== rangeBytes || part.checkpointRangeBytes !== rangeBytes) {
             part.options.rangeBytes = part.checkpointRangeBytes = rangeBytes;
             change();
@@ -1666,13 +1680,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const task = downloads.enqueue({
             ...part.options,
             rejectHtml: true,
-            connections: downloadConnections(part.options, part.viaTorbox),
+            connections: connectionsFor(part.options, part.viaTorbox, part.viaTorbox || part.viaRealDebrid),
             adaptive: true,
             destination: part.destination,
             storageRoot: job2.root,
             recoverCompleted: true
           });
           active2.task = task;
+          let throughputLogged = Date.now();
           const off = task.subscribe((progress) => {
             if (job2.state === "pausing") return;
             if (ACTIVE.includes(progress.state)) job2.state = progress.state;
@@ -1684,6 +1699,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             job2.received = progress.received || 0;
             job2.connections = progress.connections || 0;
             job2.bytesPerSecond = progress.bytesPerSecond || 0;
+            if (progress.state === "downloading" && Date.now() - throughputLogged >= THROUGHPUT_LOG_MS) {
+              throughputLogged = Date.now();
+              console.log(throughputLine(job2, progress));
+            }
             if (++ticks % 20 === 0) {
               delete job2.launches;
               try {

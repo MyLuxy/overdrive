@@ -21,6 +21,21 @@
   prefetch and responsive local covers. These remain separate deployment and
   hardware-validation steps; no new PS5 build is produced here.
 
+## Unreleased - faster debrid downloads in the background service
+
+- Let downloads from TorBox, Real-Debrid and Premiumize CDNs use all eight
+  handles of the headless pool, single-file and multipart alike; other hosts
+  keep four. Widen the headless receive window from 256 KiB to 1 MiB.
+- Request new TorBox downloads in 128 MiB ranges instead of 4 MiB. Its CDN
+  answered HTTP 429 with a five-minute Retry-After after about 550 to 780 range
+  requests (roughly 3 GB at 4 MiB), while one browser request ran past 5 GB at
+  100 MB/s. Resumed downloads keep their checkpointed range size.
+- Log each download's speed, connections and retries to the service log every
+  30 seconds.
+- Tested on a PS5 on firmware 8.40 with test build 72d34353: in-Overdrive TorBox
+  downloads held 92 to 119 MB/s on eight connections with no retries and no
+  429s, and a 19 GB download while a demanding game was running caused no stutter.
+
 ## Unreleased - background service recovery and queue controls
 
 - Initialize the headless translator before the queue, embed all locale resources

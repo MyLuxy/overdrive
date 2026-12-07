@@ -11,6 +11,7 @@ SOURCE = r'''
 #include <cassert>
 int main() {
   static_assert(network::max_connections == 64);
+  static_assert(network::receive_window == 2 * 1024 * 1024);
   for (const char* host : {"tb-cdn.io", "node.tb-cdn.io", "node.tb-cdn.st", "nexus.latm.tb-cdn.cx", "nexus.erth.tb-cdn.earth", "cdn.torbox.app"}) {
     const std::string url = std::string("https://") + host + "/file";
     assert(network::connection_limit(url, 64) == 16);

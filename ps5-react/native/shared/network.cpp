@@ -39,6 +39,7 @@ using Clock = std::chrono::steady_clock;
 // count: at 64 connections, 256 KiB blocks left none free for the writer queue.
 constexpr std::size_t block_size = 128 * 1024, block_count = 128;
 // 1.1.5 test: use the pre-service connection budget in both process types.
+constexpr int receive_window = 2 * 1024 * 1024;
 constexpr unsigned max_connections = 64, max_jobs = 8, max_ranges = 65536;
 // The smallest part a range is split into: each split costs a request and closes the cut connection.
 constexpr std::uint64_t min_split = 1024 * 1024;
@@ -563,7 +564,7 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
     int enabled = 1;
     // The console's default receive window caps each connection far below the link on
     // high-latency origins; 2 MiB matches what Spectrum requests. A refusal keeps the default.
-    int window = 2*1024*1024;
+    int window = receive_window;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
     return setsockopt(fd, SOL_SOCKET, 0x1200, &enabled, sizeof enabled) == 0 ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
   });

@@ -15,8 +15,9 @@ const SIGNED_LINK = 'https://asia-upload.04b3d96d52475741e6b10f97f0a84a16.r2.clo
   '&X-Amz-Date=20261025T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=' + 'a'.repeat(64);
 
 // The console's answer to a link: 'accepted' reports bytes, 'refused' fails, 'silent' says nothing.
-function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false, originHeaders = {}, archiveAuth = null, streamWatchMs = 30000, unique, background = false} = {}) {
+function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false, originHeaders = {}, archiveAuth = null, streamWatchMs = 30000, unique, background = false, part = false} = {}) {
   const files = new Map();
+  if (part) files.set('/data/downloads/files/game.binary.part', 'part');
   const dirs = new Set(['/data']);
   const requests = [], installs = [], enqueued = [], proxied = [], removed = [];
   if (saved) {
@@ -413,6 +414,27 @@ test('headless downloads retain foreground throughput and provider connection ca
       assert.equal(fixture.enqueued[0].connections,connections);
     }
   }
+});
+
+test('headless downloads from the TorBox CDN take sixteen connections', async () => {
+  const fixture = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg'});
+  await settled(fixture);
+  assert.equal(fixture.enqueued[0].connections, 16);
+});
+
+test('new TorBox CDN downloads request 128 MiB ranges, other hosts 4 MiB', async () => {
+  const torbox = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg'});
+  await settled(torbox);
+  assert.equal(torbox.enqueued[0].rangeBytes, 128 * 1024 * 1024);
+  const other = harness({format: 'binary', streamMode: 'here', background: true});
+  await settled(other);
+  assert.equal(other.enqueued[0].rangeBytes, 4 * 1024 * 1024);
+});
+
+test('a resumed TorBox download keeps the range size its checkpoint was written with', async () => {
+  const fixture = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg', part: true});
+  await settled(fixture);
+  assert.equal(fixture.enqueued[0].rangeBytes, 16 * 1024 * 1024);
 });
 
 test('authenticated packages keep their cookies in the independent helper', async () => {
