@@ -33,6 +33,17 @@ RT_HASH = LOCK["runtimeShim"]["sha256"]
 BUILTINS_PACKAGE = LOCK["compilerRt"]["package"]
 BUILTINS_HASH = LOCK["compilerRt"]["sha256"]
 
+def torrent_sdk_libc(libs, llvm, build):
+    # The SDK driver normally supplies libc.a. The title links with its own CRT
+    # and shims. Keep those definitions strong, and borrow the missing locale,
+    # filesystem, and network helpers from a private copy of the SDK archive.
+    app_symbols = ("dladdr", "___mb_cur_max", "gai_strerror", "gethostbyname", "getnameinfo",
+                   "getaddrinfo", "freeaddrinfo", "mkstemps", "mkstemp", "openlog", "closelog")
+    archive = build / "libc-torrent-compat.a"
+    run([llvm / "llvm-objcopy", *[f"--weaken-symbol={symbol}" for symbol in app_symbols],
+         libs / "libc.a", archive], log=build / "torrent-libc.log")
+    return archive
+
 def main():
     global BUILD, TITLE
     parser = argparse.ArgumentParser()
@@ -230,6 +241,7 @@ def main():
             env=env, log=BUILD / (f"compile-{i}.log"))
         objects.append(obj)
     libs = sdk / "target/lib"
+    torrent_compat_libs = [torrent_sdk_libc(libs, llvm, BUILD)] if torrent_libs else []
     agc_stubs = [gl / "lib/libSceAgc.so", gl / "lib/libSceAgcDriver.so"]
     network_libs = [network_ports / "lib" / name for name in ("libcurl.a", "libssl.a", "libcrypto.a", "libz.a", "libzstd.a", "libpsl.a")] if network_ports else []
     archive_libs = [archive_ports / "lib" / name for name in ("libarchive.a", "liblzma.a", "libbz2.a", "libzstd.a", "libz.a", "libcrypto.a")]
@@ -246,7 +258,7 @@ def main():
          cross / "bridge/engine/libembedded-react.a", cross / "_deps/quickjs-build/libqjs.a",
          gl / "lib/libPS5OpenGL.a", libs / "libunwind.a", libs / "libc++abi.a", libs / "libc++.a",
          *torrent_libs, *video_libs, *network_libs, *archive_libs, builtins, "--end-group", *video_stubs, "--as-needed", *agc_stubs,
-         *sorted(libs.glob("*.so"))],
+         *sorted(libs.glob("*.so")), *torrent_compat_libs],
         env=env, log=BUILD / "link.log")
     elf = BUILD / "eboot.elf"
     run([host_tool, "link", "--in", pie, "--out", elf, "--stub-dir", libs,
@@ -403,7 +415,7 @@ def main():
                 "llvm_version": subprocess.check_output([llvm / "clang", "--version"], text=True).splitlines()[0],
                 "sdk_root": str(sdk),
                 "network_libraries": {p.name: digest(p) for p in network_libs},
-                "torrent_libraries": {p.name: digest(p) for p in torrent_libs},
+                "torrent_libraries": {p.name: digest(p) for p in (*torrent_libs, *torrent_compat_libs)},
                 "sdk_libraries": {p.name: digest(p) for p in sorted(libs.iterdir()) if p.suffix in (".a", ".so")},
                 "ui_reference": HUI_REV, "embedded_react": ER_REV,
                 "opengl_version": "1.0.0", "opengl_archive_sha256": GL_HASH,
