@@ -33,6 +33,9 @@ a torrent runs. No web management port or external engine is needed.
 without QuickJS. Link it against the same pinned libtransmission build for the
 host. Run `tools/tests/torrent_transfer.py <driver> <transmission-daemon>`
 inside an isolated Linux network namespace with the loopback interface up
-and the local seeder reachable at `192.0.2.1/32`. The seeder is for the test only.
-The test checks duplicate add, persisted pause, peer transfer and final SHA-256.
+and the seeder at `192.0.2.1/32`. Add `192.0.2.2/32` to loopback and set
+`ip route replace local 192.0.2.1 dev lo src 192.0.2.2 table local` inside that
+namespace so the peers use distinct addresses. The seeder is for the test only.
+The test checks duplicate add, the single download slot, persisted pause,
+TCP fallback with a TCP-only seeder, peer transfer, and the final SHA-256.
 Host tests cannot establish PS5 runtime or firmware support.

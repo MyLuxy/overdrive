@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run with loopback and 192.0.2.1/32 up inside a private Linux net namespace."""
+"""Run with the two peer addresses configured in a private Linux net namespace."""
 import base64
 from hashlib import sha1, sha256, shake_256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +51,7 @@ def main(driver, seed_binary):
         info = {b"name": name.encode(), b"length": len(data), b"piece length": piece,
                 b"pieces": b"".join(sha1(data[i:i + piece]).digest() for i in range(0, len(data), piece))}
         digest = sha1(bencode(info)).hexdigest()
+        second = sha1(b"Overdrive queued torrent test fixture").hexdigest()
         peer_port, rpc_port = free_port(), free_port()
         while peer_port == rpc_port:
             rpc_port = free_port()
@@ -131,9 +132,8 @@ def main(driver, seed_binary):
         def rows():
             return json.loads(command("snapshot"))["result"]["torrents"]
 
-        def row():
-            items = rows()
-            return items[0] if items else {}
+        def row(info_hash=digest):
+            return next((item for item in rows() if item["hash_string"] == info_hash), {})
 
         def quit_dest():
             dest.stdin.write("quit\n")
@@ -154,24 +154,34 @@ def main(driver, seed_binary):
             assert command("add " + magnet) == "ok"
             assert command("add " + magnet) == "ok"
             assert len(rows()) == 1 and row()["status"] == 0
+            assert command("add magnet:?xt=urn:btih:" + second) == "ok"
             with socket.socket() as sock:
                 assert sock.connect_ex(("127.0.0.1", 9091)) != 0
             assert command("resume " + digest) == "ok"
+            until(lambda: row().get("status") == 4, "active first torrent")
+            assert command("resume " + second) == "ok"
+            until(lambda: row(second).get("status") == 3, "second torrent waiting for its slot")
+            assert command("pause " + second) == "ok"
+            until(lambda: row(second).get("status") == 0, "paused queued torrent")
 
             def partial():
                 item = row()
                 return item if item.get("metadata_percent_complete") == 1 and 0 < item["percent_done"] < 1 else None
 
-            before = until(partial, "metadata and partial download", timeout=25)
+            # The seed is TCP-only. Transmission tries uTP first, then falls back to
+            # TCP after a timeout. Magnet metadata may also trigger a reconnect.
+            before = until(partial, "metadata and partial download", timeout=55)
             assert command("pause " + digest) == "ok"
-            until(lambda: row().get("status") == 0, "pause")
+            paused = until(lambda: item if (item := row()).get("status") == 0 else None, "pause")
+            time.sleep(1.2)
+            assert row()["percent_done"] == paused["percent_done"]
             quit_dest()
             dest = start()
             assert command("open") == "ok"
             restored = row()
             assert restored["status"] == 0 and 0 < restored["percent_done"] < 1, restored
             assert command("resume " + digest) == "ok"
-            until(lambda: row().get("percent_done") == 1, "resume to completion", timeout=40)
+            until(lambda: row().get("percent_done") == 1, "resume to completion", timeout=65)
             assert sha256((root / "dest/files" / digest / name).read_bytes()).hexdigest() == expected
             print(f"PASS: paused add, dedup, metadata, pause at {before['percent_done']:.1%}, "
                   f"restart at {restored['percent_done']:.1%}, resume, {len(data)} bytes, SHA-256 {expected}; "

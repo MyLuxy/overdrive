@@ -151,6 +151,7 @@ void* run(void*) {
     opts.insert_or_assign(TR_KEY_lpd_enabled, false);
     opts.insert_or_assign(TR_KEY_peer_port_random_on_start, true);
     opts.insert_or_assign(TR_KEY_download_queue_size, int64_t{1});
+    opts.insert_or_assign(TR_KEY_queue_stalled_enabled, false);
     opts.insert_or_assign(TR_KEY_peer_limit_global, int64_t{40});
     opts.insert_or_assign(TR_KEY_peer_limit_per_torrent, int64_t{25});
     opts.insert_or_assign(TR_KEY_cache_size_mib, int64_t{4});
