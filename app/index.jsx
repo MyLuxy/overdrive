@@ -12,6 +12,7 @@ import { GameScreen } from './game/index.jsx';
 import { HomebrewGame, HomebrewScreen } from './homebrew/HomebrewScreen.jsx';
 import { LocaleProvider, useLocale } from './i18n/index.js';
 import { SearchScreen } from './search/index.jsx';
+import { TorrentsScreen } from './torrents/TorrentsScreen.jsx';
 import { NO_FILTERS, getGame, warmCovers } from './state/catalog.js';
 import { fetchUpdate } from './state/catalog-update.js';
 import { isHomebrewId } from './state/homebrew.js';
@@ -42,6 +43,7 @@ import { games, twins } from './data/catalog.js';
     if (screen2.name === "files") return /* @__PURE__ */ (0, jsx)(FilesScreen, { onBack: pop });
     if (screen2.name === "settings") return /* @__PURE__ */ (0, jsx)(SettingsScreen, { onBack: pop, initialPage: screen2.page });
     if (screen2.name === "favorites") return /* @__PURE__ */ (0, jsx)(FavoritesScreen, { onBack: pop, onBrowse: () => showLibrary(NO_FILTERS, "newest", "spotlight:cta", "discover") });
+    if (screen2.name === "torrents") return /* @__PURE__ */ (0, jsx)(TorrentsScreen, { onBack: pop });
     return /* @__PURE__ */ (0, jsx)(SearchScreen, { onBack: pop, onOpenGame: openCard });
   }
   // The store front stays mounted under every other screen; while hidden it lets its images go (the
