@@ -13,9 +13,9 @@
 // sandbox path it used before.
 import { FileSystem, Platform } from '@ps5-react/core';
 
-  var TITLE = "PPSA99058";
+  var TITLE = "PPSA99069";
 
-  /** "/data/ps5-react/PPSA99058" on the console; the app's data folder in the preview. */
+  /** The isolated title folder on the console; the app's data folder in the preview. */
   function titleDir(platform = Platform.OS, dataDir = FileSystem.dataDir) {
     return platform === "ps5" ? `/data/ps5-react/${TITLE}` : dataDir;
   }

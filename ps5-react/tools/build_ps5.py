@@ -20,6 +20,7 @@ from common import layouts, layout_directory, resource_files, ROOT, DEPS, LOCK, 
 from network_ports import ports, copy_notices
 from ca_bundle import ca_bundle
 import ffmpeg
+import transmission
 from text_fonts import harfbuzz, sheenbidi
 
 BUILD = ROOT / ".build/starter/ps5"
@@ -106,6 +107,8 @@ def main():
 
     _, config, generated = bundle(app_dir, er)
     TITLE = config["titleId"]
+    if config.get("torrents") and args.with_service:
+        raise ValueError("The torrent lab must not bundle the independent Overdrive service")
     access_client = dependency("filesystemHelperClient") if config.get("filesystemAccess") == "console" else None
     helper = BUILD / "filesystem-helper"
     if access_client:
@@ -115,6 +118,9 @@ def main():
             env=env, log=BUILD / "filesystem-helper.log")
     archive_ports = ports()
     network_ports = archive_ports if config.get("networking") else None
+    torrent_src, torrent_libs = (None, [])
+    if config.get("torrents"):
+        torrent_src, torrent_libs = transmission.build(sdk, network_ports, env)
     native = hui / "tooling/native"
     host_tool = BUILD / "host/ps5-native-tool"
     run(["clang++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -178,6 +184,9 @@ def main():
     sources.extend([*harfbuzz_sources, sb / "Source/SheenBidi.c"])
     includes = [hui / "src", ROOT / "native/shared", ROOT / "native/ps5", generated, gl / "include", er / "engine/include", er / "bridges/quickjs",
                 er / "backends/software", er / "engine/text", hb, sb / "Headers", sb / "Source", quickjs, stb_image(), archive_ports / "include"]
+    if torrent_src:
+        sources.append(ROOT / "native/shared/torrent_engine.cpp")
+        includes.extend([torrent_src, torrent_src / "third-party/small/include", torrent_src / "third-party/fmt/include"])
     if access_client:
         sources.append(access_client / "examples/sandbox-elevation/src/elevation.cpp")
         includes.append(access_client / "examples/sandbox-elevation")
@@ -213,7 +222,9 @@ def main():
             flags = flags + ["-DHUI_HEAP_RESERVE=(448u * 1024u * 1024u)"]
         warnings = (["-w", "-DHB_TINY", "-DHB_HAS_RASTER"] if source in harfbuzz_sources else
                     ["-w", "-DSB_CONFIG_UNITY"] if source.name == "SheenBidi.c" else ["-Wall", "-Wextra", "-Werror"])
-        run(["sh", hui / "tooling/prospero-clang18", *flags, "-O2", *warnings, *layout_assets.get(source, []),
+        torrent_flags = ["-D__TRANSMISSION__", "-DFMT_HEADER_ONLY=1", "-DFMT_USE_EXCEPTIONS=0",
+                         "-DSMALL_DISABLE_EXCEPTIONS=1", "-DWITH_OPENSSL", "-DNDEBUG"] if source.name == "torrent_engine.cpp" else []
+        run(["sh", hui / "tooling/prospero-clang18", *flags, "-O2", *warnings, *layout_assets.get(source, []), *torrent_flags,
              "-DPROSPERO=1", "-DGL_GLEXT_PROTOTYPES=1", *shlex.split(definitions),
              *[flag for path in includes for flag in ("-I", path)], "-c", source, "-o", obj],
             env=env, log=BUILD / (f"compile-{i}.log"))
@@ -234,7 +245,7 @@ def main():
          "--start-group", cross / "liber-software.a", cross / "bridge/liber-bridge-quickjs.a",
          cross / "bridge/engine/libembedded-react.a", cross / "_deps/quickjs-build/libqjs.a",
          gl / "lib/libPS5OpenGL.a", libs / "libunwind.a", libs / "libc++abi.a", libs / "libc++.a",
-         *video_libs, *network_libs, *archive_libs, builtins, "--end-group", *video_stubs, "--as-needed", *agc_stubs,
+         *torrent_libs, *video_libs, *network_libs, *archive_libs, builtins, "--end-group", *video_stubs, "--as-needed", *agc_stubs,
          *sorted(libs.glob("*.so"))],
         env=env, log=BUILD / "link.log")
     elf = BUILD / "eboot.elf"
@@ -373,6 +384,8 @@ def main():
         shutil.copy2(ROOT / "licenses/video-decoder-NOTICE.txt", notices / "video-decoder-NOTICE.txt")
         shutil.copy2(ROOT / "licenses/audio-passthrough-NOTICE.txt", notices / "audio-passthrough-NOTICE.txt")
     shutil.copy2(ROOT / "docs/DEPENDENCIES.md", notices / "SOURCES.md")
+    if torrent_src:
+        transmission.copy_notices(torrent_src, notices / "transmission")
     run([host_tool, "self", "--inspect", "--file", app / "eboot.bin"])
     run([host_tool, "self", "--inspect", "--file", app / "sce_module/libc.prx"])
     service_receipt = None
@@ -390,6 +403,7 @@ def main():
                 "llvm_version": subprocess.check_output([llvm / "clang", "--version"], text=True).splitlines()[0],
                 "sdk_root": str(sdk),
                 "network_libraries": {p.name: digest(p) for p in network_libs},
+                "torrent_libraries": {p.name: digest(p) for p in torrent_libs},
                 "sdk_libraries": {p.name: digest(p) for p in sorted(libs.iterdir()) if p.suffix in (".a", ".so")},
                 "ui_reference": HUI_REV, "embedded_react": ER_REV,
                 "opengl_version": "1.0.0", "opengl_archive_sha256": GL_HASH,

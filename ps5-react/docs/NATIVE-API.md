@@ -16,6 +16,21 @@ Controller.setLightBar('#38bdf8');
 
 ## Contract
 
+### Embedded transfers (ABI v23)
+
+`Torrents.available` reports whether the PS5 title was built with `torrents:
+true`. The desktop preview and headless host report false. The four commands
+`open()`, `add(magnet)`, `pause(hash)` and `resume(hash)` submit one job at a
+time; no job runs on the render thread. `snapshot()` returns
+`{busy, error, torrents}` with Transmission 4.1.4 status and progress fields.
+The add command accepts only a BitTorrent v1 magnet with a hexadecimal info
+hash, adds it paused, and cannot specify a local file or download directory.
+
+The library runs inside the title with no HTTP control port. It stores files
+under the title's `/data/ps5-react/<titleId>/torrents` directory, one folder per
+info hash. Closing the title stops the engine, and restored jobs are paused.
+The feature does not install packages or change the console's power settings.
+
 ### Independent service additions (ABI v22)
 
 `Platform.isHeadless` is true only in the renderer-free service host. Regular PS5

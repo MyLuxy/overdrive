@@ -13,6 +13,9 @@
 #include "render_workers.hpp"
 #include "thread_name.hpp"
 #include "app_config.hpp"
+#if PS5_REACT_TORRENTS
+#include "torrent_engine.hpp"
+#endif
 #include "async_log.hpp"
 #include "platform/ps5/display_egl.hpp"
 #include "platform/ps5/pad.hpp"
@@ -691,6 +694,9 @@ bool run_proof() {
   packages::stop();
   pkg_proxy::stop();
   removals::stop();
+#if PS5_REACT_TORRENTS
+  torrent_engine::stop();
+#endif
   network::stop();
   if (runtime) er_runtime_shutdown();
   text_shaper::shutdown();

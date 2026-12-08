@@ -1,14 +1,12 @@
 // ../pub-game-store/native/torrents/TorrentsScreen.jsx
-// The Torrents tab: the console asks the trackers itself (state/torrent-search.js) and shows the
-// swarms it found, strongest seeders first. The built-in downloader (state/torrent-engine.js)
-// takes the magnet from here once it lands; until then the magnet is shown with a QR a phone can
-// scan, so the tab is useful on its own.
+// The Torrents tab searches indexes and queues magnets in the console's embedded engine.
 
 import '../assets/Inter-Regular.ttf';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { useEffect, useRef, useState } from 'react';
 import { URLDialog } from '../downloads/URLDialog.jsx';
 import { useT } from '../i18n/index.js';
+import { cancellation } from '../state/download-sources.js';
 import { formatBytes } from '../state/size.js';
 import { createApibaySource, createTorrentSearch, speedClass } from '../state/torrent-search.js';
 import { Button2 } from '../ui/Button.jsx';
@@ -17,7 +15,7 @@ import { Icon } from '../ui/Icon.jsx';
 import { QRCode } from '../ui/QRCode.jsx';
 import { Spinner } from '../ui/Spinner.jsx';
 import { colors } from '../ui/colors.js';
-import { FocusScope, Http, ScrollView, Text, View, useIsFocused } from '@ps5-react/core';
+import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/core';
 
   var META = { fontFamily: "Inter-Regular", fontSize: 20, color: "#8a8a94", numberOfLines: 1, ellipsizeMode: "tail" };
   var SPEED_TINT = { high: colors.ok, medium: colors.warn, low: colors.muted };
@@ -50,9 +48,7 @@ import { FocusScope, Http, ScrollView, Text, View, useIsFocused } from '@ps5-rea
     });
   }
 
-  // The magnet the search assembled, as text and as a QR a phone reads off the TV. The native
-  // engine's dialog replaces this one; the row's press already names the handoff point.
-  function MagnetDialog({ result, onClose }) {
+  function MagnetDialog({ result, onAdd, onClose }) {
     const t2 = useT();
     return /* @__PURE__ */ (0, jsx)(FocusScope, { trap: true, autoFocus: true, onBack: () => {
       onClose();
@@ -63,31 +59,105 @@ import { FocusScope, Http, ScrollView, Text, View, useIsFocused } from '@ps5-rea
       /* @__PURE__ */ (0, jsx)(QRCode, { text: result.magnet, size: 340 }),
       /* @__PURE__ */ (0, jsx)(Text, { style: { width: 900, fontFamily: "Inter-Regular", fontSize: 16, color: "#8a8a94", numberOfLines: 4, ellipsizeMode: "tail", textAlign: "center", lineHeight: 22 }, children: result.magnet }),
       /* @__PURE__ */ (0, jsx)(Text, { style: { width: 900, fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab", textAlign: "center", lineHeight: 30 }, children: t2("torrents.magnet.body") }),
+      onAdd ? (0, jsx)(Button2, { label: t2("torrents.transfer.add"), onPress: onAdd }) : null,
       /* @__PURE__ */ (0, jsx)(Button2, { label: t2("torrents.close"), onPress: onClose })
     ] }) }) });
   }
 
-  function TorrentsScreen({ onBack }) {
+  function TransferQueue({ snapshot, error, command }) {
+    const t = useT();
+    const rows = snapshot?.torrents ?? [];
+    return (
+      <ScrollView style={{ flex: 1 }}>
+        <View style={{ gap: 12, paddingBottom: 24 }}>
+          <Text style={META}>{t("torrents.transfer.scope")}</Text>
+          {snapshot?.busy ? <Text style={META}>{t("torrents.transfer.busy")}</Text> : null}
+          {error || snapshot?.error ? <Text style={[META, { color: colors.warn }]}>{error || snapshot.error}</Text> : null}
+          {!rows.length && !snapshot?.busy ? <Text style={META}>{t("torrents.transfer.empty")}</Text> : null}
+          {rows.map((row) => {
+            const stopped = row.status === 0;
+            const complete = row.metadata_percent_complete >= 1 && row.percent_done >= 1;
+            const phase = complete ? "complete" : stopped ? "paused" : row.status <= 2 ? "checking"
+              : row.status === 3 ? "queued" : row.metadata_percent_complete < 1 ? "metadata" : "downloading";
+            const total = row.size_when_done;
+            const written = Math.max(0, total - row.left_until_done);
+            const progress = total > 0 && row.metadata_percent_complete >= 1
+              ? `${Math.floor(100 * row.percent_done)}% · ${formatBytes(written)} / ${formatBytes(total)}` : "";
+            const rate = row.rate_download > 0 ? `${formatBytes(row.rate_download)}/s` : "";
+            const status = [t(`torrents.transfer.${phase}`), progress, rate].filter(Boolean).join(" · ");
+            return (
+              <View key={row.hash_string} style={{ flexDirection: "row", alignItems: "center", gap: 20, padding: 18, borderRadius: 12, backgroundColor: "#17171a" }}>
+                <View style={{ flex: 1, gap: 6 }}>
+                  <Text style={[META, { color: "#f2f2f3", fontSize: 23 }]}>{row.name}</Text>
+                  <Text style={META}>{status}</Text>
+                  {row.error_string ? <Text style={[META, { color: colors.warn }]}>{row.error_string}</Text> : null}
+                </View>
+                {!complete || !stopped ? (
+                  <Button2
+                    focusKey={`torrents:transfer:${row.hash_string}`}
+                    label={t(stopped ? "torrents.transfer.resume" : "torrents.transfer.pause")}
+                    onPress={() => {
+                      if (!snapshot?.busy) command(stopped ? "resume" : "pause", row.hash_string);
+                    }}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      </ScrollView>
+    );
+  }
+
+  function TorrentsScreen() {
     const t2 = useT();
     const [service] = (0, useState)(() => createTorrentSearch({ sources: [createApibaySource({ http: Http })] }));
     const [query, setQuery] = (0, useState)("");
     const [state, setState] = (0, useState)({ searching: false, searched: false, results: [], errors: [] });
-    const [dialog, setDialog] = (0, useState)(null);
-    const seq = (0, useRef)(0);
     // The tab's first question is the search itself, so the keyboard opens with it.
-    (0, useEffect)(() => {
-      setDialog({ kind: "query" });
-    }, []);
-    const run = (text) => {
-      const n = ++seq.current;
-      setState((old) => ({ ...old, searching: true, errors: [] }));
-      service.search(text).then(({ results, errors }) => {
-        if (seq.current !== n) return;
-        setState({ searching: false, searched: true, results, errors });
-      }).catch((error2) => {
-        if (seq.current !== n) return;
-        setState({ searching: false, searched: true, results: [], errors: [{ source: "", sourceName: "", message: error2.message }] });
-      });
+    const [dialog, setDialog] = (0, useState)({ kind: "query" });
+    const [showTransfers, setShowTransfers] = useState(false);
+    const [transfer, setTransfer] = useState(null);
+    const [transferError, setTransferError] = useState("");
+    const canTransfer = Torrents.available;
+    useEffect(() => {
+      if (!showTransfers || !canTransfer) return undefined;
+      const refresh = () => setTransfer(Torrents.snapshot());
+      refresh();
+      const timer = setInterval(refresh, 750);
+      return () => clearInterval(timer);
+    }, [showTransfers, canTransfer]);
+    const command = (action, value) => {
+      setTransferError("");
+      try {
+        Torrents[action](value);
+        setTransfer(Torrents.snapshot());
+      } catch (error) {
+        setTransferError(error.message);
+      }
+    };
+    const addMagnet = (magnet) => {
+      Torrents.add(String(magnet).trim());
+      setTransfer(Torrents.snapshot());
+      setTransferError("");
+      setDialog(null);
+      setShowTransfers(true);
+    };
+    const active = (0, useRef)(null);
+    (0, useEffect)(() => () => active.current?.cancel(), []);
+    const run = async (text) => {
+      active.current?.cancel();
+      const request = cancellation();
+      active.current = request;
+      setState({ searching: true, searched: false, results: [], errors: [] });
+      try {
+        const { results, errors } = await service.search(text, { signal: request.signal });
+        if (!request.signal.aborted) setState({ searching: false, searched: true, results, errors });
+      } catch (error2) {
+        if (!request.signal.aborted) setState({ searching: false, searched: true, results: [], errors: [{ message: error2.message }] });
+      } finally {
+        if (active.current === request) active.current = null;
+      }
     };
     const submit = (value) => {
       const text = String(value ?? "").trim();
@@ -100,6 +170,18 @@ import { FocusScope, Http, ScrollView, Text, View, useIsFocused } from '@ps5-rea
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 34, fontWeight: 600, color: "#f2f2f3" }, children: t2("torrents.title") }),
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: "#8a8a94", lineHeight: 28 }, children: t2("torrents.lead") })
       ] }),
+      canTransfer ? (
+        <View style={{ flexDirection: "row", gap: 14 }}>
+          <Button2 label={t2(showTransfers ? "hints.search" : "torrents.transfer.title")} onPress={() => {
+            if (!showTransfers && !Torrents.snapshot().busy) command("open");
+            setShowTransfers(!showTransfers);
+          }} />
+          <Button2 label={t2("torrents.transfer.magnet")} variant="outline" onPress={() => setDialog({ kind: "inputMagnet" })} />
+        </View>
+      ) : null,
+      showTransfers ? (
+        <TransferQueue snapshot={transfer} error={transferError} command={command} />
+      ) : [
       /* @__PURE__ */ (0, jsx)(View, {
         focusKey: "torrents:query",
         autoFocus: true,
@@ -117,17 +199,41 @@ import { FocusScope, Http, ScrollView, Text, View, useIsFocused } from '@ps5-rea
       ] }) : null,
       /* @__PURE__ */ (0, jsx)(ScrollView, { style: { flex: 1 }, children: /* @__PURE__ */ (0, jsxs)(View, { style: { gap: 10, paddingBottom: 24 }, children: [
         ...state.results.map((result) => /* @__PURE__ */ (0, jsx)(ResultRow, { result, onPress: () => setDialog({ kind: "magnet", result }) }, result.hash)),
-        state.searched && !state.searching && !state.results.length ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: "#8a8a94", lineHeight: 30 }, children: t2("torrents.empty") }) : null,
+        state.searched && !state.results.length && !state.errors.length ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: "#8a8a94", lineHeight: 30 }, children: t2("torrents.empty") }) : null,
         ...state.errors.map((failure, index) => /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 18, color: colors.warn, lineHeight: 26 }, children: failure.sourceName ? t2("torrents.sourceFailed", { source: failure.sourceName, message: failure.message }) : failure.message }, `error:${index}`))
       ] }) }),
+      ],
       dialog?.kind === "query" ? /* @__PURE__ */ (0, jsx)(URLDialog, {
         title: t2("torrents.search.title"),
         detail: t2("torrents.search.body"),
         initial: query,
+        search: true,
+        confirm: t2("hints.search"),
         submit,
         onClose: () => setDialog(null)
       }) : null,
-      dialog?.kind === "magnet" ? /* @__PURE__ */ (0, jsx)(MagnetDialog, { result: dialog.result, onClose: () => setDialog(null) }) : null
+      dialog?.kind === "inputMagnet" ? (
+        <URLDialog
+          title={t2("torrents.transfer.magnet")}
+          detail={t2("torrents.transfer.magnetHelp")}
+          initial="magnet:?xt=urn:btih:"
+          confirm={t2("torrents.transfer.add")}
+          submit={addMagnet}
+          onClose={() => setDialog(null)}
+        />
+      ) : null,
+      dialog?.kind === "magnet" ? /* @__PURE__ */ (0, jsx)(MagnetDialog, {
+        result: dialog.result, onAdd: canTransfer ? () => {
+          try {
+            addMagnet(dialog.result.magnet);
+          } catch (error) {
+            setTransferError(error.message);
+            setDialog(null);
+            setShowTransfers(true);
+          }
+        } : null,
+        onClose: () => setDialog(null)
+      }) : null
     ] });
   }
 

@@ -5,6 +5,10 @@
 #include "app_config.hpp"
 #include "removals.hpp"
 #include "text_shaper.hpp"
+#if defined(PROSPERO) && PS5_REACT_TORRENTS
+#include "network.hpp"
+#include "torrent_engine.hpp"
+#endif
 
 #ifndef PS5_REACT_HEADLESS
 extern "C" {
@@ -596,6 +600,61 @@ constexpr Function kPower[] = {{"keepAwake", power_keep_awake, 1}};
 constexpr Function kDisplay[] = {{"refreshRate", display_refresh_rate, 0}, {"setRefreshRate", display_set_refresh_rate, 1}};
 constexpr Function kText[] = {{"setLanguage", text_set_language, 1}};
 constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {"exit", request_exit, 1}};
+#if defined(PROSPERO) && PS5_REACT_TORRENTS
+JSValue torrent_submit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  using torrent_engine::Action;
+  int32_t command = -1;
+  if (argc < 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(ctx, &command, argv[0]) || command < 0 || command > 3)
+    return JS_ThrowTypeError(ctx, "torrent.submit: invalid command");
+  if (!network::running())
+    return JS_ThrowPlainError(ctx, "torrent.submit: networking is not ready");
+  std::string value;
+  if (command != 0) {
+    size_t size = 0;
+    if (argc < 2 || !JS_IsString(argv[1]))
+      return JS_ThrowTypeError(ctx, "torrent.submit: expected a magnet or hash");
+    const char* bytes = JS_ToCStringLen(ctx, &size, argv[1]);
+    if (!bytes) return JS_EXCEPTION;
+    const bool valid = size <= 4096 && !std::memchr(bytes, '\0', size);
+    if (valid) value.assign(bytes, size);
+    JS_FreeCString(ctx, bytes);
+    if (!valid) return JS_ThrowTypeError(ctx, "torrent.submit: invalid magnet or hash");
+  }
+  constexpr char path[] = "/data/ps5-react/" PS5_REACT_TITLE "/torrents";
+  char resolved[PATH_MAX];
+  if (!host::resolve_path(path, resolved, sizeof resolved))
+    return JS_ThrowPlainError(ctx, "torrent.submit %s: path is not accessible", path);
+  std::string error;
+  if (!torrent_engine::submit(static_cast<Action>(command), std::move(value), resolved, network::ca_path(), error))
+    return JS_ThrowPlainError(ctx, "torrent.submit: %s", error.c_str());
+  return JS_UNDEFINED;
+}
+
+JSValue torrent_snapshot(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  const auto state = torrent_engine::snapshot();
+  JSValue result = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, result, "busy", JS_NewBool(ctx, state.busy));
+  JS_SetPropertyStr(ctx, result, "error", JS_NewString(ctx, state.error.c_str()));
+  JS_SetPropertyStr(ctx, result, "json", JS_NewStringLen(ctx, state.json.data(), state.json.size()));
+  return result;
+}
+#else
+JSValue torrent_unavailable(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  return JS_ThrowPlainError(ctx, "torrent: this host has no embedded BitTorrent engine");
+}
+#endif
+JSValue torrent_api(JSContext* ctx) {
+#if defined(PROSPERO) && PS5_REACT_TORRENTS
+  constexpr Function methods[] = {{"submit", torrent_submit, 2}, {"snapshot", torrent_snapshot, 0}};
+  constexpr bool available = true;
+#else
+  constexpr Function methods[] = {{"submit", torrent_unavailable, 2}, {"snapshot", torrent_unavailable, 0}};
+  constexpr bool available = false;
+#endif
+  JSValue api = namespace_object(ctx, "torrent", methods);
+  JS_SetPropertyStr(ctx, api, "available", JS_NewBool(ctx, available));
+  return api;
+}
 } // namespace
 
 void ps5_react_install_host_api(JSContext* ctx) {
@@ -621,6 +680,7 @@ void ps5_react_install_host_api(JSContext* ctx) {
   JS_SetPropertyStr(ctx, api, "display", namespace_object(ctx, "display", kDisplay));
   JS_SetPropertyStr(ctx, api, "text", namespace_object(ctx, "text", kText));
   JS_SetPropertyStr(ctx, api, "network", ps5_react_network_api(ctx));
+  JS_SetPropertyStr(ctx, api, "torrent", torrent_api(ctx));
   JS_SetPropertyStr(ctx, api, "archives", ps5_react_archive_api(ctx));
   JS_SetPropertyStr(ctx, api, "inspections", ps5_react_inspection_api(ctx));
   JS_SetPropertyStr(ctx, api, "packages", ps5_react_package_api(ctx));

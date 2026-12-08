@@ -43,7 +43,7 @@ import { games, twins } from './data/catalog.js';
     if (screen2.name === "files") return /* @__PURE__ */ (0, jsx)(FilesScreen, { onBack: pop });
     if (screen2.name === "settings") return /* @__PURE__ */ (0, jsx)(SettingsScreen, { onBack: pop, initialPage: screen2.page });
     if (screen2.name === "favorites") return /* @__PURE__ */ (0, jsx)(FavoritesScreen, { onBack: pop, onBrowse: () => showLibrary(NO_FILTERS, "newest", "spotlight:cta", "discover") });
-    if (screen2.name === "torrents") return /* @__PURE__ */ (0, jsx)(TorrentsScreen, { onBack: pop });
+    if (screen2.name === "torrents") return /* @__PURE__ */ (0, jsx)(TorrentsScreen, {});
     return /* @__PURE__ */ (0, jsx)(SearchScreen, { onBack: pop, onOpenGame: openCard });
   }
   // The store front stays mounted under every other screen; while hidden it lets its images go (the

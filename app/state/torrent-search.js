@@ -1,6 +1,6 @@
 // ../pub-game-store/native/state/torrent-search.js
-// Torrent search that lives inside the app: every source answers a plain HTTPS request, and the
-// magnet is assembled here from the hash. Nothing outside the console takes part.
+// The app queries public sources directly over HTTPS and assembles magnets locally, without a
+// separate search server or torrent client.
 
 // The open trackers a found hash joins; any client that takes the magnet announces to these.
 var TRACKERS = [
@@ -28,13 +28,18 @@ function speedClass(seeds) {
 }
 
 var ZERO_HASH = "0".repeat(40);
+var PLAYSTATION_CATEGORY = 403;
+var PS4_OR_PS5 = /(?:^|[^a-z0-9])(?:ps[ ._-]*[45]|play[ ._-]*station[ ._-]*[45]|(?:cusa|ppsa)[0-9]{5})(?=$|[^a-z0-9])/i;
+var PC_RELEASE = /(?:^|[^a-zа-яё0-9])(?:pc|windows|win(?:32|64)|steam|gog|fitgirl|dodi|shadps4|rpcs[345]|r[ ._-]*g[ ._-]*mechanics|р[ ._-]*г[ ._-]*механик[аи]?)(?=$|[^a-zа-яё0-9])/i;
 
 // One apibay entry, or null for the "No results returned" sentinel and anything malformed.
 function apibayEntry(entry, source) {
+  // Some mirrors ignore the category parameter, and PlayStation groups all generations.
+  if (String(entry?.category ?? "") !== String(PLAYSTATION_CATEGORY)) return null;
+  const title = String(entry?.name ?? "").trim();
+  if (!PS4_OR_PS5.test(title) || PC_RELEASE.test(title)) return null;
   const hash = String(entry?.info_hash ?? "").toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(hash) || hash === ZERO_HASH) return null;
-  const title = String(entry?.name ?? "").trim();
-  if (!title) return null;
   const id = String(entry?.id ?? "");
   return {
     hash,
@@ -60,16 +65,19 @@ function createApibaySource({ http, baseUrls = APIBAY } = {}) {
   async function search(query, { signal } = {}) {
     let failure = null;
     for (const base of baseUrls) {
+      if (signal?.aborted) throw new Error("Cancelled.");
       try {
-        const response = await http.request(`${base}/q.php?q=${encodeURIComponent(query)}`, {
+        const response = await http.request(`${base}/q.php?q=${encodeURIComponent(query)}&cat=${PLAYSTATION_CATEGORY}`, {
           signal,
           maxBytes: 4 * 1024 * 1024,
           headers: { Accept: "application/json" }
         });
         if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
         const body = await response.json();
-        return (Array.isArray(body) ? body : []).map((entry) => apibayEntry(entry, source)).filter(Boolean);
+        if (!Array.isArray(body)) throw new Error("Invalid response from The Pirate Bay.");
+        return body.map((entry) => apibayEntry(entry, source)).filter(Boolean);
       } catch (error2) {
+        if (signal?.aborted) throw error2;
         failure = error2;
       }
     }
@@ -86,7 +94,11 @@ function createTorrentSearch({ sources }) {
   async function search(query, { signal } = {}) {
     const text = String(query ?? "").trim();
     if (!text) return { results: [], errors: [] };
-    const settled = await Promise.allSettled(list.map((source) => source.search(text, { signal })));
+    const settled = await Promise.allSettled(list.map(async (source) => {
+      const results = await source.search(text, { signal });
+      if (!Array.isArray(results)) throw new Error("Invalid search results.");
+      return results;
+    }));
     const byHash = /* @__PURE__ */ new Map();
     const errors = [];
     settled.forEach((outcome, index) => {

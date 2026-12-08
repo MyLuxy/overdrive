@@ -1,5 +1,12 @@
 # Changelog
 
+## Experimental Overdrive Torrent branch
+
+- Add an opt-in, in-title Transmission 4.1.4 engine and a controller-operated
+  torrent queue. The title can add a magnet paused, show metadata and byte
+  progress, and pause or resume a transfer. The separate title restores jobs
+  paused and does not start a Transmission daemon, web UI, or control socket.
+
 ## 1.1.5
 
 - Restore background download parallelism and the native 64-connection budget,
