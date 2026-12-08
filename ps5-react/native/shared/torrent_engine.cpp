@@ -3,6 +3,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h>
+#include <libtransmission/utils.h>
 #include <libtransmission/variant.h>
 #include <chrono>
 #include <condition_variable>
@@ -139,6 +140,7 @@ void* run(void*) {
     if (!ca.empty()) setenv("CURL_CA_BUNDLE", ca.c_str(), 1);
     unsetenv("TR_CURL_SSL_NO_VERIFY");
     unsetenv("TR_CURL_PROXY_SSL_NO_VERIFY");
+    tr_lib_init();
     auto settings = tr_sessionGetDefaultSettings();
     auto& opts = *settings.get_if<tr_variant::Map>();
     opts.insert_or_assign(TR_KEY_rpc_enabled, false);

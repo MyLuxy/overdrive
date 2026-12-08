@@ -48,7 +48,7 @@ def main(driver, seed_binary):
         piece, name = 1 << 16, "fixture.bin"
         expected = "744d52c85b29243d22649f7adba48e2284a0a2ee854db815c9c9b5b8426de618"
         assert sha256(data).hexdigest() == expected
-        info = {b"name": name.encode(), b"length": len(data), b"piece length": piece, b"private": 1,
+        info = {b"name": name.encode(), b"length": len(data), b"piece length": piece,
                 b"pieces": b"".join(sha1(data[i:i + piece]).digest() for i in range(0, len(data), piece))}
         digest = sha1(bencode(info)).hexdigest()
         peer_port, rpc_port = free_port(), free_port()
@@ -57,6 +57,7 @@ def main(driver, seed_binary):
 
         class Tracker(BaseHTTPRequestHandler):
             hits = 0
+            ports = set()
 
             def log_message(self, *_):
                 pass
@@ -68,6 +69,7 @@ def main(driver, seed_binary):
                     return
                 Tracker.hits += 1
                 port = int(parse_qs(request.query)["port"][0])
+                Tracker.ports.add(port)
                 peer = b"" if port == peer_port else socket.inet_aton("192.0.2.1") + struct.pack("!H", peer_port)
                 body = bencode({b"interval": 1, b"min interval": 1, b"peers": peer})
                 self.send_response(200)
@@ -175,6 +177,14 @@ def main(driver, seed_binary):
                   f"restart at {restored['percent_done']:.1%}, resume, {len(data)} bytes, SHA-256 {expected}; "
                   f"{Tracker.hits} tracker requests")
             quit_dest()
+        except Exception:
+            print(f"Tracker hits: {Tracker.hits}; announced peer ports: {Tracker.ports}; seed port: {peer_port}", flush=True)
+            if dest is not None and dest.poll() is None:
+                print("Embedded queue:", rows(), flush=True)
+            if seed.poll() is None:
+                print("Seed:", seed_rpc("torrent-get", ids=[digest], fields=[
+                    "status", "percentDone", "peersConnected", "rateUpload", "trackerStats"]), flush=True)
+            raise
         finally:
             for process in (dest, seed):
                 if process is not None and process.poll() is None:
