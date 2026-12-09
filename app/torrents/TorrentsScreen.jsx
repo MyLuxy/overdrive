@@ -12,7 +12,6 @@ import { createApibaySource, createTorrentSearch, speedClass } from '../state/to
 import { Button2 } from '../ui/Button.jsx';
 import { FocusRing } from '../ui/FocusRing.jsx';
 import { Icon } from '../ui/Icon.jsx';
-import { QRCode } from '../ui/QRCode.jsx';
 import { Spinner } from '../ui/Spinner.jsx';
 import { colors } from '../ui/colors.js';
 import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/core';
@@ -48,20 +47,50 @@ import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/c
     });
   }
 
-  function MagnetDialog({ result, onAdd, onClose }) {
-    const t2 = useT();
-    return /* @__PURE__ */ (0, jsx)(FocusScope, { trap: true, autoFocus: true, onBack: () => {
-      onClose();
-      return true;
-    }, children: /* @__PURE__ */ (0, jsx)(View, { style: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 50, alignItems: "center", justifyContent: "center", backgroundColor: "#000000f2" }, children: /* @__PURE__ */ (0, jsxs)(View, { style: { width: 1000, gap: 22, borderRadius: 18, borderWidth: 2, borderColor: "#2a2a2f", backgroundColor: "#17171a", padding: 48, alignItems: "center" }, children: [
-      /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 34, color: "#f2f2f3", lineHeight: 44 }, children: t2("torrents.magnet.title") }),
-      /* @__PURE__ */ (0, jsx)(Text, { style: { width: 900, fontFamily: "Inter-Regular", fontSize: 23, fontWeight: 600, color: "#f2f2f3", numberOfLines: 2, ellipsizeMode: "tail", textAlign: "center", lineHeight: 32 }, children: result.title }),
-      /* @__PURE__ */ (0, jsx)(QRCode, { text: result.magnet, size: 340 }),
-      /* @__PURE__ */ (0, jsx)(Text, { style: { width: 900, fontFamily: "Inter-Regular", fontSize: 16, color: "#8a8a94", numberOfLines: 4, ellipsizeMode: "tail", textAlign: "center", lineHeight: 22 }, children: result.magnet }),
-      /* @__PURE__ */ (0, jsx)(Text, { style: { width: 900, fontFamily: "Inter-Regular", fontSize: 21, color: "#a3a3ab", textAlign: "center", lineHeight: 30 }, children: t2("torrents.magnet.body") }),
-      onAdd ? (0, jsx)(Button2, { label: t2("torrents.transfer.add"), onPress: onAdd }) : null,
-      /* @__PURE__ */ (0, jsx)(Button2, { label: t2("torrents.close"), onPress: onClose })
-    ] }) }) });
+  function PreviewDialog({ title, preview, error, pending, canTransfer, onDownload, onRetry, onClose }) {
+    const t = useT();
+    const [page, setPage] = useState(0);
+    const ready = preview?.status === "ready";
+    const count = preview?.files?.length ?? 0;
+    const pageSize = 8, pages = Math.ceil(count / pageSize);
+    const message = !canTransfer ? t("torrents.preview.unavailable") : error
+      || (pending ? t("torrents.transfer.busy") : !ready ? t(`torrents.preview.${preview?.status ?? "loading"}`) : "");
+    return (
+      <FocusScope trap autoFocus onBack={() => { if (!pending) onClose(); return true; }}>
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 50, alignItems: "center", justifyContent: "center", backgroundColor: "#000000f2" }}>
+          <View style={{ width: 1100, gap: 16, borderRadius: 18, borderWidth: 2, borderColor: "#2a2a2f", backgroundColor: "#17171a", padding: 36 }}>
+            <Text style={[META, { fontSize: 30, color: "#f2f2f3" }]}>{t("torrents.preview.title")}</Text>
+            {title || ready ? <Text style={[META, { fontSize: 23, color: "#f2f2f3", numberOfLines: 2 }]}>{title || preview.name}</Text> : null}
+            {message ? <Text style={[META, { numberOfLines: 3 }]}>{message}</Text> : null}
+            {ready ? (
+              <View style={{ gap: 12 }}>
+                <Text style={META}>{t("torrents.preview.summary", { count, size: formatBytes(preview.total_size) })}</Text>
+                {preview.files.slice(page * pageSize, (page + 1) * pageSize).map((file, index) => (
+                  <View key={page * pageSize + index} style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+                    <Text style={[META, { flex: 1, color: "#f2f2f3", numberOfLines: 2 }]}>{file.name}</Text>
+                    <Text style={META}>{formatBytes(file.length)}</Text>
+                  </View>
+                ))}
+                {pages > 1 ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+                    {page > 0 ? <Button2 label={t("torrents.preview.previous")} onPress={() => setPage(page - 1)} /> : null}
+                    <Text style={META}>{page + 1} / {pages}</Text>
+                    {page + 1 < pages ? <Button2 label={t("torrents.preview.next")} onPress={() => setPage(page + 1)} /> : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 14 }}>
+              <Button2 focusKey="torrents:preview:close" label={t("torrents.close")} onPress={() => { if (!pending) onClose(); }} />
+              {ready && !pending ? <Button2 focusKey="torrents:preview:download" variant="primary" label={t("torrents.preview.download")} onPress={() => onDownload(preview.hash_string)} /> : null}
+              {!ready && canTransfer && (error || ["timeout", "too_large"].includes(preview?.status)) ? (
+                <Button2 label={t("update.retry")} onPress={() => { setPage(0); onRetry(); }} />
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </FocusScope>
+    );
   }
 
   function TransferQueue({ snapshot, error, command }) {
@@ -119,14 +148,45 @@ import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/c
     const [showTransfers, setShowTransfers] = useState(false);
     const [transfer, setTransfer] = useState(null);
     const [transferError, setTransferError] = useState("");
+    const [preview, setPreview] = useState(null);
+    const [previewError, setPreviewError] = useState("");
+    const previewActive = useRef(false);
+    const approving = useRef(false);
+    const [pending, setPending] = useState(false);
     const canTransfer = Torrents.available;
     useEffect(() => {
-      if (!showTransfers || !canTransfer) return undefined;
+      if (!showTransfers || !canTransfer || dialog?.kind === "preview") return undefined;
       const refresh = () => setTransfer(Torrents.snapshot());
       refresh();
       const timer = setInterval(refresh, 750);
       return () => clearInterval(timer);
-    }, [showTransfers, canTransfer]);
+    }, [showTransfers, canTransfer, dialog?.kind]);
+    useEffect(() => {
+      if (!canTransfer || dialog?.kind !== "preview") return undefined;
+      function refresh() {
+        if (!previewActive.current) return;
+        const state = Torrents.snapshot();
+        if (state.busy) return;
+        setPreview(state.preview);
+        setPreviewError(state.error);
+        if (approving.current) {
+          approving.current = false;
+          setPending(false);
+          if (!state.error) {
+            previewActive.current = false;
+            setTransfer(state);
+            setTransferError("");
+            setDialog(null);
+            setShowTransfers(true);
+          }
+        }
+      }
+      const timer = setInterval(refresh, 750);
+      return () => clearInterval(timer);
+    }, [canTransfer, dialog?.kind]);
+    useEffect(() => () => {
+      if (previewActive.current && !approving.current) Torrents.cancelPreview();
+    }, []);
     const command = (action, value) => {
       setTransferError("");
       try {
@@ -136,12 +196,39 @@ import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/c
         setTransferError(error.message);
       }
     };
-    const addMagnet = (magnet) => {
-      Torrents.add(String(magnet).trim());
-      setTransfer(Torrents.snapshot());
-      setTransferError("");
+    const startPreview = (magnet, title = "") => {
+      const link = String(magnet).trim();
+      if (canTransfer) {
+        Torrents.preview(link);
+        previewActive.current = true;
+      }
+      setPreview(null);
+      setPreviewError("");
+      setDialog({ kind: "preview", link, title });
+    };
+    const selectResult = (result) => {
+      try { startPreview(result.magnet, result.title); }
+      catch (error) {
+        setPreview(null);
+        setPreviewError(error.message);
+        setDialog({ kind: "preview", link: result.magnet, title: result.title });
+      }
+    };
+    const closePreview = () => {
+      if (previewActive.current) Torrents.cancelPreview();
+      previewActive.current = false;
       setDialog(null);
-      setShowTransfers(true);
+    };
+    const downloadPreview = (hash) => {
+      if (approving.current) return;
+      try {
+        Torrents.downloadPreview(hash);
+        approving.current = true;
+        setPending(true);
+        setPreviewError("");
+      } catch (error) {
+        setPreviewError(error.message);
+      }
     };
     const active = (0, useRef)(null);
     (0, useEffect)(() => () => active.current?.cancel(), []);
@@ -198,7 +285,7 @@ import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/c
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: "#8a8a94" }, children: t2("torrents.searching") })
       ] }) : null,
       /* @__PURE__ */ (0, jsx)(ScrollView, { style: { flex: 1 }, children: /* @__PURE__ */ (0, jsxs)(View, { style: { gap: 10, paddingBottom: 24 }, children: [
-        ...state.results.map((result) => /* @__PURE__ */ (0, jsx)(ResultRow, { result, onPress: () => setDialog({ kind: "magnet", result }) }, result.hash)),
+        ...state.results.map((result) => /* @__PURE__ */ (0, jsx)(ResultRow, { result, onPress: () => selectResult(result) }, result.hash)),
         state.searched && !state.results.length && !state.errors.length ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: "#8a8a94", lineHeight: 30 }, children: t2("torrents.empty") }) : null,
         ...state.errors.map((failure, index) => /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 18, color: colors.warn, lineHeight: 26 }, children: failure.sourceName ? t2("torrents.sourceFailed", { source: failure.sourceName, message: failure.message }) : failure.message }, `error:${index}`))
       ] }) }),
@@ -217,23 +304,23 @@ import { FocusScope, Http, ScrollView, Text, Torrents, View } from '@ps5-react/c
           title={t2("torrents.transfer.magnet")}
           detail={t2("torrents.transfer.magnetHelp")}
           initial="magnet:?xt=urn:btih:"
-          confirm={t2("torrents.transfer.add")}
-          submit={addMagnet}
-          onClose={() => setDialog(null)}
+          confirm={t2("torrents.preview.title")}
+          submit={startPreview}
+          onClose={() => setDialog((current) => current?.kind === "inputMagnet" ? null : current)}
         />
       ) : null,
-      dialog?.kind === "magnet" ? /* @__PURE__ */ (0, jsx)(MagnetDialog, {
-        result: dialog.result, onAdd: canTransfer ? () => {
-          try {
-            addMagnet(dialog.result.magnet);
-          } catch (error) {
-            setTransferError(error.message);
-            setDialog(null);
-            setShowTransfers(true);
-          }
-        } : null,
-        onClose: () => setDialog(null)
-      }) : null
+      dialog?.kind === "preview" ? (
+        <PreviewDialog
+          title={dialog.title}
+          preview={preview}
+          error={previewError}
+          pending={pending}
+          canTransfer={canTransfer}
+          onDownload={downloadPreview}
+          onRetry={() => selectResult({ magnet: dialog.link, title: dialog.title })}
+          onClose={closePreview}
+        />
+      ) : null
     ] });
   }
 

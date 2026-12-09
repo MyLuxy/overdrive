@@ -3,12 +3,13 @@
 #include <string>
 
 namespace torrent_engine {
-enum class Action { Open, Add, Pause, Resume };
+enum class Action { Open, Add, Pause, Resume, Preview, CancelPreview, DownloadPreview };
 
 struct Snapshot {
   bool busy = false;
   std::string error;
   std::string json = "{\"result\":{\"torrents\":[]}}";
+  std::string preview = "null";
 };
 
 bool submit(Action action, std::string value, std::string root, std::string ca, std::string& error);

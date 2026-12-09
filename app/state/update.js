@@ -9,7 +9,7 @@ import { createUpdater } from './updater.js';
 import { VERSION } from '../version.js';
 import { Archives, Downloads, FileSystem, Http, Platform } from '@ps5-react/core';
 
-  var TITLE = "PPSA99069";
+  var TITLE = "PPSA99070";
   // Not overridable by a file: an older Overdrive leaves `overdrive/update-feed` in the data
   // directory naming its own releases repository, which no longer exists — every install upgraded
   // in place then asked a dead feed for updates instead of this one (issue #122).

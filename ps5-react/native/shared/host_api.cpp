@@ -604,12 +604,13 @@ constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {
 JSValue torrent_submit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   using torrent_engine::Action;
   int32_t command = -1;
-  if (argc < 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(ctx, &command, argv[0]) || command < 0 || command > 3)
+  if (argc < 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(ctx, &command, argv[0]) ||
+      command < 0 || command > static_cast<int>(Action::DownloadPreview))
     return JS_ThrowTypeError(ctx, "torrent.submit: invalid command");
   if (!network::running())
     return JS_ThrowPlainError(ctx, "torrent.submit: networking is not ready");
   std::string value;
-  if (command != 0) {
+  if (command != static_cast<int>(Action::Open) && command != static_cast<int>(Action::CancelPreview)) {
     size_t size = 0;
     if (argc < 2 || !JS_IsString(argv[1]))
       return JS_ThrowTypeError(ctx, "torrent.submit: expected a magnet or hash");
@@ -636,6 +637,7 @@ JSValue torrent_snapshot(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   JS_SetPropertyStr(ctx, result, "busy", JS_NewBool(ctx, state.busy));
   JS_SetPropertyStr(ctx, result, "error", JS_NewString(ctx, state.error.c_str()));
   JS_SetPropertyStr(ctx, result, "json", JS_NewStringLen(ctx, state.json.data(), state.json.size()));
+  JS_SetPropertyStr(ctx, result, "preview", JS_NewStringLen(ctx, state.preview.data(), state.preview.size()));
   return result;
 }
 #else

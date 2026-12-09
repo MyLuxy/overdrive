@@ -29,9 +29,12 @@ export const Torrents = Object.freeze({
   add(magnet) { torrentHost().submit(1, magnet); },
   pause(hash) { torrentHost().submit(2, hash); },
   resume(hash) { torrentHost().submit(3, hash); },
+  preview(magnet) { torrentHost().submit(4, magnet); },
+  cancelPreview() { torrentHost().submit(5); },
+  downloadPreview(hash) { torrentHost().submit(6, hash); },
   snapshot() {
-    const {busy, error, json} = torrentHost().snapshot();
-    return {busy, error, torrents: JSON.parse(json).result.torrents};
+    const {busy, error, json, preview} = torrentHost().snapshot();
+    return {busy, error, torrents: JSON.parse(json).result.torrents, preview: JSON.parse(preview ?? 'null')};
   },
 });
 

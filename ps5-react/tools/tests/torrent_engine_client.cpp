@@ -18,11 +18,18 @@ int main(int argc, char** argv) {
       std::cout << torrent_engine::snapshot().json << std::endl;
       continue;
     }
+    if (word == "files") {
+      std::cout << torrent_engine::snapshot().preview << std::endl;
+      continue;
+    }
     Action action;
     if (word == "open") action = Action::Open;
     else if (word == "add") action = Action::Add;
     else if (word == "pause") action = Action::Pause;
     else if (word == "resume") action = Action::Resume;
+    else if (word == "preview") action = Action::Preview;
+    else if (word == "cancel") action = Action::CancelPreview;
+    else if (word == "download") action = Action::DownloadPreview;
     else return 2;
     auto value = word.size() < line.size() ? line.substr(word.size() + 1) : std::string();
     std::string error;

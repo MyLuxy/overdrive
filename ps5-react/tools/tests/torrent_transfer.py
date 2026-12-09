@@ -23,6 +23,8 @@ def bencode(value):
         return str(len(value)).encode() + b":" + value
     if isinstance(value, int):
         return f"i{value}e".encode()
+    if isinstance(value, list):
+        return b"l" + b"".join(map(bencode, value)) + b"e"
     return b"d" + b"".join(bencode(k) + bencode(value[k]) for k in sorted(value)) + b"e"
 
 
@@ -46,10 +48,14 @@ def main(driver, seed_binary):
         root = Path(temp)
         data = shake_256(b"Overdrive BitTorrent test fixture").digest(4 << 20)
         piece, name = 1 << 16, "fixture.bin"
+        folder, note = "preview-fixture", b"Independent nested test file.\n"
+        payload = data + note
         expected = "744d52c85b29243d22649f7adba48e2284a0a2ee854db815c9c9b5b8426de618"
         assert sha256(data).hexdigest() == expected
-        info = {b"name": name.encode(), b"length": len(data), b"piece length": piece,
-                b"pieces": b"".join(sha1(data[i:i + piece]).digest() for i in range(0, len(data), piece))}
+        info = {b"name": folder.encode(), b"piece length": piece,
+                b"pieces": b"".join(sha1(payload[i:i + piece]).digest() for i in range(0, len(payload), piece)),
+                b"files": [{b"path": [name.encode()], b"length": len(data)},
+                           {b"path": [b"extras", b"release.txt"], b"length": len(note)}]}
         digest = sha1(bencode(info)).hexdigest()
         second = sha1(b"Overdrive queued torrent test fixture").hexdigest()
         peer_port, rpc_port = free_port(), free_port()
@@ -84,8 +90,9 @@ def main(driver, seed_binary):
         metainfo = base64.b64encode(bencode({b"announce": announce.encode(), b"info": info})).decode()
         magnet = f"magnet:?xt=urn:btih:{digest}&tr={quote(announce, safe='')}"
         seed_files = root / "seed-files"
-        seed_files.mkdir()
-        (seed_files / name).write_bytes(data)
+        (seed_files / folder / "extras").mkdir(parents=True)
+        (seed_files / folder / name).write_bytes(data)
+        (seed_files / folder / "extras/release.txt").write_bytes(note)
         with (root / "seed.log").open("wb") as log:
             seed = subprocess.Popen([seed_binary, "-f", "-g", str(root / "seed-conf"), "-w", str(seed_files),
                                      "-r", "127.0.0.1", "-p", str(rpc_port), "-P", str(peer_port),
@@ -151,13 +158,43 @@ def main(driver, seed_binary):
             assert command("add file:///etc/passwd").startswith("error:")
             assert command("open") == "ok"
             assert rows() == []
-            assert command("add " + magnet) == "ok"
-            assert command("add " + magnet) == "ok"
-            assert len(rows()) == 1 and row()["status"] == 0
+            assert command("download " + digest).startswith("error:")
             assert command("add magnet:?xt=urn:btih:" + second) == "ok"
+            assert command("add magnet:?xt=urn:btih:" + second) == "ok"
+            assert len(rows()) == 1 and row(second)["status"] == 0
+            assert command("preview magnet:?xt=urn:btih:" + second) == "ok"
+            assert json.loads(command("files")) == {"status": "loading"}
+            assert command("cancel") == "ok"
+            assert json.loads(command("files")) is None
+            assert command("download " + second).startswith("error:")
+
+            def ready_files():
+                result = json.loads(command("files"))
+                return result if result and result["status"] == "ready" else None
+
+            assert command("preview " + magnet) == "ok"
+            view = until(ready_files, "metadata-only preview", timeout=65)
+            assert view["hash_string"] == digest
+            assert view["total_size"] == len(payload)
+            assert view["files"] == [{"name": f"{folder}/{name}", "length": len(data)},
+                                     {"name": f"{folder}/extras/release.txt", "length": len(note)}], view
+            time.sleep(2)
+            assert not row()
+            assert not (root / "dest/files" / digest).exists()
+            seeded = seed_rpc("torrent-get", ids=[digest], fields=["uploadedEver"])["torrents"][0]
+            assert seeded["uploadedEver"] == 0, seeded
+            assert command("cancel") == "ok"
+            assert json.loads(command("files")) is None
+            assert command("download " + digest).startswith("error:")
+            assert not row()
+            assert not list((root / "dest/preview").rglob("*.torrent"))
+            assert command("preview " + magnet) == "ok"
+            assert until(ready_files, "reopened preview", timeout=65) == view
+            assert command("download " + second).startswith("error:")
             with socket.socket() as sock:
                 assert sock.connect_ex(("127.0.0.1", 9091)) != 0
-            assert command("resume " + digest) == "ok"
+            assert command("download " + digest) == "ok"
+            assert json.loads(command("files")) is None
             until(lambda: row().get("status") == 4, "active first torrent")
             assert command("resume " + second) == "ok"
             until(lambda: row(second).get("status") == 3, "second torrent waiting for its slot")
@@ -182,8 +219,11 @@ def main(driver, seed_binary):
             assert restored["status"] == 0 and 0 < restored["percent_done"] < 1, restored
             assert command("resume " + digest) == "ok"
             until(lambda: row().get("percent_done") == 1, "resume to completion", timeout=65)
-            assert sha256((root / "dest/files" / digest / name).read_bytes()).hexdigest() == expected
-            print(f"PASS: paused add, dedup, metadata, pause at {before['percent_done']:.1%}, "
+            downloaded = root / "dest/files" / digest / folder
+            assert sha256((downloaded / name).read_bytes()).hexdigest() == expected
+            assert (downloaded / "extras/release.txt").read_bytes() == note
+            print(f"PASS: cancel loading and ready previews, exact file list, zero payload before approval, approved download, "
+                  f"paused add, dedup, pause at {before['percent_done']:.1%}, "
                   f"restart at {restored['percent_done']:.1%}, resume, {len(data)} bytes, SHA-256 {expected}; "
                   f"{Tracker.hits} tracker requests")
             quit_dest()

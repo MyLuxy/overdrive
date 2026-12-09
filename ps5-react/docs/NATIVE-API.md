@@ -16,15 +16,23 @@ Controller.setLightBar('#38bdf8');
 
 ## Contract
 
-### Embedded transfers (ABI v23)
+### Embedded transfers (ABI v23–24)
 
 `Torrents.available` reports whether the PS5 title was built with `torrents:
 true`. The desktop preview and headless host report false. The four commands
 `open()`, `add(magnet)`, `pause(hash)` and `resume(hash)` submit one job at a
 time; no job runs on the render thread. `snapshot()` returns
-`{busy, error, torrents}` with Transmission 4.1.4 status and progress fields.
+`{busy, error, torrents, preview}` with Transmission 4.1.4 status and progress fields.
 The add command accepts only a BitTorrent v1 magnet with a hexadecimal info
 hash, adds it paused, and cannot specify a local file or download directory.
+
+ABI v24 adds `preview(magnet)`, `cancelPreview()`, and `downloadPreview(hash)`.
+One isolated preview at a time fetches metadata, not file blocks. `preview` in
+the snapshot is null, `{status: 'loading' | 'timeout' | 'too_large'}`, or
+`{status: 'ready', hash_string, name, total_size, files: [{name, length}]}`.
+`downloadPreview` requires the hash of the ready listing and queues that
+torrent using its verified metadata. Canceling the preview does not pause or
+delete an item in the download queue.
 
 The library runs inside the title with no HTTP control port. It stores files
 under the title's `/data/ps5-react/<titleId>/torrents` directory, one folder per
