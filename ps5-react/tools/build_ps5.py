@@ -307,7 +307,16 @@ def main():
         draw.text((48, 225), "React", font=font, fill="white")
         image.save(app / "sce_sys/icon0.png")
     shutil.rmtree(app / "fonts", ignore_errors=True)
-    for relative, source in resource_files(app_dir, config).items():
+    resources = resource_files(app_dir, config)
+    # Drop obsolete loose JSONs/packs when reusing an existing app output folder.
+    for output, sources in config.get("jsonResourcePacks", {}).items():
+        for relative in [output, *sources]:
+            old = (app / relative).resolve()
+            if not old.is_relative_to(app.resolve()) or old == app.resolve():
+                raise ValueError("JSON resource cleanup escaped the package directory")
+            if old.is_dir():
+                shutil.rmtree(old)
+    for relative, source in resources.items():
         target = app / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)

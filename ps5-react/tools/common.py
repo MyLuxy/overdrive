@@ -144,6 +144,9 @@ def resource_files(app, config):
                 raise ValueError(f"Resource would overwrite package infrastructure: {target}")
             if path.is_file(): files[target] = path
             elif not path.is_dir(): raise ValueError(f"Resource is not a regular file: {target}")
+    if config.get("jsonResourcePacks") is not None:
+        from resource_packs import pack_resources
+        files = pack_resources(files, config["jsonResourcePacks"], ROOT / ".build/resource-packs" / app.name)
     return files
 
 def app_config(app, config=None):

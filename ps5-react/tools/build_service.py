@@ -5,7 +5,7 @@ the locale; embedded release metadata and helpers materialize on first use.
 """
 import argparse,hashlib,json,os,subprocess
 from pathlib import Path
-from common import ROOT,DEPS,dependency,digest,run
+from common import ROOT,DEPS,dependency,digest,run,resource_files
 from network_ports import ports
 from ca_bundle import ca_bundle
 
@@ -19,8 +19,10 @@ def build(app_dir,sdk,qjs,payloads,output,env=None,desktop=False):
     bundle=work/'service.js'
     run(['node',repo/'tools/bundle-service.mjs',bundle])
     assets={}
-    for section in ['releases','pages']:
-        for path in sorted((app_dir/'data'/section).glob('*.json')):assets['data/'+section+'/'+path.name]=path
+    config=json.loads((app_dir/'app.json').read_text())
+    for relative,path in resource_files(app_dir,config).items():
+        if relative.as_posix().startswith('data/'):
+            assets[relative.as_posix()]=path
     for path in sorted((app_dir/'i18n/locales').glob('*.json')):
         assets['i18n/locales/'+path.name]=path
     assets['certs/cacert.pem']=ca_bundle()
