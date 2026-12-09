@@ -38,7 +38,7 @@ import { serviceAvailable,serviceClient,createServiceQueue } from './remote-serv
         getKey: torbox, fallback: createSourceResolver({ http: Http }) }) }),
     packages: Packages,
     // On the PS5 the console's Downloads take a package from the helper payload, which outlives the app.
-    helper: Platform.OS === "ps5" && typeof Packages.startHelper === "function" ? createPkgHelper({ packages: Packages, http: Http, fs: FileSystem, dir: "/data/ps5-react/PPSA99058/queue", log: "/data/ps5-react/PPSA99058/pkg-helper.log" }) : null,
+    helper: Platform.OS === "ps5" && typeof Packages.startHelper === "function" ? createPkgHelper({ packages: Packages, http: Http, fs: FileSystem, dir: stateDir, log: `${titleDir()}/pkg-helper.log` }) : null,
     browserCapture: BrowserCapture,
     releasesOf: (id) => getGame(id)?.releases || [],
     archiveAuth: archiveAccount

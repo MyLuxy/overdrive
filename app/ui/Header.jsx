@@ -101,6 +101,15 @@ import { FocusScope, Text, View } from '@ps5-react/core';
             onLayout: track("search"),
             nextFocusDown: down
           }),
+          /* @__PURE__ */ (0, jsx)(NavItem, {
+            focusKey: keyOf("torrents"),
+            icon: "magnet",
+            label: t2("nav.torrents"),
+            current: shown === "torrents",
+            onPress: on.torrents,
+            onLayout: track("torrents"),
+            nextFocusDown: down
+          }),
         ] }),
         /* Keep the four fixed-width utility icons on the right; they never grow captions. */
         /* @__PURE__ */ (0, jsx)(View, { style: { width: 232, flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }, children:

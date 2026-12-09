@@ -41,19 +41,21 @@ import { FocusScope, Text, View, motion, useIsFocused } from '@ps5-react/core';
       label ? /* @__PURE__ */ (0, jsx)(Text, { focused, style: [{ fontFamily: "Inter-Regular", fontSize: 27, color: "#f2f2f3", lineHeight: 36 }, focused ? { color: "#0d0d0f" } : null], children: label }) : null
     ] });
   }
-  var Key = (0, memo)(function Key2({ label, icon, button, wide, value, onKey, toResults, compact }) {
+  var Key = (0, memo)(function Key2({ label, icon, button, wide, value, onKey, toResults, compact, url }) {
     const { rtl } = useLocale();
     return /* @__PURE__ */ (0, jsx)(motion.View, { onPress: () => onKey(value), ...focusEnd(rtl, toResults), style: (_state) => [
       { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, borderRadius: 9, backgroundColor: "#17171a" },
       wide ? { width: 276 } : { width: 84 },
       compact ? { height: 60 } : { height: 84 },
       _state.focused ? { backgroundColor: "#f2f2f3" } : null
-    ], initial: false, animate: { scale: 1 }, transition: { type: "tween", duration: 0.1, ease: [0.4, 0, 0.2, 1] }, whilePress: { scale: 0.95 }, children: /* @__PURE__ */ (0, jsx)(KeyFace, { label, icon, button, url: compact }) });
+    ], initial: false, animate: { scale: 1 }, transition: { type: "tween", duration: 0.1, ease: [0.4, 0, 0.2, 1] }, whilePress: { scale: 0.95 }, children: /* @__PURE__ */ (0, jsx)(KeyFace, { label, icon, button, url }) });
   });
-  var Keyboard = (0, memo)(function Keyboard2({ onChange, onSubmit, url = false, focusKey }) {
+  var Keyboard = (0, memo)(function Keyboard2({ onChange, onSubmit, url = false, dialog = false, focusKey }) {
     const t2 = useT();
     const { rtl } = useLocale();
     const edge = rtl ? 0 : COLUMNS2 - 1;
+    const compact = dialog || url;
+    const toResults = compact ? void 0 : TO_RESULTS;
     const [upper, setUpper] = (0, useState)(false);
     const [symbols, setSymbols] = (0, useState)(false);
     const characters = symbols ? SYMBOLS : url ? [...CHARACTERS, ...":/._-?=&%+#@~".split("")] : CHARACTERS;
@@ -64,13 +66,14 @@ import { FocusScope, Text, View, motion, useIsFocused } from '@ps5-react/core';
     const onAction = (action) => {
       if (action === "square") onKey("delete");
       else if (action === "triangle" && (!url || symbols)) onKey(" ");
+      else if (action === "l2" && dialog && !url) onKey("clear");
       else
         return false;
       return true;
     };
-    // The URL dialog's own Confirm and Cancel sit to the right of the keys: wrapping at the last
+    // The dialog's own Confirm and Cancel sit to the right of the keys: wrapping at the last
     // column would keep focus here, so that dialog's keyboard lets the move leave.
-    return /* @__PURE__ */ (0, jsx)(FocusScope, { wrap: !url, focusKey, onAction, children: /* @__PURE__ */ (0, jsxs)(View, { style: [{ width: 564, flexDirection: "row", flexWrap: "wrap", gap: 12 }, LTR2], children: [
+    return /* @__PURE__ */ (0, jsx)(FocusScope, { wrap: !compact, focusKey, onAction, children: /* @__PURE__ */ (0, jsxs)(View, { style: [{ width: 564, flexDirection: "row", flexWrap: "wrap", gap: 12 }, LTR2], children: [
       characters.map(
         (character, i) => /* @__PURE__ */ (0, jsx)(
           Key,
@@ -78,8 +81,9 @@ import { FocusScope, Text, View, motion, useIsFocused } from '@ps5-react/core';
             label: url && !upper ? character.toLowerCase() : character,
             value: url && upper ? character : character.toLowerCase(),
             onKey,
-            compact: url,
-            toResults: !url && i % COLUMNS2 === edge ? TO_RESULTS : void 0
+            compact,
+            url,
+            toResults: i % COLUMNS2 === edge ? toResults : void 0
           },
           character
         )
@@ -90,7 +94,8 @@ import { FocusScope, Text, View, motion, useIsFocused } from '@ps5-react/core';
       url ? /* @__PURE__ */ (0, jsx)(
         Key,
         {
-          compact: url,
+          compact,
+          url,
           // The label names what sits behind it, the characters a URL or a password asks for: "&123"
           // once promised the digits the first page already has. On "ABC" the letters come back.
           label: symbols ? "ABC" : "()@?~",
@@ -103,51 +108,55 @@ import { FocusScope, Text, View, motion, useIsFocused } from '@ps5-react/core';
         Key,
         {
           wide: true,
-          compact: url,
+          compact,
+          url,
           // On the symbols page the wide key is the space, which a URL keyboard otherwise has nowhere.
           label: !url || symbols ? t2("keyboard.space") : upper ? t2("keyboard.lowercase") : t2("keyboard.uppercase"),
           value: !url || symbols ? " " : "case",
           button: !url || symbols ? "triangle" : void 0,
           onKey,
-          toResults: url || !rtl ? void 0 : TO_RESULTS
+          toResults: rtl ? toResults : void 0
         }
       ),
       /* @__PURE__ */ (0, jsx)(
         Key,
         {
           wide: true,
-          compact: url,
+          compact,
+          url,
           label: t2("keyboard.delete"),
           icon: "delete",
           button: "square",
           value: "delete",
           onKey,
-          toResults: url || rtl ? void 0 : TO_RESULTS
+          toResults: rtl ? void 0 : toResults
         }
       ),
       /* @__PURE__ */ (0, jsx)(
         Key,
         {
           wide: true,
-          compact: url,
+          compact,
+          url,
           label: t2("keyboard.clear"),
           icon: "x",
           button: url ? void 0 : "l2",
           value: "clear",
           onKey,
-          toResults: url || !rtl ? void 0 : TO_RESULTS
+          toResults: rtl ? toResults : void 0
         }
       ),
       /* @__PURE__ */ (0, jsx)(
         Key,
         {
           wide: true,
-          compact: url,
+          compact,
+          url,
           label: t2("keyboard.done"),
           button: "r2",
           value: "done",
           onKey,
-          toResults: url || rtl ? void 0 : TO_RESULTS
+          toResults: rtl ? void 0 : toResults
         }
       )
     ] }) });

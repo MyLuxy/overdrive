@@ -1,7 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
-// Native API contract (ABI v22) between the hosts and `@ps5-react/core`. The input actions hosts
+// Native API contract (ABI v24) between the hosts and `@ps5-react/core`. The input actions hosts
 // pass to `__ps5ReactDispatch` are a separate contract with its own version (runtime/js/input.js).
 //
 // host_api.cpp (shared) installs `globalThis.__ps5ReactNative` through
@@ -64,6 +64,10 @@
 //     options: method, body, maxBytes, headers, followRedirects (default true)
 //     terminal snapshots: status, body, effective url, allowlisted lowercase headers
 //   network.cancel(id)             requests cancellation
+//   torrent.submit(action, value) ABI v23; queues one open/add-magnet/pause/resume command (0–3).
+//                                 ABI v24 adds preview-magnet, cancel-preview, and download-preview (4–6).
+//   torrent.snapshot()            {busy, error, json, preview}; current queue and file-list JSON.
+//   torrent.available             true only in PS5 titles built with the embedded engine.
 //   network.poll()                 progress/results; consumes terminal snapshots
 //   network.setRateLimit(bytes)    ABI v17; bytes per second all file downloads share, 0 for no limit;
 //                                  applies at once, running downloads included, except unlimited ones

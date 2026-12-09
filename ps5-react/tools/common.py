@@ -194,6 +194,10 @@ def app_config(app, config=None):
         raise ValueError("networking must be a boolean")
     if type(config.get("video", False)) is not bool:
         raise ValueError("video must be a boolean")
+    if type(config.get("torrents", False)) is not bool:
+        raise ValueError("torrents must be a boolean")
+    if config.get("torrents") and not config.get("networking"):
+        raise ValueError("torrents requires networking: true")
     if config.get("networking") and config.get("filesystemAccess", "sandbox") != "console":
         raise ValueError('networking requires filesystemAccess: "console" for the PS5 native transport')
     resource_files(app, config)
@@ -237,6 +241,7 @@ def generated_config(config, directory):
                    "NAME": config["name"], "TITLE": config["titleId"],
                    "CONSOLE_FILESYSTEM": int(config.get("filesystemAccess", "sandbox") == "console"),
                    "NETWORKING": int(config.get("networking", False)),
+                   "TORRENTS": int(config.get("torrents", False)),
                    "VIDEO": int(config.get("video", False)),
                    # A bare framework name and version is what Cloudflare's bot rules answer with
                    # 403 "Attention Required!", FileKeeper among them (checked 2026-11-30), so the

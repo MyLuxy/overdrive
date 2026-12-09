@@ -17,6 +17,27 @@ function host() {
   return api;
 }
 
+function torrentHost() {
+  const api = host().torrent;
+  if (!api?.available) throw new Error('The embedded torrent engine is not available in this build.');
+  return api;
+}
+
+export const Torrents = Object.freeze({
+  get available() { return Boolean(host().torrent?.available); },
+  open() { torrentHost().submit(0); },
+  add(magnet) { torrentHost().submit(1, magnet); },
+  pause(hash) { torrentHost().submit(2, hash); },
+  resume(hash) { torrentHost().submit(3, hash); },
+  preview(magnet) { torrentHost().submit(4, magnet); },
+  cancelPreview() { torrentHost().submit(5); },
+  downloadPreview(hash) { torrentHost().submit(6, hash); },
+  snapshot() {
+    const {busy, error, json, preview} = torrentHost().snapshot();
+    return {busy, error, torrents: JSON.parse(json).result.torrents, preview: JSON.parse(preview ?? 'null')};
+  },
+});
+
 /**
  * @typedef {{name: string, isDirectory: boolean, isFile: boolean, size: number, modified: number}} FileStat
  *   `modified` is milliseconds since the Unix epoch.

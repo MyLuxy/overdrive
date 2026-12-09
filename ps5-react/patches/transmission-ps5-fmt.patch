@@ -1,0 +1,14 @@
+Subject: fmt: use fwrite instead of touching platform FILE internals
+Upstream: freefelt/Transmission-PS5 92e1b65161659311c55abf4ed53c5cf514de9b46
+
+--- a/third-party/fmt/include/fmt/format-inl.h
++++ b/third-party/fmt/include/fmt/format-inl.h
+@@ -1735,7 +1735,7 @@ FMT_FUNC void vprint_buffered(std::FILE* f, string_view fmt, format_args args) {
+ }
+ 
+ FMT_FUNC void vprint(std::FILE* f, string_view fmt, format_args args) {
+-  if (!detail::file_ref(f).is_buffered() || !detail::has_flockfile<>())
++  if (true /* PS5: libc has a different FILE layout; use plain fwrite */)
+     return vprint_buffered(f, fmt, args);
+   auto&& buffer = detail::file_print_buffer<>(f);
+   return detail::vformat_to(buffer, fmt, args);

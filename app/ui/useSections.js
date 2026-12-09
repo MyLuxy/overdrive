@@ -11,14 +11,15 @@ import { useQueryActive, useStoreActions, useStoreState } from '../state/store.j
     browse: "nav:browse",
     homebrew: "nav:homebrew",
     search: "nav:search",
+    torrents: "nav:torrents",
     favorites: "nav:favorites",
     downloads: "nav:downloads",
     files: "nav:files",
     settings: "nav:settings"
   };
-  var TABS = ["discover", "browse", "homebrew", "search", "favorites", "downloads", "files", "settings"];
+  var TABS = ["discover", "browse", "homebrew", "search", "torrents", "favorites", "downloads", "files", "settings"];
   // Sections that are their own screen rather than a view of the library.
-  var SCREENS = ["homebrew", "search", "favorites", "downloads", "files", "settings"];
+  var SCREENS = ["homebrew", "search", "torrents", "favorites", "downloads", "files", "settings"];
   // The tab tracks the navigation entry that opened the library until its filters or sort change.
   var pinned = { section: "discover", filters: NO_FILTERS, sort: "newest" };
   function useShowLibrary() {
@@ -52,6 +53,7 @@ import { useQueryActive, useStoreActions, useStoreState } from '../state/store.j
     const [on] = (0, useState)(() => ({
       show,
       search: () => topName.current !== "search" && nav.push({ name: "search" }, "nav:search"),
+      torrents: () => topName.current !== "torrents" && nav.push({ name: "torrents" }, "nav:torrents"),
       discover: () => show(NO_FILTERS, "newest", "spotlight:cta", "discover"),
       browse: () => show(NO_FILTERS, "newest", void 0, "browse"),
       homebrew: () => topName.current !== "homebrew" && nav.push({ name: "homebrew" }, "nav:homebrew"),

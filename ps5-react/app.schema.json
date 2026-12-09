@@ -115,6 +115,11 @@
       "default": false,
       "description": "Enable native HTTP and large-file downloads; PS5 requires filesystemAccess: console. Desktop networking is available independently."
     },
+    "torrents": {
+      "type": "boolean",
+      "default": false,
+      "description": "Embed the experimental PS5 BitTorrent engine (requires networking: true)."
+    },
     "resources": {
       "type": "array",
       "maxItems": 16,
@@ -148,6 +153,16 @@
   },
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "required": ["torrents"],
+        "properties": { "torrents": { "const": true } }
+      },
+      "then": {
+        "required": ["networking"],
+        "properties": { "networking": { "const": true } }
+      }
+    },
     {
       "if": {
         "required": [

@@ -1,0 +1,14 @@
+Subject: libdeflate: use generic C with the PS5 SDK
+Upstream: freefelt/Transmission-PS5 92e1b65161659311c55abf4ed53c5cf514de9b46
+
+--- a/third-party/libdeflate/common_defs.h
++++ b/third-party/libdeflate/common_defs.h
+@@ -77,7 +77,7 @@
+ #    define ARCH_ARM32
+ #  endif
+ #else
+-#  if defined(__x86_64__)
++#  if 0 /* PS5: __SCE__ clang omits AVX-VNNI/AVX-512 intrinsics; use generic C */
+ #    define ARCH_X86_64
+ #  elif defined(__i386__)
+ #    define ARCH_X86_32
