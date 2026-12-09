@@ -6,12 +6,8 @@
 # Needs root: it mounts the image to copy into it. --size-only prints the size
 # the image would get and needs neither root nor mkfs.exfat.
 #
-# The cluster size decides the image's size. This app ships about eight thousand
-# files of a few KB each (the catalog's JSON) and every file takes a whole
-# cluster, so 64K clusters cost ~530 MB where 8K clusters cost ~90 MB. ShadowMount+
-# refuses only a cluster smaller than the device's sector (512 bytes) and mounts
-# 4K through 128K alike; its recommendation of 64K is for images of big files,
-# which this one is not. 8K is the default since v1.1.0.
+# Use ShadowMount+'s recommended 64 KiB allocation unit. Small catalog JSONs
+# are grouped into indexed resource packs at build time to avoid cluster waste.
 #
 # usage: make-exfat.sh <app-folder> <out.exfat> [label] [cluster-size] [--size-only]
 #        EXFAT_SLACK_MB overrides the slack (default 32).
@@ -30,7 +26,7 @@ if [ "${#args[@]}" -gt 0 ]; then set -- "${args[@]}"; else set --; fi
 app="${1:-}"
 out="${2:-}"
 label="${3:-OVERDRIVE}"
-cluster="${4:-8K}"
+cluster="${4:-64K}"
 slack_mb="${EXFAT_SLACK_MB:-32}"
 
 if [ -z "$app" ] || [ -z "$out" ]; then
@@ -53,9 +49,8 @@ case "$cluster" in
 esac
 
 # Size the image from what exFAT actually consumes. Every file takes whole
-# clusters, and this app ships thousands of small JSON files, so the payload's
-# apparent size underestimates the volume: 42 MB of app files need ~90 MB of
-# 8 KiB clusters. Asking `du` for a block size does not emulate that (it scales
+# clusters, so the payload's apparent size underestimates the volume even with
+# packed catalog resources. Asking `du` for a block size does not emulate that (it scales
 # the host filesystem's own usage), hence the count here. The slack covers the
 # FAT, the upcase table and the directories, and is what the console will have
 # free inside the image.

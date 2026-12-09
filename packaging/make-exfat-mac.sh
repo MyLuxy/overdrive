@@ -9,7 +9,7 @@ set -euo pipefail
 app="${1:-}"
 out="${2:-}"
 label="${3:-OVERDRIVE}"
-cluster="${4:-8K}"
+cluster="${4:-64K}"
 
 if [ -z "$app" ] || [ -z "$out" ]; then
     echo "usage: $0 <app-folder> <out.exfat> [label] [cluster-size]" >&2
