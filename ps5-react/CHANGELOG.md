@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.6 (private test build)
+
+- Restore 64 KiB EXFAT allocation units and pack catalog JSON resources to reduce
+  image size without altering game metadata, links or archive passwords.
+- Share indexed, bounded catalog packs between the app and background service,
+  preserving catalog update precedence and existing cache limits. See
+  [catalog resource packs](../docs/catalog-resource-packs.md).
+
 ## 1.1.5
 
 - Restore background download parallelism and the native 64-connection budget,
