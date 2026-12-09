@@ -9,6 +9,7 @@
   "refreshRate": 60,
   "textFonts": ["chinese", "chinese-traditional", "japanese", "bengali", "devanagari", "arabic"],
   "resources": ["data/releases", "data/pages", "i18n/locales", "third_party/qrcodegen-LICENSE.txt"],
+  "jsonResourcePacks": {"data/catalog": ["data/releases", "data/pages"]},
   "filesystemAccess": "console",
   "networking": true,
   "timeoutSeconds": 0

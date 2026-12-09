@@ -10,6 +10,7 @@ import { getHomebrew, homebrewApps, relatedHomebrew } from './homebrew.js';
 import { createPageCache } from './page-cache.js';
 import { pausedFilter } from './paused-hosts.js';
 import { createReleaseCache } from './release-cache.js';
+import { createCatalogReader } from './catalog-reader.js';
 import { FileSystem, Image } from '@ps5-react/core';
 
   var COVER_WIDTH = 440;
@@ -25,12 +26,9 @@ import { FileSystem, Image } from '@ps5-react/core';
       return /* @__PURE__ */ new Map();
     }
   })();
-  var dataFileText = (path) => {
-    if (!updated.has(path)) return FileSystem.readFile(`/app0/${path}`);
-    const text = updated.get(path);
-    if (text === null) throw new Error("removed by the catalog update");
-    return text;
-  };
+  var dataFileText = createCatalogReader(path => FileSystem.readFile(`/app0/${path}`), {
+    exists: path => FileSystem.exists(`/app0/${path}`), overrides: updated
+  });
   var releaseCache = createReleaseCache(dataFileText);
   var pageCache = createPageCache(dataFileText);
   var NO_PAGE = { about: [], shots: [], summary: "" };
