@@ -1,12 +1,12 @@
 {
-  "tag_name": "v1.1.2",
-  "body": "Catalog updates and improved download capture.\n\n- VikingFile capture accepts the OVH SBG storage redirects used by its download links.\n- Added 294 catalog entries, including Pegasus and SuperPSX imports, with new detail pages and download records.\n- Refreshed existing source records and archive-password metadata; the SuperPSX importer now handles its redesigned frontend and password sections.",
+  "tag_name": "v1.1.6",
+  "body": "Reduced EXFAT size and improved packaging for ShadowMount compatibility.\n\n- Changed: restored 64 KiB EXFAT clusters.\n- Improved: packed catalog JSON files, reducing the EXFAT image from 255 MiB to 213 MiB while preserving all game data, download sources and archive passwords.\n- Improved: shared catalog packaging between Overdrive and its background service, preserving catalog updates and bounded caching.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
   "assets": [
     {
       "name": "update.zip",
-      "size": 33384589,
-      "digest": "sha256:feb1bbd190eefa7eefc0734713eca7bfa847194f60ba70a1bdd69c152169e313",
-      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.2/update.zip"
+      "size": 47848794,
+      "digest": "sha256:8eaac432b1bdd452d252dfbb37d1977d73a2dfea707dde7c4a3aca979806c99d",
+      "browser_download_url": "https://github.com/MyLuxy/overdrive/releases/download/v1.1.6/update.zip"
     }
   ]
 }

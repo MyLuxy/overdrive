@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.6 (private test build)
+## 1.1.6
 
 - Restore 64 KiB EXFAT allocation units and pack catalog JSON resources to reduce
   image size without altering game metadata, links or archive passwords.
