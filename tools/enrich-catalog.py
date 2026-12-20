@@ -3,6 +3,7 @@
 
     python -I tools/enrich-catalog.py --since HEAD [--write] [--env-file <path>] [--report <file>]
     python -I tools/enrich-catalog.py --ids PPSA01474,CUSA00001 [--write] ...
+    python -I tools/enrich-catalog.py --fallbacks [--ids ...] [--write] ...
 
 --no-search skips the by-name storefront search (faster; the misses are reported);
 ENRICH_STORES=US,GB limits the storefronts to those codes;
@@ -34,6 +35,12 @@ Sources, in order:
 
 art.tint, the colour behind the game's page, is the cover's average colour, as the catalog's own
 tints are (within a few levels of 255 on 26 of 30 checked): it needs Pillow, and is skipped without it.
+
+--fallbacks is another job: for the games whose cover lives only on a host that has failed players
+(pegasus-dl.dev's poster proxy; some of its posters answer 404 and none has a second copy) it adds
+art.coverFallbacks, the covers the app tries in turn when the first does not load: the PlayStation
+Store's (by title ID, then by name) and IGDB's. A game that has fallbacks already is left alone, so
+every run only asks for the newcomers. Each fallback is fetched once to see that it answers.
 
 Without --write nothing is written: it prints and saves (--report) what it would change. Answers are
 cached in --cache (default ../.enrich-cache, outside the repository) so a second run asks again
@@ -582,6 +589,121 @@ def edit_line(line, game, fill):
     return line
 
 
+# --- cover fallbacks ----------------------------------------------------------------------------
+
+# Covers on these hosts have no second copy in the catalog: when one fails the card stays empty.
+FRAGILE_COVER_HOSTS = ("pegasus-dl.dev",)
+FALLBACKS = 2
+
+
+def fragile_cover(game):
+    art = game.get("art") or {}
+    cover = art.get("cover") or ""
+    host = urllib.parse.urlparse(cover).hostname or ""
+    return host in FRAGILE_COVER_HOSTS and not art.get("coverFallbacks")
+
+
+def answers(url):
+    """Whether a GET for the first byte of the image works: a 200 or 206 with some body."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": "bytes=0-0"})
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return response.status in (200, 206) and bool(response.read(1))
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410, 403):
+                return False
+        except (urllib.error.URLError, TimeoutError, OSError):
+            pass
+        time.sleep(1.5)
+    return False
+
+
+def edit_fallbacks(line, urls):
+    """The catalog line with art.coverFallbacks right after art.cover, the rest byte for byte as it was."""
+    art = re.search(r'"art": \{([^{}]*)\}', line)
+    if not art:
+        return line
+    body = art.group(1)
+    cover = re.search(r'"cover": "(?:[^"\\]|\\.)*"', body)
+    if not cover or '"coverFallbacks"' in body:
+        return line
+    entry = '"coverFallbacks": [' + ", ".join(json.dumps(url, ensure_ascii=True) for url in urls) + "]"
+    body = body[: cover.end()] + ", " + entry + body[cover.end():]
+    return line[: art.start(1)] + body + line[art.end(1):]
+
+
+def run_fallbacks(args, cache, igdb, lines):
+    wanted = set(args.ids.split(",")) if args.ids else None
+    targets = []
+    for index, line in enumerate(lines):
+        match = LINE.match(line)
+        if not match or (wanted is not None and match.group(1) not in wanted):
+            continue
+        game = parse_line(line)
+        if fragile_cover(game):
+            targets.append((index, game))
+    print(f"games with a cover on {', '.join(FRAGILE_COVER_HOSTS)} and no fallback: {len(targets)}")
+    if not targets:
+        return {}
+    concept, region, names, by_concept = load_titles(cache)
+
+    def resolve(target):
+        _, game = target
+        title = game["id"]
+        own = (game.get("art") or {}).get("cover")
+        found = None
+        if not args.igdb_only:
+            found = chihiro(cache, title, region.get(title))
+            if not found:
+                for sibling in by_concept.get(concept.get(title), []):
+                    if sibling != title:
+                        found = chihiro(cache, sibling, region.get(sibling))
+                        if found:
+                            break
+        candidates = [(from_store(found)["cover"], "store")] if found else []
+        if not candidates and not args.no_search and not args.igdb_only:
+            ids = {title, *by_concept.get(concept.get(title), [])}
+            searched = search_store(cache, game, ids, [names.get(title)], region.get(title), {"cover"})
+            if searched and searched.get("cover"):
+                candidates.append((searched["cover"], "store search"))
+        if igdb:
+            hit = from_igdb(igdb, game, names.get(title))
+            if hit and hit.get("cover"):
+                candidates.append((hit["cover"], "igdb"))
+        urls, sources = [], []
+        for url, source in candidates:
+            if url and url != own and url not in urls and answers(url):
+                urls.append(url)
+                sources.append(source)
+            if len(urls) == FALLBACKS:
+                break
+        return urls, sources
+
+    changes = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for done, (target, (urls, sources)) in enumerate(zip(targets, pool.map(resolve, targets)), 1):
+            if urls:
+                changes[target[0]] = (target[1], urls, sources)
+            if done % 10 == 0:
+                print(f"  {done}/{len(targets)} looked up, {len(changes)} with a fallback")
+                cache.save()
+    cache.save()
+    tally = {}
+    for index, (game, urls, sources) in changes.items():
+        for source in sources:
+            tally[source] = tally.get(source, 0) + 1
+        if args.write:
+            lines[index] = edit_fallbacks(lines[index], urls)
+            edited = parse_line(lines[index])
+            if edited["id"] != game["id"] or edited["art"].get("coverFallbacks") != urls or edited["art"].get("cover") != game["art"]["cover"]:
+                raise SystemExit(f"{game['id']}: the edited catalog line no longer reads as it should")
+    print(f"\ngames given a fallback: {len(changes)} | none found: {len(targets) - len(changes)}")
+    for source, count in sorted(tally.items()):
+        print(f"  {source:14} {count}")
+    return {game["id"]: urls for game, urls, _ in changes.values()}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--write", action="store_true", help="write the changes (default: only report them)")
@@ -593,6 +715,7 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--no-search", action="store_true", help="skip the by-name storefront search (faster; misses are reported)")
     parser.add_argument("--igdb-only", action="store_true", help="ask only IGDB, skipping the PlayStation Store")
+    parser.add_argument("--fallbacks", action="store_true", help="add art.coverFallbacks to the games whose cover has no second copy (--ids narrows them)")
     args = parser.parse_args(argv)
 
     env = dict(os.environ)
@@ -609,6 +732,14 @@ def main(argv=None):
 
     catalog_path = DATA / "catalog.js"
     lines = catalog_path.read_bytes().decode("utf-8").split("\n")
+    if args.fallbacks:
+        found = run_fallbacks(args, cache, igdb, lines)
+        if args.write and found:
+            catalog_path.write_bytes("\n".join(lines).encode("utf-8"))
+            print("written: catalog.js")
+        elif not args.write:
+            print("dry run: nothing written (add --write)")
+        return
     if not args.ids and not args.since:
         raise SystemExit("name the games: --since <git ref> for the ones an import added, or --ids")
     wanted = set(args.ids.split(",")) if args.ids else set()

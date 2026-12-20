@@ -46,5 +46,29 @@ class TitleListsTest(unittest.TestCase):
             fetch.assert_not_called()
 
 
+class CoverFallbacksTest(unittest.TestCase):
+    LINE = ('    { "id": "PPSA37954", "title": "CRYMELIGHT", "platform": "ps5", "providers": ["vikingfile"], '
+            '"art": { "cover": "https://pegasus-dl.dev/api/posters/abc", "tint": "#cbc2c2", "hero": "https://example.com/h.png" }, '
+            '"region": "JPN" },')
+    FALLBACK = "https://image.api.playstation.com/vulcan/ap/rnd/202610/0211/x.png?w=440&thumb=false"
+
+    def test_only_covers_without_a_second_copy_on_a_fragile_host_are_taken(self):
+        game = enrich.parse_line(self.LINE)
+        self.assertTrue(enrich.fragile_cover(game))
+        game["art"]["coverFallbacks"] = [self.FALLBACK]
+        self.assertFalse(enrich.fragile_cover(game))
+        game["art"] = {"cover": self.FALLBACK}
+        self.assertFalse(enrich.fragile_cover(game))
+        self.assertFalse(enrich.fragile_cover({"art": {}}))
+
+    def test_the_fallback_goes_right_after_the_cover_and_nothing_else_changes(self):
+        edited = enrich.edit_fallbacks(self.LINE, [self.FALLBACK])
+        game = enrich.parse_line(edited)
+        self.assertEqual(game["art"]["coverFallbacks"], [self.FALLBACK])
+        self.assertEqual(list(game["art"]), ["cover", "coverFallbacks", "tint", "hero"])
+        self.assertEqual(edited.replace(f', "coverFallbacks": ["{self.FALLBACK}"]', ""), self.LINE)
+        self.assertEqual(enrich.edit_fallbacks(edited, ["https://example.com/other.png"]), edited)
+
+
 if __name__ == "__main__":
     unittest.main()

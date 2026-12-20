@@ -1,7 +1,8 @@
 name: catalog
 
 # Every Monday, and from Run workflow: the importers read what Pegasus and SuperPSX changed, the new
-# games are filled from the PlayStation Store (IGDB when it lacks something), and what changed since
+# games are filled from the PlayStation Store (IGDB when it lacks something), covers with no second
+# copy get a fallback from the Store or IGDB, and what changed since
 # main's last commit goes to catalog-update.json on the "catalog" branch. A release folds updates
 # into its built-in catalog.
 on:
@@ -62,6 +63,15 @@ jobs:
           IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
           IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
         run: python -P tools/enrich-catalog.py --since HEAD --write --cache "$CACHES/enrich" | sed '/looked up/d'
+
+      # Covers that live only on pegasus-dl.dev get a second copy (the PlayStation Store's, then IGDB's):
+      # some of its posters answer 404 and the app has nothing else to show. Games that have one are
+      # skipped, so a normal week only asks for the newcomers.
+      - name: Give the fragile covers a second copy
+        env:
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+        run: python -P tools/enrich-catalog.py --fallbacks --write --cache "$CACHES/enrich" | sed '/looked up/d'
 
       - name: Mark the VR games
         env:
