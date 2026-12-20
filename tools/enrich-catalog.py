@@ -640,6 +640,10 @@ def run_fallbacks(args, cache, igdb, lines):
         match = LINE.match(line)
         if not match or (wanted is not None and match.group(1) not in wanted):
             continue
+        # Only the lines that name a fragile host are read: a few lines hold JavaScript (GTA VI's
+        # "logo": gtaViLogo), which is not JSON and which parse_line could not take.
+        if not any(host in line for host in FRAGILE_COVER_HOSTS):
+            continue
         game = parse_line(line)
         if fragile_cover(game):
             targets.append((index, game))

@@ -3,6 +3,7 @@ import importlib.util
 import os
 import pathlib
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -68,6 +69,14 @@ class CoverFallbacksTest(unittest.TestCase):
         self.assertEqual(list(game["art"]), ["cover", "coverFallbacks", "tint", "hero"])
         self.assertEqual(edited.replace(f', "coverFallbacks": ["{self.FALLBACK}"]', ""), self.LINE)
         self.assertEqual(enrich.edit_fallbacks(edited, ["https://example.com/other.png"]), edited)
+
+    def test_a_catalog_line_with_javascript_in_it_does_not_stop_the_run(self):
+        script = '    { "id": "PPSA38500", "title": "GTA VI", "art": { "cover": "https://example.com/c.png", "logo": gtaViLogo } },'
+        lines = [script, self.LINE]
+        args = types.SimpleNamespace(ids=None, write=False, igdb_only=True, no_search=True, workers=1)
+        with tempfile.TemporaryDirectory() as directory, patch.object(enrich, "load_titles", return_value=({}, {}, {}, {})), \
+                patch.object(enrich, "chihiro", return_value=None):
+            self.assertEqual(enrich.run_fallbacks(args, enrich.Cache(directory), None, lines), {})
 
 
 if __name__ == "__main__":
