@@ -1,10 +1,12 @@
 name: catalog
 
-# From Run workflow only: the importers read what Pegasus and SuperPSX changed, the new games are
-# filled from the PlayStation Store (IGDB when it lacks something), and what changed since main's
-# last commit goes to catalog-update.json on the "catalog" branch. A release folds updates into its
-# built-in catalog.
+# Every Monday, and from Run workflow: the importers read what Pegasus and SuperPSX changed, the new
+# games are filled from the PlayStation Store (IGDB when it lacks something), and what changed since
+# main's last commit goes to catalog-update.json on the "catalog" branch. A release folds updates
+# into its built-in catalog.
 on:
+  schedule:
+    - cron: "0 2 * * 1" # Mondays, 04:00 in Italy in summer, 03:00 in winter
   workflow_dispatch:
 
 permissions:
