@@ -88,10 +88,29 @@ import { sourceKind, webURL } from './download-sources.js';
   async function validateVikingCapture(http, url, metadata, signal) {
     if (!matchingVikingURL(url, metadata.filename)) throw new Error("Captured link does not match the selected file.");
     const response = await rangeProbe(http, url, signal);
-    const range = /^bytes 0-0\/(\d+)$/i.exec(response.headers?.["content-range"] || "");
+    const header = (name) => response.headers?.[name] || "";
+    const range = /^bytes 0-0\/(\d+)$/i.exec(header("content-range"));
     const bytes = Number(range?.[1]);
-    if (!response.ok || response.status !== 206 || Number(response.headers?.["content-length"]) !== 1 || /html|json|xml|text\//i.test(response.headers?.["content-type"] || "") || (await response.text()).length !== 1 || !Number.isSafeInteger(bytes) || bytes <= 0 || !matchingSize(bytes, metadata))
+    const failures = [];
+    let code = "";
+    if (!response.ok || response.status !== 206) {
+      failures.push("status is not 206");
+      // The storage names its refusal (SlowDown, AccessDenied, NoSuchKey) in a short XML answer.
+      code = /<Code>(\w{1,64})<\/Code>/.exec(await response.text().catch(() => ""))?.[1] || "";
+    } else {
+      if (Number(header("content-length")) !== 1) failures.push("content length is not 1");
+      if (/html|json|xml|text\//i.test(header("content-type"))) failures.push("text response, not a file");
+      else if ((await response.text()).length !== 1) failures.push("range body is not one byte");
+      if (!Number.isSafeInteger(bytes) || bytes <= 0) failures.push("missing or invalid total file size");
+      else if (!matchingSize(bytes, metadata)) failures.push("size differs from the file page");
+    }
+    if (failures.length) {
+      // The host only: the path and query carry the file's signed token.
+      console.log("[browser-capture] probe rejected", webURL(url).origin, JSON.stringify({ status: response.status, code,
+        type: header("content-type"), length: header("content-length"), range: header("content-range"),
+        expected: metadata.expectedBytes || metadata.displaySize || metadata.catalogBytes || null, reason: failures.join("; ") }));
       throw new Error("Captured file failed validation or expired. Reopen the page and retry.");
+    }
     const disposition = response.headers?.["content-disposition"];
     if (disposition) {
       const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
