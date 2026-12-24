@@ -145,6 +145,7 @@ elevation::Status elevation::request(Capability, const char*) noexcept {
 void crash_log::start(const char*) {}
 void title_folder::open_permissions(const std::string&) {}
 void title_folder::share(const std::string&) {}
+void title_folder::share_drives() {}
 bool title_folder::healthy(const std::string&, title_folder::Probe) { return true; }
 bool title_folder::repair(const std::string&, title_folder::Probe) { return false; }
 const char* elevation::path() noexcept { return "fixture"; }

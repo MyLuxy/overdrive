@@ -53,6 +53,21 @@ int main() {
   assert(stat((title + "/service/ipc").c_str(), &info) == 0 && (info.st_mode & 0777) == 0777);
   assert(stat((title + "/service/owner.lock").c_str(), &info) == 0 && (info.st_mode & 0777) == 0666);
 
+  // A downloads folder another user made is opened down to a set's parts.
+  const std::string drive = root + "/drive";
+  for (const char* sub : {"", "/downloads", "/downloads/sets", "/downloads/sets/game", "/homebrew"})
+    assert(mkdir((drive + sub).c_str(), 0755) == 0);
+  put(drive + "/downloads/sets/game/part1", "");
+  chmod((drive + "/downloads/sets/game/part1").c_str(), 0600);
+  put(drive + "/downloads/sets/eboot.bin", "");
+  chmod((drive + "/downloads/sets/eboot.bin").c_str(), 0755);
+  title_folder::share_downloads(drive);
+  assert(stat((drive + "/downloads/sets/eboot.bin").c_str(), &info) == 0 && (info.st_mode & 0777) == 0777);
+  for (const char* sub : {"/downloads", "/downloads/sets/game", "/homebrew"})
+    assert(stat((drive + sub).c_str(), &info) == 0 && (info.st_mode & 0777) == 0777);
+  assert(stat((drive + "/downloads/sets/game/part1").c_str(), &info) == 0 && (info.st_mode & 0777) == 0666);
+  title_folder::share_downloads(root + "/no-drive");
+
   title = build("repair");
   refused = title + "/service";
   assert(!title_folder::healthy(title, takes_files));

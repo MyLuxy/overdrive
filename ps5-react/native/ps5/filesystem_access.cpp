@@ -261,6 +261,7 @@ void initialize_filesystem_access() {
   }
   // Before JavaScript starts the service, which may run as another user.
   title_folder::share(title_path);
+  title_folder::share_drives();
   remove_legacy_image_cache();
   if (!writable(data_root)) {
     hui::sys::log("[PS5-REACT] data root not writable path=%s errno=%d; trying title data", data_root, errno);

@@ -184,6 +184,7 @@ int main() {
 #endif
 #ifdef __PROSPERO__
   title_folder::open_permissions("/data/ps5-react/PPSA99058");
+  title_folder::share_drives();
 #endif
   if(!directory(service::data)){startup_failure("Cannot create service storage. Check free space and permissions.");return 1;}
   char identity[128];std::snprintf(identity,sizeof identity,"[service-native] identity=%.12s pid=%d standalone=%d",kServiceIdentity,static_cast<int>(getpid()),standalone?1:0);service::log(identity);

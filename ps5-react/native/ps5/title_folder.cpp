@@ -52,6 +52,24 @@ void copy_file(const std::string& from, const std::string& to) {
   std::fclose(in);
 }
 
+// Only ever adds: an extracted executable keeps its execute bit.
+void add_mode(const std::string& path, const struct stat& info, mode_t mode) {
+  chmod(path.c_str(), (info.st_mode & 07777) | mode);
+}
+
+void open_tree(const std::string& folder, int depth) {
+  struct stat own;
+  if (lstat(folder.c_str(), &own) != 0 || !S_ISDIR(own.st_mode)) return;
+  add_mode(folder, own, 0777);
+  for (const std::string& name : entries(folder)) {
+    const std::string path = folder + "/" + name;
+    struct stat info;
+    if (lstat(path.c_str(), &info) != 0) continue;
+    if (S_ISREG(info.st_mode)) add_mode(path, info, 0666);
+    else if (S_ISDIR(info.st_mode) && depth > 0) open_tree(path, depth - 1);
+  }
+}
+
 // `inner` is where the title sits below the renewed folder: empty for the title folder itself.
 bool renew(const std::string& folder, const std::string& inner, Probe takes_files) {
   std::string aside = folder + ".old";
@@ -94,6 +112,18 @@ void share(const std::string& title) {
     make_directory(path);
   if (is_directory(parent)) chmod(parent.c_str(), 0777);
   open_permissions(title);
+}
+
+void share_downloads(const std::string& root) {
+  // Deeper than this is extracted game content, which extraction already writes open.
+  if (is_directory(root + "/downloads")) open_tree(root + "/downloads", 2);
+  if (is_directory(root + "/homebrew")) chmod((root + "/homebrew").c_str(), 0777);
+}
+
+void share_drives() {
+  share_downloads("/data");
+  for (const char* drive : {"/mnt/usb", "/mnt/ext"})
+    for (int n = 0; n < 8; ++n) share_downloads(drive + std::to_string(n));
 }
 
 bool healthy(const std::string& title, Probe takes_files) {
