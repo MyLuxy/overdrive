@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.8
+
+- Fix "Cannot open the service ownership lock" and "Permission denied" on consoles where
+  the app and the background service run as different users. Not yet verified on such a console.
+
 ## 1.1.7
 
 - Build with PS5 payload SDK at dfcd88c5 (after v0.50). The previous v0.42 payloads had no kernel
