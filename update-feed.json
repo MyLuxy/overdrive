@@ -1,12 +1,12 @@
 {
-  "tag_name": "v1.1.8",
-  "body": "Attempted fix for FW 14 permission errors\n\n- Not confirmed yet: we want to see how it goes\n- Changed: how folder permissions are set\n- Still failing? Send us the new error message\n\nWe don't know yet whether this release fixes the \"Permission denied\" and \"service ownership lock\" errors ([#190](https://github.com/MyLuxy/overdrive/issues/190)): it has not been tried on an affected console. Please report whether it works for you.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
+  "tag_name": "v1.1.9",
+  "body": "Download fixes and a bigger catalog.\n\n- Attempted fix: downloads stopping (error 416)\n- New: 180 more games in the catalog\n- Attempted fix: \"Permission denied\" errors\n\n## Downloads\n\n- **Error 416:** a download no longer stops when a server wrongly refuses one part of the file. It retries that part and keeps going.\n- **\"Permission denied\":** the downloads and homebrew folders are now opened to both the app and the background service.\n\nNeither fix is confirmed yet on the consoles and hosts where the error was seen. Please report whether it works for you.\n\n## Catalog\n\n- 180 more games, and new sources for games already listed.\n\n## Other\n\n- The log now says why a VikingFile link is rejected, which helps with bug reports.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
   "assets": [
     {
       "name": "update.zip",
-      "size": 47892627,
-      "digest": "sha256:05424e7b258b847c2bebbb8f8bed043dd5ca71d29fa465519a2f9c2273332e42",
-      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.8/update.zip"
+      "size": 48231280,
+      "digest": "sha256:0fffe4ce22abc59ac3085b7361a8b26bc6c92effa37967aefae53f4338523433",
+      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.9/update.zip"
     }
   ]
 }
