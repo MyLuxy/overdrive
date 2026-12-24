@@ -4,6 +4,7 @@
 
 - The downloads and homebrew folders are opened to both the app and the background service,
   for consoles where the two run as different users. Not yet verified on such a console.
+- A download no longer stops when a server wrongly answers HTTP 416 for one of its ranges.
 
 ## 1.1.8
 
