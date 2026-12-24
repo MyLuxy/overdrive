@@ -131,7 +131,7 @@ A process lock serializes builds because dependency tooling is shared.
 4. Record source, bundle, executable, and toolchain hashes; verify ELF/SELF/ZIP.
 5. Validate each output on hardware and record the firmware/loader combination.
 
-The default SDK is v0.42 from a pinned URL and hash. Cross-compilation uses
+The default SDK is v0.50 from a pinned URL and hash. Cross-compilation uses
 Clang/LLD 18. Host utilities use the macOS compiler and system zlib. This is
 functional reproducibility with recorded dependencies, not a guarantee of
 identical output across operating systems. A future release pipeline should

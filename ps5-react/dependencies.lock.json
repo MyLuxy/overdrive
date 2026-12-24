@@ -58,9 +58,9 @@
     "manifestSha256": "f4b91f672be037fbac3f82494f1225deaf4c227a03f37ac3ffa56abb213b943f"
   },
   "sdk": {
-    "version": "0.42",
-    "url": "https://github.com/ps5-payload-dev/sdk/releases/download/v0.42/ps5-payload-sdk.zip",
-    "sha256": "8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da"
+    "version": "0.50-dfcd88c5",
+    "url": "https://github.com/MyLuxy/overdrive-deps/releases/download/payload-sdk-dfcd88c5/sdk-0.50-dfcd88c5.zip",
+    "sha256": "523c315edfd47edbd8d96c50f144cb056406182a14b0efd588a301384a958f77"
   },
   "react": "18.3.1",
   "reactReconciler": "0.29.2",

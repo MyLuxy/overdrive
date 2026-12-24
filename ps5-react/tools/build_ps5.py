@@ -54,14 +54,20 @@ def main():
     er = dependency("embeddedReact", args.embedded_react)
     sdk = args.payload_sdk.resolve()
     llvm = args.llvm.resolve()
-    if not (sdk / "bin/prospero-lld").exists():
-        package = fetch(LOCK["sdk"]["url"], DEPS / "sdk.zip", LOCK["sdk"]["sha256"])
+    # An extracted SDK from an older pin must not survive a version change.
+    marker = DEPS / "sdk/.complete"
+    pinned = sdk == (DEPS / "sdk/ps5-payload-sdk").resolve()
+    stale = pinned and (not marker.exists() or marker.read_text().strip() != LOCK["sdk"]["sha256"])
+    if stale or not (sdk / "bin/prospero-lld").exists():
+        package = fetch(LOCK["sdk"]["url"], DEPS / f'sdk-{LOCK["sdk"]["version"]}.zip', LOCK["sdk"]["sha256"])
+        if stale: shutil.rmtree(DEPS / "sdk", ignore_errors=True)
         with zipfile.ZipFile(package) as archive:
             archive.extractall(DEPS / "sdk")
         for path in (sdk / "bin").iterdir():
             path.chmod(path.stat().st_mode | 0o111)
         if not (sdk / "bin/prospero-lld").exists():
             raise RuntimeError("SDK archive layout differs; set --payload-sdk")
+        if pinned: marker.write_text(LOCK["sdk"]["sha256"] + "\n")
     env = dict(os.environ, LLVM_CONFIG=str(llvm / "llvm-config"),
                PS5_CLANG=str(llvm / "clang"), PS5_PAYLOAD_SDK=str(sdk), USE_CCACHE="0")
 
