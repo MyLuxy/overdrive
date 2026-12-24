@@ -1,9 +1,9 @@
-Folder permission fix for firmware 14
+Attempted fix for FW 14 permission errors
 
-- Fixed: "Permission denied" on downloads
-- Fixed: "service ownership lock" error
+- Not confirmed yet: we want to see how it goes
+- Changed: how folder permissions are set
 - Still failing? Send us the new error message
 
-This addresses [#190](https://github.com/MyLuxy/overdrive/issues/190). It has not been confirmed yet on an affected console, so please report whether it works.
+We don't know yet whether this release fixes the "Permission denied" and "service ownership lock" errors ([#190](https://github.com/MyLuxy/overdrive/issues/190)): it has not been tried on an affected console. Please report whether it works for you.
 
 **New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).
