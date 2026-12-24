@@ -1,12 +1,12 @@
 {
-  "tag_name": "v1.1.6",
-  "body": "Reduced EXFAT size and improved packaging for ShadowMount compatibility.\n\n- Changed: restored 64 KiB EXFAT clusters.\n- Improved: packed catalog JSON files, reducing the EXFAT image from 255 MiB to 213 MiB while preserving all game data, download sources and archive passwords.\n- Improved: shared catalog packaging between Overdrive and its background service, preserving catalog updates and bounded caching.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
+  "tag_name": "v1.1.7",
+  "body": "Overdrive now works on PS5 firmware 14\n\n- New: support for PS5 firmware up to 14.23\n- Fixed: \"No connection to the server\" on FW 14\n- Fixed: downloads blocked by folder permissions\n\nResolved issues:\n- [#189](https://github.com/MyLuxy/overdrive/issues/189): the background service did not start on firmware 14.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
   "assets": [
     {
       "name": "update.zip",
-      "size": 47848794,
-      "digest": "sha256:8eaac432b1bdd452d252dfbb37d1977d73a2dfea707dde7c4a3aca979806c99d",
-      "browser_download_url": "https://github.com/MyLuxy/overdrive/releases/download/v1.1.6/update.zip"
+      "size": 47887444,
+      "digest": "sha256:0266eac4fbace9b35345c40fec844c5c26ebc4d501d31a28ec512be77b91e925",
+      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.7/update.zip"
     }
   ]
 }
