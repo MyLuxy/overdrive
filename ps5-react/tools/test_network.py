@@ -171,6 +171,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+        # Each range is refused once as unsatisfiable, as AkiraBox does for ranges inside the file.
+        if path == "/stray-416" and selected != "bytes=0-0":
+            with self.guard:
+                first = (path, selected) not in self.retried
+                self.retried.add((path, selected))
+            if first:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{total}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         # Every range, and every part of a split one, answers 503 twice before it serves.
         if path == "/slow-twice" and selected != "bytes=0-0":
             with self.guard:
@@ -527,6 +538,9 @@ def main():
         assert flaky["retries"] == 16, flaky
         assert path.read_bytes() == DATA
         assert len(Handler.requests[before:]) == 33  # Probe plus two attempts per range.
+        stray = run("/stray-416", directory / "stray-416")
+        assert stray["state"] == "completed", stray
+        assert (directory / "stray-416").read_bytes() == DATA
         path.unlink()
         path = directory / "flaky-probe"
         probe_retry = run("/flaky-probe", path)

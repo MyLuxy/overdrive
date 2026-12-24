@@ -1693,6 +1693,9 @@ void Service::run_job(const std::shared_ptr<Job>& job) {
             if (refused_connection(t)) windows[t.window].refuse(now);
             if (job->request.adaptive && congested(t)) windows[t.window].shrink(now, t.retry_after);
             unsigned allowed_attempts = attempt_limit(t);
+            // Every range asked for lies inside the file, so a 416 is the server's mistake: AkiraBox answers
+            // one now and then and serves the same file on the next try.
+            if (t.status == 416 && job->ranged) allowed_attempts = 8;
             if (forget_mirror(*job, t)) allowed_attempts = std::max(allowed_attempts, 4u);
             else if (forget_redirect(*job, t, attempt)) allowed_attempts = std::max(allowed_attempts, 4u);
             if (attempt >= allowed_attempts) { job->fail(describe(t)); break; }
