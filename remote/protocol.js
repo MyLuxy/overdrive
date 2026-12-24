@@ -41,6 +41,9 @@ export function command(value) {
   }
   return {method:value.method,args:{id:a.id}};
 }
+// Why a download stopped, without the link or the console folder a message may quote.
+const reason = v => typeof v === 'string'
+  ? v.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi,'the link').replace(/\/(?:data|mnt)(?:\/[^\s:]*)?/g,'a console folder').slice(0,200) : '';
 export function publicSnapshot(value) {
   if (!record(value) || value.protocol !== PROTOCOL) throw new Error('Incompatible console service.');
   const clean = (v, max=160) => typeof v === 'string' ? v.slice(0,max) : '';
@@ -57,5 +60,7 @@ export function publicSnapshot(value) {
       state:clean(j.state,40),written:number(j.written),total:number(j.total),speed:number(j.speed),
       needsBrowser:j.needsBrowser===true,captureState:clean(j.captureState,40),
       needsConfirmation:j.needsConfirmation===true,
+      ...(j.state==='failed'&&reason(j.error)?{error:reason(j.error)}:{}),
+      ...(j.captureState==='failed'&&reason(j.captureError)?{captureError:reason(j.captureError)}:{}),
       ...(j.needsConfirmation===true&&record(j.capturedFile)?{capturedFile:{name:clean(j.capturedFile.name,240),bytes:number(j.capturedFile.bytes)}}:{})}))};
 }
