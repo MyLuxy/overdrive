@@ -4,7 +4,7 @@ import {createDiagnostics,diagnosticError} from '../diagnostics.js';
 export function createMailbox(fs,directory,diagnostics=createDiagnostics('ipc')) {
   try{fs.mkdir(directory,{recursive:true});}catch(error){diagnostics.error('directory.failed',error);throw error;}
   const valid=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id);
-  const write=(name,value)=>{try{const file=directory+'/'+name;fs.writeFile(file+'.tmp',JSON.stringify(value));fs.chmod(file+'.tmp',0o600);fs.rename(file+'.tmp',file);}catch(error){diagnostics.error('write.failed',error);throw error;}};
+  const write=(name,value)=>{try{const file=directory+'/'+name;fs.writeFile(file+'.tmp',JSON.stringify(value));fs.chmod(file+'.tmp',0o666);fs.rename(file+'.tmp',file);}catch(error){diagnostics.error('write.failed',error);throw error;}};
   const read=name=>{try{return JSON.parse(fs.readFile(directory+'/'+name));}catch(error){if(diagnosticError(error)!=='missing')diagnostics.error('read.failed',error);return null;}};
   return {
     submit(id,method,args){if(!valid(id))throw new Error('Invalid command ID.');write(id+'.request',{id,method,args});diagnostics.emit('request.submitted',{commandId:id,method},method==='queue.syncInstalls'?30000:0);},

@@ -61,7 +61,7 @@ def build(app_dir,sdk,qjs,payloads,output,env=None,desktop=False):
     if desktop:
         sources += [ROOT/'native/desktop/browser_capture.cpp',ROOT/'native/desktop/package_installer.cpp',ROOT/'native/service/desktop_payloads.cpp']
     else:
-        sources += [ROOT/'native/ps5'/name for name in ['browser_capture.cpp','package_installer.cpp','payload_loader.cpp','archive_compat.c']]
+        sources += [ROOT/'native/ps5'/name for name in ['browser_capture.cpp','package_installer.cpp','payload_loader.cpp','archive_compat.c','title_folder.cpp']]
         sources += [compat/'netdb.c']
     includes=[work,ROOT/'native/service',ROOT/'native/shared',ROOT/'native/ps5',quickjs]+([] if desktop else [prefix/'include'])
     env=env or dict(os.environ,PS5_PAYLOAD_SDK=str(sdk))

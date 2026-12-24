@@ -80,12 +80,20 @@ void open_permissions(const std::string& title) {
   if (!is_directory(title)) return;
   for (const char* sub : {"", "/overdrive", "/queue", "/service", "/service/ipc", "/service/data", "/cache"})
     if (is_directory(title + sub)) chmod((title + sub).c_str(), 0777);
-  for (const char* sub : {"", "/overdrive", "/queue", "/service"})
+  for (const char* sub : {"", "/overdrive", "/queue", "/service", "/service/ipc", "/service/data"})
     for (const std::string& name : entries(title + sub)) {
       const std::string path = title + sub + "/" + name;
       struct stat info;
       if (lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode)) chmod(path.c_str(), 0666);
     }
+}
+
+void share(const std::string& title) {
+  const std::string parent = title.substr(0, title.rfind('/'));
+  for (const std::string& path : {parent, title, title + "/service", title + "/service/ipc"})
+    make_directory(path);
+  if (is_directory(parent)) chmod(parent.c_str(), 0777);
+  open_permissions(title);
 }
 
 bool healthy(const std::string& title, Probe takes_files) {

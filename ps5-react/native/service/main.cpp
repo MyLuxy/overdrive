@@ -11,6 +11,7 @@
 #include "lan.hpp"
 #include "worker_thread.hpp"
 #include "service.generated.hpp"
+#include "title_folder.hpp"
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -88,9 +89,14 @@ JSValue print(JSContext* ctx,JSValueConst,int argc,JSValueConst* argv) {
   for(int i=0;i<argc;i++){const char* text=JS_ToCString(ctx,argv[i]);if(text){if(i)line+=' ';line.append(text,std::min<std::size_t>(std::strlen(text),512));JS_FreeCString(ctx,text);}}
   service::log(line.c_str());return JS_UNDEFINED;
 }
+// Shared with the app, which may run as another user. Only a folder made here is changed.
+bool open_directory(const std::string& path) {
+  if(mkdir(path.c_str(),0777))return errno==EEXIST;
+  (void)chmod(path.c_str(),0777);return true;
+}
 bool directory(const std::string& path) {
-  for(std::size_t at=1;(at=path.find('/',at))!=std::string::npos;at++)if(mkdir(path.substr(0,at).c_str(),0700)&&errno!=EEXIST)return false;
-  return mkdir(path.c_str(),0700)==0||errno==EEXIST;
+  for(std::size_t at=1;(at=path.find('/',at))!=std::string::npos;at++)if(!open_directory(path.substr(0,at)))return false;
+  return open_directory(path);
 }
 bool extract() {
   service::resources=service::data+"/runtime-"+kServiceIdentity;
@@ -176,17 +182,21 @@ int main() {
 #ifndef __PROSPERO__
   if(const char* root=std::getenv("OVERDRIVE_SERVICE_DATA"))service::data=root;
 #endif
+#ifdef __PROSPERO__
+  title_folder::open_permissions("/data/ps5-react/PPSA99058");
+#endif
   if(!directory(service::data)){startup_failure("Cannot create service storage. Check free space and permissions.");return 1;}
   char identity[128];std::snprintf(identity,sizeof identity,"[service-native] identity=%.12s pid=%d standalone=%d",kServiceIdentity,static_cast<int>(getpid()),standalone?1:0);service::log(identity);
   stage("storage.ready");
   // Lifetime ownership is an OS lock, not a stale heartbeat or PID file. The kernel
   // releases it on crash/exit, including a loader disconnect. A second ELF does no I/O.
-  const int lock=open((service::data+"/owner.lock").c_str(),O_CREAT|O_RDWR,0600);
+  const int lock=open((service::data+"/owner.lock").c_str(),O_CREAT|O_RDWR,0666);
   if(lock<0){
-    const int reason=errno;
-    char text[256];std::snprintf(text,sizeof text,"Cannot open the service ownership lock (errno %d, uid %d) in %s.",reason,static_cast<int>(getuid()),service::data.c_str());
+    const int reason=errno;struct stat folder{};(void)stat(service::data.c_str(),&folder);
+    char text[256];std::snprintf(text,sizeof text,"Cannot open the service ownership lock (errno %d, uid %d, folder uid %d mode %o) in %s.",reason,static_cast<int>(getuid()),static_cast<int>(folder.st_uid),static_cast<unsigned>(folder.st_mode&0777),service::data.c_str());
     startup_failure(text);return 1;
   }
+  (void)chmod((service::data+"/owner.lock").c_str(),0666);
   if(flock(lock,LOCK_EX|LOCK_NB)){
     const bool already_running=errno==EWOULDBLOCK||errno==EAGAIN;
     if(already_running){stage("owner.already_running");const char line[]="ready 0\n";(void)write(STDOUT_FILENO,line,sizeof line-1);}

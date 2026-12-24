@@ -54,9 +54,9 @@ void log(const char* line) {
   if(safe.size()>4096)safe.resize(4096);
   const std::string path=data+"/service.log";
   struct stat st{};bool truncate=stat(path.c_str(),&st)==0&&st.st_size>512*1024;
-  if(truncate){(void)std::rename(path.c_str(),(path+".1").c_str());(void)chmod((path+".1").c_str(),0600);}
+  if(truncate){(void)std::rename(path.c_str(),(path+".1").c_str());(void)chmod((path+".1").c_str(),0666);}
   if(FILE* file=std::fopen(path.c_str(),"a")) {
-    (void)chmod(path.c_str(),0600);
+    (void)chmod(path.c_str(),0666);
     std::fprintf(file,"%lld %s\n",static_cast<long long>(std::time(nullptr)),safe.c_str());std::fclose(file);
   }
 }

@@ -166,6 +166,22 @@ JSValue fs_read_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   return result;
 }
 
+// On the console the app and its background service can run as different users, so what one
+// writes stays writable by the other. A file or folder another user owns is left as it is.
+#ifdef __PROSPERO__
+constexpr mode_t kFileMode = 0666, kFolderMode = 0777;
+void share(const char* path, mode_t mode) { (void)chmod(path, mode); }
+#else
+constexpr mode_t kFileMode = 0644, kFolderMode = 0755;
+void share(const char*, mode_t) {}
+#endif
+
+bool make_folder(const char* path) {
+  if (mkdir(path, kFolderMode) != 0) return false;
+  share(path, kFolderMode);
+  return true;
+}
+
 JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   Path path(ctx, argv[0]);
   if (!path) return path.error("fs.writeFile");
@@ -176,7 +192,8 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   // A state file saved then renamed over the old one must reach the disk first, or a power cut or
   // forced close right after can leave it empty under its final name.
   const int sync = JS_ToBool(ctx, argv[3]);
-  const int fd = open(path.real(), O_WRONLY | O_CREAT | (append > 0 ? O_APPEND : O_TRUNC), 0644);
+  const int fd = open(path.real(), O_WRONLY | O_CREAT | (append > 0 ? O_APPEND : O_TRUNC), kFileMode);
+  if (fd >= 0) share(path.real(), kFileMode);
   bool ok = fd >= 0;
   for (std::size_t written = 0; ok && written < length;) {
     const ssize_t count = write(fd, text + written, length - written);
@@ -193,12 +210,12 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
 bool make_directories(char* path) {
   for (char* slash = std::strchr(path + 1, '/'); slash; slash = std::strchr(slash + 1, '/')) {
     *slash = '\0';
-    const bool ok = mkdir(path, 0755) == 0 || errno == EEXIST;
+    const bool ok = make_folder(path) || errno == EEXIST;
     *slash = '/';
     if (!ok) return false;
   }
   struct stat st;
-  if (mkdir(path, 0755) == 0) return true;
+  if (make_folder(path)) return true;
   if (errno != EEXIST || stat(path, &st) != 0) return false;
   errno = ENOTDIR;
   return S_ISDIR(st.st_mode);
@@ -209,7 +226,7 @@ JSValue fs_mkdir(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   if (!path) return path.error("fs.mkdir");
   char real[PATH_MAX];
   std::strcpy(real, path.real());
-  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : mkdir(real, 0755) == 0;
+  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : make_folder(real);
   return ok ? JS_UNDEFINED : path.error("fs.mkdir");
 }
 
@@ -268,7 +285,7 @@ JSValue fs_copy_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   const std::string temporary = std::string(to.real()) + ".copying";
   const int in = open(from.real(), O_RDONLY);
   if (in < 0) return from.error("fs.copyFile");
-  const int out = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  const int out = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (out < 0) {
     close(in);
     return to.error("fs.copyFile");
@@ -288,7 +305,7 @@ JSValue fs_copy_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   }
   const int error = errno;
   close(in);
-  ok = ok && fchmod(out, 0644) == 0 && fsync(out) == 0;
+  ok = ok && fchmod(out, kFileMode) == 0 && fsync(out) == 0;
   ok = close(out) == 0 && ok;
   if (ok && rename(temporary.c_str(), to.real()) == 0) return JS_UNDEFINED;
   const int failed = ok ? errno : error;

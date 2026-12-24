@@ -259,6 +259,8 @@ void initialize_filesystem_access() {
     hui::sys::log("[PS5-REACT] %s took no files; %s", title_path.c_str(),
                   repaired ? "set aside and created again" : "could not be repaired");
   }
+  // Before JavaScript starts the service, which may run as another user.
+  title_folder::share(title_path);
   remove_legacy_image_cache();
   if (!writable(data_root)) {
     hui::sys::log("[PS5-REACT] data root not writable path=%s errno=%d; trying title data", data_root, errno);

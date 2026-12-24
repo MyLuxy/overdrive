@@ -45,6 +45,14 @@ int main() {
   assert(title_folder::healthy(title, takes_files));
   assert(title_folder::healthy(root + "/missing", takes_files));
 
+  // Sharing creates what the app and the service both use, open to either user.
+  title = build("share");
+  put(title + "/service/owner.lock", "");
+  chmod((title + "/service/owner.lock").c_str(), 0600);
+  title_folder::share(title);
+  assert(stat((title + "/service/ipc").c_str(), &info) == 0 && (info.st_mode & 0777) == 0777);
+  assert(stat((title + "/service/owner.lock").c_str(), &info) == 0 && (info.st_mode & 0777) == 0666);
+
   title = build("repair");
   refused = title + "/service";
   assert(!title_folder::healthy(title, takes_files));
