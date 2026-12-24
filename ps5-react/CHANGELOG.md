@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.7
+
+- Build with PS5 payload SDK at dfcd88c5 (after v0.50). The previous v0.42 payloads had no kernel
+  offsets for firmware 14 and exited before their own code ran, so the background
+  service did not start. A user confirmed the background service on firmware 14.23.
+- When the console access request fails but `/data` is already writable, keep
+  networking and `app.log` available.
+- When the title's data folder takes no new files, set it aside as `.old`, create
+  it again and keep the settings and the download queue. The service's lock error
+  now names the error code, user and folder.
+
 ## 1.1.6
 
 - Restore 64 KiB EXFAT allocation units and pack catalog JSON resources to reduce
