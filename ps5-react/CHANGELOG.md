@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.9
+
+- The downloads and homebrew folders are opened to both the app and the background service,
+  for consoles where the two run as different users. Not yet verified on such a console.
+
 ## 1.1.8
 
 - Fix "Cannot open the service ownership lock" and "Permission denied" on consoles where
