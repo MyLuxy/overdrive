@@ -182,7 +182,11 @@ int main() {
   // Lifetime ownership is an OS lock, not a stale heartbeat or PID file. The kernel
   // releases it on crash/exit, including a loader disconnect. A second ELF does no I/O.
   const int lock=open((service::data+"/owner.lock").c_str(),O_CREAT|O_RDWR,0600);
-  if(lock<0){startup_failure("Cannot open the service ownership lock.");return 1;}
+  if(lock<0){
+    const int reason=errno;
+    char text[256];std::snprintf(text,sizeof text,"Cannot open the service ownership lock (errno %d, uid %d) in %s.",reason,static_cast<int>(getuid()),service::data.c_str());
+    startup_failure(text);return 1;
+  }
   if(flock(lock,LOCK_EX|LOCK_NB)){
     const bool already_running=errno==EWOULDBLOCK||errno==EAGAIN;
     if(already_running){stage("owner.already_running");const char line[]="ready 0\n";(void)write(STDOUT_FILENO,line,sizeof line-1);}

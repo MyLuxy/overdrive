@@ -35,6 +35,9 @@ def main():
     run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", headers,
          "-I", client / "examples/sandbox-elevation", ROOT / "tools/test_filesystem_roots.cpp", "-o", root_test])
     run([root_test])
+    folder_test = build / "test-title-folder"
+    run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", ROOT / "tools/test_title_folder.cpp", "-o", folder_test])
+    run([folder_test])
 
 
 if __name__ == "__main__":

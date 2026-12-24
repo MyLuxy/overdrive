@@ -143,6 +143,9 @@ elevation::Status elevation::request(Capability, const char*) noexcept {
   return status;
 }
 void crash_log::start(const char*) {}
+void title_folder::open_permissions(const std::string&) {}
+bool title_folder::healthy(const std::string&, title_folder::Probe) { return true; }
+bool title_folder::repair(const std::string&, title_folder::Probe) { return false; }
 const char* elevation::path() noexcept { return "fixture"; }
 extern "C" int sceNetInit() { return 0; }
 extern "C" int sceNetTerm() { return 0; }
@@ -196,12 +199,23 @@ int main() {
   assert(!writable("/download0"));
   assert(fixture::files.empty() && fixture::handles.empty());
 
+  // A denied request on a closed /data leaves the sandbox as it is.
   reset(false);
+  fixture::directories["/data"] = false;
   status = elevation::Status::transport_error;
   initialize_filesystem_access();
   assert(!console_filesystem_accessible());
   assert(!fixture::directories.contains("/data/ps5-react"));
   expect_path("/download0/file", "/download0/file");
+
+  // A denied request where the jailbreak already opened /data keeps console access, and the
+  // sandbox aliases where they are.
+  reset(true);
+  status = elevation::Status::transport_error;
+  initialize_filesystem_access();
+  assert(console_filesystem_accessible());
+  expect_path("/download0/file", "/download0/file");
+  expect_path("/cache0/x", "/data/ps5-react/PPSA99058/cache/x");
 
   // Elevation moved the root, and another instance's sandbox holds _000: each root is the
   // directory that was /app0, /download0 and /temp0 before.

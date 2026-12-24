@@ -3,6 +3,7 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "filesystem_access.hpp"
 #include "crash_log.hpp"
+#include "title_folder.hpp"
 #include "app_config.hpp"
 #include "host_platform.hpp"
 #include "platform/ps5/system.hpp"
@@ -10,6 +11,7 @@
 #include <cerrno>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <dirent.h>
@@ -114,7 +116,7 @@ void remove_legacy_image_cache() {
 }
 
 bool ensure_directory(const char* path) {
-  if (mkdir(path, 0700) == 0) return true;
+  if (mkdir(path, 0777) == 0) return true;
   return errno == EEXIST && accessible(path);
 }
 
@@ -213,6 +215,10 @@ void sandbox_root(const char* name, const Before& before, char* out, std::size_t
 void initialize_filesystem_access() {
 #if PS5_REACT_CONSOLE_FILESYSTEM
   host_platform_prepare_filesystem_access();
+  const std::string title_path = std::string("/data/ps5-react/") + PS5_REACT_TITLE;
+  // While still the user that may own these folders, before the request changes it.
+  title_folder::open_permissions(title_path);
+  hui::sys::log("[PS5-REACT] uid=%d before the access request", static_cast<int>(getuid()));
   const char* names[] = {"app0", "download0", "temp0"};
   char* roots[] = {app_root, data_root, temp_root};
   Before before[3];
@@ -238,8 +244,21 @@ void initialize_filesystem_access() {
     for (int i = 0; i < 3; ++i) sandbox_root(names[i], before[i], roots[i], sizeof app_root);
   for (const Before& held : before)
     if (held.fd >= 0) close(held.fd);
-  if (status != elevation::Status::ok) return;
+  if (status != elevation::Status::ok) {
+    // Some jailbreaks already let the title write to /data when the access request fails, as on a
+    // firmware the helper does not know. Without this there is no networking and no app.log.
+    char title_data[256];
+    std::snprintf(title_data, sizeof title_data, "/data/ps5-react/%s", PS5_REACT_TITLE);
+    if (!ensure_directory("/data/ps5-react") || !ensure_directory(title_data) || !writable(title_data)) return;
+    hui::sys::log("[PS5-REACT] access request failed; continuing because %s is writable", title_data);
+  }
   console_access = true;
+  hui::sys::log("[PS5-REACT] uid=%d with console access", static_cast<int>(getuid()));
+  if (!title_folder::healthy(title_path, writable)) {
+    const bool repaired = title_folder::repair(title_path, writable);
+    hui::sys::log("[PS5-REACT] %s took no files; %s", title_path.c_str(),
+                  repaired ? "set aside and created again" : "could not be repaired");
+  }
   remove_legacy_image_cache();
   if (!writable(data_root)) {
     hui::sys::log("[PS5-REACT] data root not writable path=%s errno=%d; trying title data", data_root, errno);
