@@ -6,7 +6,7 @@ import { vikingLinkPage } from './viking-capture.js';
 
   // Set either value to true and rebuild to restore that provider.
   // These switches apply even when the general browser-host pause is disabled.
-  const PROVIDER_ENABLED = { filekeeper: false, datanodes: false };
+  const PROVIDER_ENABLED = { filekeeper: true, datanodes: false };
   function providerKey(value) {
     const name = String(value || "").trim().toLowerCase().replace(/^www\./, "");
     if (/^(?:filekeeper(?:\.net)?|filek)$/.test(name) || name.endsWith(".filekeeper.net")) return "filekeeper";

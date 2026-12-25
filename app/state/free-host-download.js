@@ -3,6 +3,19 @@
 export function createFreeHostResolver({http, webURL, absolute, attribute, BrowserRequired, pause}) {
   const redirects = [301, 302, 303, 307, 308];
   const textType = response => /html|json|xml|text\//i.test(response.headers?.['content-type'] || '');
+  // A server asking for a pause (too many requests, a full gateway) or a dropped connection is not a
+  // human check: the browser would meet the same answer. The form is asked again after a wait, and a
+  // new link works at once where the refused one is held for a minute (measured 2026-12-25).
+  const busyStatus = status => [408, 425, 429].includes(status) || status >= 500;
+  const RETRY_WAITS = [5, 15, 30];
+  class Busy extends Error {
+    constructor(message, retryAfter = 0, own = false) {
+      super(message);
+      this.name = 'ProviderBusy';
+      this.retryAfter = retryAfter;
+      this.own = own;
+    }
+  }
   const stopped = signal => { if (signal?.aborted) throw new Error('Cancelled.'); };
   const encodeForm = fields => Object.entries(fields).map(([key, value]) =>
     `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
@@ -16,12 +29,24 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
   async function request(url, options, page) {
     stopped(options.signal);
     webURL(url);
-    const response = await http.request(url, {maxBytes: 1024 * 1024, ...options, followRedirects: false});
+    let response;
+    try { response = await http.request(url, {maxBytes: 1024 * 1024, ...options, followRedirects: false}); }
+    catch (error) {
+      stopped(options.signal);
+      throw new Busy(error.message);
+    }
     stopped(options.signal);
     if (options.method === 'HEAD') return response;
     if ([404, 410].includes(response.status))
       throw new Error(`Source unavailable: HTTP ${response.status}. Choose another source.`);
-    if ([401, 403, 429].includes(response.status)) throw new BrowserRequired(page);
+    if (busyStatus(response.status)) {
+      // Only filekeeper.net's own 429 is a wait to respect in full: its gateways' Retry-After holds the
+      // refused link, not the next one.
+      const own = webURL(url).host === webURL(page).host;
+      throw new Busy(`Provider HTTP ${response.status}: its server is busy. Try again in a few minutes.`,
+        own ? Number(response.headers?.['retry-after']) || 0 : 0, own);
+    }
+    if ([401, 403].includes(response.status)) throw new BrowserRequired(page);
     return response;
   }
 
@@ -30,7 +55,7 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
     for (let count = 0; count <= 5; count++) {
       let response;
       try { response = await request(url, {method: 'HEAD', headers, signal}, page); }
-      catch (error) { if (error.name !== 'BrowserRequired') throw error; }
+      catch (error) { if (!['BrowserRequired', 'ProviderBusy'].includes(error.name)) throw error; }
       if (response && redirects.includes(response.status)) {
         if (!response.headers?.location) throw new BrowserRequired(page);
         url = absolute(response.headers.location, url);
@@ -117,6 +142,26 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
   }
 
   return async function resolve(page, signal, kind) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await resolveOnce(page, signal, kind); }
+      catch (error) {
+        stopped(signal);
+        if (error.name !== 'ProviderBusy') throw error;
+        if (attempt >= RETRY_WAITS.length) {
+          // The site's own page kept refusing the app: the browser may still be let in, and its
+          // capture is the way left. A full gateway or a dead connection would refuse it as well.
+          if (error.own) throw new BrowserRequired(page);
+          throw error;
+        }
+        const seconds = Math.min(60, Math.max(RETRY_WAITS[attempt], error.retryAfter));
+        console.log('[sources]', kind, '-', error.message, `asking again in ${seconds} s (${attempt + 1} of ${RETRY_WAITS.length})`);
+        await pause(seconds * 1000, signal);
+        stopped(signal);
+      }
+    }
+  };
+
+  async function resolveOnce(page, signal, kind) {
     const parsed = webURL(page);
     const code = /^\/([a-z0-9]{12})(?:[/?]|$)/i.exec(parsed.path)?.[1];
     if (!code) throw new BrowserRequired(page);
@@ -187,5 +232,5 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
         body: bodyText};
     }
     throw new BrowserRequired(page);
-  };
+  }
 }

@@ -111,7 +111,9 @@ static bool opaque_file_route(const char *host, size_t length, const char *path)
     }
   }
   /* FileKeeper's signed fetchio routes carry no extension or game ID in their URL. The app
-   * range-probes the captured link and checks its Content-Disposition and size before accepting. */
+   * range-probes the captured link and checks its Content-Disposition and size before accepting.
+   * Since December 2026 the token runs to about 700 characters and more fields follow the
+   * signature: ?sig=...&v=2&sp=0&cn=0&ex=<expiry>&im=all&sig2=... */
   const size_t fetchio_suffix = strlen(".fetchio.cc");
   if (length > fetchio_suffix && host_under(host, length, "fetchio.cc")) {
     const size_t prefix = length - fetchio_suffix;
@@ -119,14 +121,14 @@ static bool opaque_file_route(const char *host, size_t length, const char *path)
     for (size_t i = 4; edge && i < prefix; i++) if (host[i] < '0' || host[i] > '9') edge = false;
     if (edge && !strncmp(path, "/f/", 3)) {
       const char *query = strchr(path + 3, '?');
-      if (!query || strncmp(query, "?sig=", 5) || strchr(query + 5, '&') || strchr(query, '#')) return false;
+      if (!query || strncmp(query, "?sig=", 5) || query[5] == '&' || strchr(query, '#')) return false;
       size_t id = (size_t)(query - (path + 3));
       size_t sig = strlen(query + 5);
-      if (id < 12 || id > 256 || sig < 8 || sig > 1024) return false;
+      if (id < 12 || id > 1536 || sig < 8 || sig > 1024) return false;
       for (const char *at = path + 3; at < query; at++)
         if (!token((unsigned char)*at) && *at != '_' && *at != '-') return false;
       for (const char *at = query + 5; *at; at++)
-        if (!token((unsigned char)*at) && *at != '_' && *at != '-' && *at != '.' && *at != '~' && *at != '+' && *at != '=' && *at != '%') return false;
+        if (!token((unsigned char)*at) && *at != '_' && *at != '-' && *at != '.' && *at != '~' && *at != '+' && *at != '=' && *at != '%' && *at != '&') return false;
       return true;
     }
   }

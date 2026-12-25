@@ -215,6 +215,17 @@ int main(void) {
   assert(browser_capture_anchor_url("PPSA02632", "https://edge1.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
   assert(browser_capture_anchor_url("PPSA02632", "https://edge01.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
   assert(!browser_capture_anchor_url("PPSA02632", "https://edge0x.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678"));
+  /* The shape FileKeeper hands out since December 2026, found by the scan inside a redirect header. */
+  char token683[684]; memset(token683, 'a', 683); token683[683] = 0;
+  char long_route[1024], header[1200];
+  snprintf(long_route, sizeof long_route, "https://edge01.fetchio.cc/f/%s?sig=u3VeArVyqMBG--NeINCn1_YxtQoaoA&v=2&sp=0&cn=0&ex=1798321672&im=all&sig2=2yxsZSEjnu5TmKv7jkSCXEvdObZXPx5cd43PEgTfl88", token683);
+  assert(browser_capture_anchor_url("CUSA18182", long_route) == BROWSER_CAPTURE_UNBOUND);
+  snprintf(header, sizeof header, "Location: %s\r\nServer: cloudflare\r\n", long_route);
+  match.prefix = "https://"; match.anchor = true; match.filename = "CUSA18182";
+  memset(match.url, 0, sizeof match.url);
+  assert(browser_match(&match, (const unsigned char *)header, strlen(header)));
+  assert(!strcmp(match.url, long_route));
+  assert(!browser_capture_anchor_url("CUSA18182", "https://edge01.fetchio.cc/f/0123456789abcdef?sig=&v=2&sp=0&cn=0"));
   assert(!browser_capture_anchor_url("PPSA02632", "https://edge01.fetchio.cc.evil.test/f/0123456789abcdef?sig=abcdefgh12345678"));
   // A page's link to itself is passed over; the file address it hands out is taken.
   const char *page = "<a href=\"https:\\/\\/datanodes.to\\/ywsurrfeqhj2\\/PPSA01285.ffpkg\">"

@@ -1,10 +1,10 @@
 # Provider availability
 
-`app/state/paused-hosts.js` is the central availability setting. FileKeeper and
-DataNodes are temporarily disabled:
+`app/state/paused-hosts.js` is the central availability setting. DataNodes is
+temporarily disabled; FileKeeper is back on since 2026-12-25:
 
 ```js
-const PROVIDER_ENABLED = { filekeeper: false, datanodes: false };
+const PROVIDER_ENABLED = { filekeeper: true, datanodes: false };
 ```
 
 Set either value to `true` and rebuild to restore that provider. Source records,

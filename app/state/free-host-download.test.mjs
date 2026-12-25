@@ -177,3 +177,38 @@ test('cancelling the countdown prevents the POST', async () => {
   await assert.rejects(f.resolve(page, signal), /Cancelled/);
   assert.equal(f.calls.length, 1);
 });
+
+test('a busy FileKeeper gateway is asked for a new link instead of sending the player to the browser', async () => {
+  let posts = 0;
+  const f = fixture((url, options) => {
+    if (options.method === 'POST') return redirect(`${file}${++posts}`);
+    if (url.startsWith(file)) return url.endsWith('1') && posts === 1 ? {ok: false, status: 503, headers: {'retry-after': '60'}} : head;
+    return html(form());
+  });
+  assert.equal((await f.resolve(`https://filekeeper.net/${code}`)).url, file + '2');
+  assert.deepEqual(f.waits, [5000, 5000, 5000]);
+});
+
+test('too many requests and a dropped connection are waited out, then named as they are', async () => {
+  let first = true;
+  const once = fixture((_, options) => {
+    if (first) { first = false; return {ok: false, status: 429, headers: {'retry-after': '20'}, text: async () => ''}; }
+    return options.method === 'HEAD' ? head : options.method === 'POST' ? redirect(file) : html(form());
+  });
+  assert.equal((await once.resolve(`https://filekeeper.net/${code}`)).url, file);
+  assert.deepEqual(once.waits, [20000, 5000]);
+  const always = fixture(() => ({ok: false, status: 429, headers: {}, text: async () => ''}));
+  await assert.rejects(always.resolve(`https://filekeeper.net/${code}`), {name: 'BrowserRequired'});
+  assert.deepEqual(always.waits, [5000, 15000, 30000]);
+  const full = fixture((url, options) => url.startsWith(file) ? {ok: false, status: 503, headers: {}} : options.method === 'POST' ? redirect(file) : html(form()));
+  await assert.rejects(full.resolve(`https://filekeeper.net/${code}`), error => error.name !== 'BrowserRequired' && /503/.test(error.message));
+  const offline = fixture(() => { throw new Error('Could not resolve host'); });
+  await assert.rejects(offline.resolve(`https://filekeeper.net/${code}`), /Could not resolve host/);
+});
+
+test('cancelling while a busy server is waited out stops there', async () => {
+  const signal = {aborted: false};
+  const f = fixture(() => ({ok: false, status: 503, headers: {}, text: async () => ''}), async () => { signal.aborted = true; });
+  await assert.rejects(f.resolve(`https://filekeeper.net/${code}`, signal), /Cancelled/);
+  assert.equal(f.calls.length, 1);
+});

@@ -10,7 +10,7 @@ import { Choice, TextAction } from './Choice.jsx';
 import { DISABLED, DownloadLabel, statusLine } from './DownloadLabel.jsx';
 import { MoreOptions, ProblemNote } from './DownloadProblem.jsx';
 import { canDownload, spaceAdvice, spaceNeeded } from './releases.js';
-import { isOverdriveCdn, preferredRelease } from './sources.js';
+import { asksWhere, isOverdriveCdn, preferredRelease } from './sources.js';
 import { finishedNow } from './download-finished.js';
 import { useDownload } from './useDownload.js';
 import { useFreeSpace } from './useFreeSpace.js';
@@ -81,7 +81,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
     // (a ".binary") follows what was remembered, and tries the console first otherwise.
     const startNew = (options) => {
       const mode = pkgMode();
-      const pkg = Platform.OS === "ps5" && ["pkg", "fpkg"].includes(String(release?.format || "").toLowerCase()) && !release?.parts;
+      const pkg = Platform.OS === "ps5" && asksWhere(release);
       if (pkg && mode === "ask") onRequestDialog({ kind: "stream", game, release, submit: (choice) => download.advance(choice, options) });
       else download.advance(mode === "overdrive" ? "here" : mode === "console" ? "console" : void 0, options);
     };

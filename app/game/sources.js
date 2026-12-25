@@ -87,10 +87,28 @@ import { formatBytes } from '../state/size.js';
   // and it answers a busy address with HTTP 429. Then the other available hosts.
   var CONFIRMED = /^(?:vik[i1]ngfile|akirabox)$/i;
   var hostRank = ({ provider }) => isOverdriveCdn(provider) ? 0 : provider.toLowerCase() === "archive.org" ? 1 : CONFIRMED.test(provider) ? 2 : provider.toLowerCase() === "mediafire" ? 3 : 4;
+  // FileKeeper is the default wherever it has the whole game (the user's choice, 2026-12-25): it starts
+  // without the browser. An update alone, or a backport that may be only the files to copy over the
+  // game, is not the game: those keep the order below.
+  var isDefaultHost = (release) => {
+    const label = release.label || "";
+    if (!/^filek/i.test(release.provider || "")) return false;
+    if (/\bbase\b/i.test(label)) return true;
+    return !/\bupdate\b/i.test(label) && (!isBackport(release) || isPackage(release));
+  };
+  // Whether the player is asked where a PKG downloads, in Overdrive or in the PS5's own Downloads.
+  // FileKeeper's catalog format is only "binary": there the label says it is a PKG, and without the
+  // question the console took the file at once.
+  var asksWhere = (release) => {
+    if (!release || release.parts) return false;
+    const format = String(release.format || "").toLowerCase();
+    return ["pkg", "fpkg"].includes(format) || format === "binary" && /^filek/i.test(release.provider || "") && isPackage(release);
+  };
   var ranked = (release, index) => ({ release, index, rank: [
     isDlc(release) ? 1 : 0,
     blocked(release) ? 1 : 0,
     isPatchOnly(release) ? 1 : 0,
+    isDefaultHost(release) ? 0 : 1,
     // Prefer installable PKG/FPKG sources before host and backport preferences.
     // Availability and full-game checks above still exclude unsuitable defaults.
     isPackage(release) ? 0 : 1,
@@ -122,4 +140,4 @@ import { formatBytes } from '../state/size.js';
     return sections.filter((section) => section.items.length);
   }
 
-export { describeSource, isDlc, isOverdriveCdn, preferredRelease, requiredFirmware, sourceSections };
+export { asksWhere, describeSource, isDlc, isOverdriveCdn, preferredRelease, requiredFirmware, sourceSections };

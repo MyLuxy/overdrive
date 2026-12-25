@@ -227,3 +227,29 @@ test('a new link that brings nothing back either is asked for once, then the gat
   assert.ok(lines.some(line => line.includes('a new link did not bring it back; waiting')), lines.join('\n'));
   assert.equal(lines.filter(line => line.includes('a new link instead of waiting')).length, 1);
 });
+
+test('links that each bring a good part of the file are never rationed', async () => {
+  const machine = console_(), MB = 1024 * 1024;
+  let transfers = 0, resolved = 0, held = 0;
+  // Every link brings 40 MB, then its gateway goes quiet: 36 links for the file, past the 30 allowed
+  // to links that bring nothing.
+  const enqueue = () => transfer((emit, finish) => {
+    transfers++;
+    let received = 0;
+    return setInterval(() => {
+      if (received < 40 * MB) { received += 8 * MB; held += 8 * MB; }
+      if (held >= 1440 * MB) finish();
+      else emit({state: 'downloading', received, completedBytes: held - received, total: 1440 * MB});
+    }, 2).unref();
+  });
+  const queue = createDownloadQueue({
+    fs: machine.fs, downloads: {enqueue}, dataDir: ROOT, platform: 'desktop', stallMs: 150,
+    formats: {artifact: (item, where) => ({directory: where + '/downloads/packages', destination: where + '/downloads/packages/' + item.filename, nextAction: 'installer-required'})},
+    notifications: {show() {}}, power: {keepAwake() {}},
+    sources: {resolve: async () => { resolved++; return {url: 'https://edge01.fetchio.cc/f/token' + resolved}; }},
+  });
+  const id = queue.enqueue(game, release('https://filekeeper.net/file/abc'), ROOT);
+  const job = await settled(queue, id, ['installer-required', 'failed'], 15000);
+  assert.equal(job.state, 'installer-required', job.error);
+  assert.ok(resolved > 31, `${resolved} links`);
+});

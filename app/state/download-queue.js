@@ -591,7 +591,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     function stallWatch(job2, task) {
       const began = Date.now();
-      let moved = began, best = -1, gaps = [];
+      let moved = began, first = -1, best = -1, gaps = [];
       // A gateway that sends a few seconds and then asks a minute's wait, over and over, never stays
       // quiet for the stall time: FileKeeper's edge01.fetchio.cc sent 6-8 s at 30 MB/s, then HTTP 503
       // with Retry-After 60, and averaged 2.7 MB/s for 106 minutes (issue #77, Elefantex's log). A
@@ -602,7 +602,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       // five-second countdown, so 12 s of nothing asks for one instead of waiting the minute; when the
       // first new link brings nothing back either, this download waits the gateway out as before.
       const quickMs = stallMs * 2 / 15;
-      const filekeeper = sourceKind(job2.release) === "filekeeper" && !job2.parts;
+      // The gateway refuses again every few hundred MB, so a large game needs far more than 30 links:
+      // the limit is on links that bring little, and one that brought this much starts the count over.
+      const worthBytes = 32 * 1024 * 1024;
+      // A link captured from the browser has no form to ask again: a new one would send the player back
+      // there, so its download waits the gateway out and keeps the link.
+      const relinks = sourceKind(job2.release) === "filekeeper" && !job2.capturedLink;
+      const filekeeper = relinks && !job2.parts;
       const restart = (relink, line) => {
         console.log(`[download-queue] ${job2.id}: ${line}${relink ? ", with a new link from the source" : ""}`);
         if (relink) delete job2.options;
@@ -611,6 +617,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       };
       return (progress) => {
         const bytes = (progress.received || 0) + (progress.completedBytes ?? progress.written ?? 0);
+        if (first < 0) first = bytes;
         // Only a new high counts: a range the engine retries drops `received` back to what the file
         // already holds, and with a plain "changed" test every one of those reset the wait, so a
         // download 503-ing range after range never reached it (issue #77, Narci115's 4.7 MB log).
@@ -628,13 +635,17 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           gaps = gaps.filter((item) => now - item.at < idleWindow);
           best = bytes;
           moved = now;
+          if (filekeeper && best - first >= worthBytes) {
+            job2.quickRelinks = 0;
+            delete job2.quickRelink;
+          }
           const idle = gaps.reduce((sum, item) => sum + item.gap, 0);
           if (active2?.restarting || now - began < idleWindow || idle < idleWindow * 0.75 || !restartsAfterStall(job2)) return;
           if ((job2.idleRestarts || 0) >= STALL_RESTARTS) return;
           job2.idleRestarts = (job2.idleRestarts || 0) + 1;
           // Every second one asks FileKeeper's form for a new link: whether a fresh link or a fresh
           // transfer is what the gateway wants is not known yet, and app.log shows which one helped.
-          const relink = job2.idleRestarts % 2 === 0 && sourceKind(job2.release) === "filekeeper";
+          const relink = job2.idleRestarts % 2 === 0 && relinks;
           restart(relink, `idle ${Math.round(idle / 1e3)} s of the last ${Math.round(idleWindow / 1e3)} s in bursts and waits (${gaps.length} waits); restart ${job2.idleRestarts} of ${STALL_RESTARTS}`);
           return;
         }
@@ -659,7 +670,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if ((job2.stalls || 0) >= STALL_RESTARTS) return;
         job2.stalls = (job2.stalls || 0) + 1;
         // Only FileKeeper's link comes from a form the app posts again; DataNodes' needs the browser.
-        const relink = job2.stalls % 3 === 0 && sourceKind(job2.release) === "filekeeper";
+        const relink = job2.stalls % 3 === 0 && relinks;
         restart(relink, `nothing received for ${Math.round((Date.now() - moved) / 1e3)} s (connections ${progress.connections || 0}, retries ${progress.retries || 0}); restart ${job2.stalls} of ${STALL_RESTARTS}`);
       };
     }

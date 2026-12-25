@@ -3,7 +3,21 @@ import test from 'node:test';
 import {PROVIDER_ENABLED, pausedFilter, pausedSource} from './paused-hosts.js';
 import {createReleaseCache} from './release-cache.js';
 
-test('FileKeeper and both DataNodes domains are paused by one provider setting', () => {
+test('FileKeeper is available', () => {
+  assert.equal(PROVIDER_ENABLED.filekeeper, true);
+  for (const provider of ['filekeeper', 'filekeeper.net', 'FileKeeper']) assert.equal(pausedFilter(provider), false, provider);
+  for (const url of ['https://filekeeper.net/abcdefghijkl', 'https://link-vault.org/c/example#FileKeeper'])
+    assert.equal(pausedSource({url}), false, url);
+});
+
+// Both off, whatever the shipped values are: the switch itself is what these tests check.
+function withPaused(run) {
+  const shipped = {...PROVIDER_ENABLED};
+  Object.assign(PROVIDER_ENABLED, {filekeeper: false, datanodes: false});
+  try { run(); } finally { Object.assign(PROVIDER_ENABLED, shipped); }
+}
+
+test('FileKeeper and both DataNodes domains are paused by one provider setting', () => withPaused(() => {
   for (const provider of ['filekeeper', 'filekeeper.net', 'FileKeeper', 'DataNodes', 'datanodes.to', 'datanodes.co'])
     assert.equal(pausedFilter(provider), true, provider);
   for (const host of ['filekeeper.net', 'www.filekeeper.net', 'datanodes.to', 'datanodes.co', 'dl3.datanodes.to'])
@@ -14,7 +28,7 @@ test('FileKeeper and both DataNodes domains are paused by one provider setting',
     assert.equal(pausedSource({url: `https://link-vault.org/c/example#${mirror}`}), true);
   assert.equal(pausedSource({url: 'https://link-vault.org/c/example', label: 'Dump - Filek'}), true);
   assert.equal(pausedSource({url: 'https://filekeeper.net.evil.example/Game.7z'}), false);
-});
+}));
 
 test('VikingFile and AkiraBox remain selectable', () => {
   for (const provider of ['vikingfile', 'akirabox']) assert.equal(pausedFilter(provider), false);
@@ -23,7 +37,7 @@ test('VikingFile and AkiraBox remain selectable', () => {
     assert.equal(pausedSource({url}), false, url);
 });
 
-test('provider switches restore the preserved source records and archive passwords', () => {
+test('provider switches restore the preserved source records and archive passwords', () => withPaused(() => {
   const records = [
     {id: 'filekeeper', provider: 'FileKeeper', format: '7z', url: 'https://filekeeper.net/abcdefghijkl', archivePassword: 'Exact-Pass!'},
     {id: 'datanodes', provider: 'DataNodes', format: '7z', url: 'https://datanodes.to/abcdefghijkl'},
@@ -45,4 +59,4 @@ test('provider switches restore the preserved source records and archive passwor
     PROVIDER_ENABLED.datanodes = false;
   }
   assert.equal(JSON.stringify(records), text);
-});
+}));

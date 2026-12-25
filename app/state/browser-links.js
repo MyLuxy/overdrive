@@ -47,8 +47,9 @@ import { webURL } from './download-sources.js';
   function opaqueFileRoute(host, path) {
     if ((host === "akirabox.com" || host === "akirabox.to") &&
         /^\/download\/[a-z0-9_-]{8,128}(?:[?#]|$)/i.test(path)) return true;
-    // FileKeeper now hands some files to a signed fetchio gateway without an extension.
-    if (/^edge\d+\.fetchio\.cc$/i.test(host) && /^\/f\/[a-z0-9_-]{12,256}\?sig=[a-z0-9._~+%=-]{8,1024}$/i.test(path)) return true;
+    // FileKeeper hands its files to a signed fetchio gateway without an extension: a token of 600-700
+    // characters, then ?sig=...&v=2&sp=0&cn=0&ex=<expiry>&im=all&sig2=... (2026-12-25).
+    if (/^edge\d+\.fetchio\.cc$/i.test(host) && /^\/f\/[a-z0-9_-]{12,1536}\?sig=(?!&)[a-z0-9._~+%=&-]{8,1024}$/i.test(path)) return true;
     if (/^a-[a-z0-9-]+\.1fichier\.com$/.test(host)) return /^\/[A-Za-z0-9]{10,256}$/.test(path);
     // Buzzheavier's file server, as its Download button's hx-redirect names it.
     if (/^[a-z0-9-]+\.buzzheavier\.com$/.test(host) && !host.startsWith("www.")) return /^\/d\/[A-Za-z0-9]{8,32}\?v=[A-Za-z0-9_-]{32,1024}$/.test(path);

@@ -14,7 +14,7 @@ async function until(predicate) {
   }
   throw new Error('Queue condition timed out');
 }
-function fixture(wait, probe, {sourceUrl=page, armed=true} = {}) {
+function fixture(wait, probe, {sourceUrl=page, armed=true, stallMs, emits}={}) {
   const files = new Map(), directories = new Set(['/data']);
   const downloads = [], probes = [], opened = [], waits = [], captures = [], cancelled = [];
   const subscribers=new Set();let captureState=armed?'capturing':'queued';
@@ -29,7 +29,7 @@ function fixture(wait, probe, {sourceUrl=page, armed=true} = {}) {
       rename: (from, to) => {files.set(to, files.get(from)); files.delete(from);},
       remove: p => files.delete(p), diskUsage: () => ({free: 1024 ** 4}),
     },
-    dataDir: '/data', platform: 'desktop',
+    dataDir: '/data', platform: 'desktop', stallMs,
     formats: {artifact: (release, root) => ({directory: root + '/downloads', destination: root + '/downloads/'+release.filename, nextAction: 'downloaded'})},
     sources: {resolve: async () => {throw new BrowserRequired(sourceUrl);}},
     http: {request: async (url, options) => {
@@ -50,7 +50,7 @@ function fixture(wait, probe, {sourceUrl=page, armed=true} = {}) {
     downloads: {enqueue(options) {
       downloads.push(options); files.set(options.destination, 'bytes');
       let stop;
-      return {done: new Promise((_, reject) => {stop = reject;}), subscribe: () => () => {}, cancel() {stop(new Error('Cancelled'));}};
+      return {done: new Promise((_, reject) => {stop = reject;}), snapshot: {state: 'downloading'}, subscribe: emits ? listener => {const timer = setInterval(() => listener(emits(downloads.length)), 5); return () => clearInterval(timer);} : () => () => {}, cancel() {stop(new Error('Cancelled'));}};
     }},
   });
   const id = queue.enqueue({id: 'PPSA99900', title: 'Fixture'}, {id: 'source', format: 'binary', filename: 'Game.bin', url: sourceUrl}, '/data');
@@ -76,6 +76,22 @@ for(const provider of ['akirabox','vikingfile'])test(`${provider}: explicit veri
   assert.equal(f.queue.snapshot().length,1);assert.equal(f.queue.snapshot()[0].id,f.id);
   f.finish(provider==='vikingfile'?'https://vikingfile.com/d/Ab01234567/PPSA99900.bin':file);
   await until(()=>f.downloads.length===1);f.queue.pause(f.id);
+});
+
+test('a FileKeeper link captured from the browser downloads and is kept when its gateway goes quiet', async () => {
+  const sourceUrl = 'https://filekeeper.net/abc123def456';
+  const link = `https://edge01.fetchio.cc/f/${'a'.repeat(683)}?sig=u3VeArVyqMBG--NeINCn1&v=2&sp=0&cn=0&ex=1798321672&im=all&sig2=2yxsZSEjnu5TmKv7`;
+  // It sends a little, then nothing: well past the 12 seconds (here 13 ms) that ask the form for a new link.
+  const f = fixture(undefined, () => binaryProbe(), {sourceUrl, stallMs: 100, emits: () => ({state: 'downloading', received: 50, completedBytes: 0, total: 4096})});
+  await until(() => f.queue.snapshot()[0]?.state === 'awaiting-browser');
+  f.queue.openBrowser(f.id); await until(() => f.opened.length === 1);
+  assert.deepEqual(f.opened, [sourceUrl]);
+  f.finish(link);
+  await until(() => f.downloads.length >= 3);
+  assert.ok(f.downloads.every(item => item.url === link), 'every restart uses the captured link');
+  assert.equal(f.downloads[0].headers.Referer, sourceUrl);
+  assert.equal(f.captures.length, 1); assert.equal(f.opened.length, 1);
+  f.queue.pause(f.id);
 });
 
 test('repeated clicks during preparation wait for the capture to arm before opening the browser',async()=>{

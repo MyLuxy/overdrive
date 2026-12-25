@@ -3,7 +3,8 @@ import {register} from 'node:module';
 import test from 'node:test';
 
 register(new URL('../state/download-queue-test-loader.mjs', import.meta.url), import.meta.url);
-const {describeSource, preferredRelease, sourceSections} = await import('./sources.js');
+const {asksWhere, describeSource, preferredRelease, sourceSections} = await import('./sources.js');
+const {PROVIDER_ENABLED} = await import('../state/paused-hosts.js');
 const {archiveAccount} = await import('../state/archive-account.js');
 const {isPackage} = await import('../state/firmware.js');
 
@@ -31,7 +32,41 @@ test('PKG and FPKG are recommended before images regardless of host or console',
   }
 });
 
-test('package priority preserves full-game availability and paused-provider exclusions', () => {
+// These tests are about a paused provider, whichever ones the app ships paused.
+function withPaused(run) {
+  const shipped = {...PROVIDER_ENABLED};
+  Object.assign(PROVIDER_ENABLED, {filekeeper: false, datanodes: false});
+  try { run(); } finally { Object.assign(PROVIDER_ENABLED, shipped); }
+}
+
+test('FileKeeper is offered now that it is back on', () => {
+  assert.equal(preferredRelease([filekeeper]), 0);
+  assert.deepEqual(sourceSections([filekeeper]).flatMap(section => section.items.map(item => item.index)), [0]);
+});
+
+test('FileKeeper is the default when it has the whole game, else the order stays as it was', () => {
+  const fk = more => ({...filekeeper, provider: 'filekeeper.net', format: 'binary', ...more});
+  const pkg = {...viking, format: 'pkg', label: 'USA Base'};
+  for (const label of ['EUR Base - FileKeeper', 'USA 01.004 Base exFAT BackPort 4.xx - FileKeeper', 'Filek', 'Fpkg - FileKeeper', 'Fpkg Backport - Filek'])
+    assert.equal(preferredRelease([pkg, akira, fk({label})]), 2, label);
+  for (const more of [{label: 'EUR Update v1.12 5.05+ - FileKeeper'}, {label: '4.xx BackPort - Filek'}, {label: 'DLC - FileKeeper'},
+    {label: 'Base', unavailableReason: 'File removed'}])
+    assert.equal(preferredRelease([pkg, fk(more)]), 0, JSON.stringify(more));
+  assert.equal(preferredRelease([akira, pkg]), 1);
+});
+
+test('a FileKeeper PKG asks where to download, as a catalog PKG does', () => {
+  const fk = (label, format = 'binary') => ({provider: 'filekeeper.net', format, label});
+  assert.equal(asksWhere(fk('EUR 01.000 Base FPKG BackPort 4.xx+ - FileKeeper')), true);
+  assert.equal(asksWhere(fk('Fpkg - Filek')), true);
+  assert.equal(asksWhere(fk('GAME - FileKeeper', 'pkg')), true);
+  assert.equal(asksWhere({...viking, format: 'pkg'}), true);
+  for (const release of [fk('EUR exFAT 01.002 Base - FileKeeper'), fk('Fpkg - Filek', 'rar'), {...fk('Fpkg'), parts: []},
+    {...viking, format: 'binary', label: 'Fpkg - VikingFile'}, null])
+    assert.equal(asksWhere(release), false, JSON.stringify(release));
+});
+
+test('package priority preserves full-game availability and paused-provider exclusions', () => withPaused(() => {
   const image = {...viking, format: 'exfat'};
   for (const pkg of [
     {...filekeeper, format: 'fpkg'},
@@ -40,7 +75,7 @@ test('package priority preserves full-game availability and paused-provider excl
     {...akira, format: 'fpkg', label: 'DLC'},
     {...akira, format: 'fpkg', label: 'Backport files'},
   ]) assert.equal(preferredRelease([pkg, image]), 1, JSON.stringify(pkg));
-});
+}));
 
 test('FFPKG images stay distinct from installable FPKG archives', () => {
   for (const format of ['ffpkg', 'ffpfs', 'ffpfsc', 'exfat']) {
@@ -51,20 +86,20 @@ test('FFPKG images stay distinct from installable FPKG archives', () => {
   assert.equal(preferredRelease([{...viking, format: 'ffpkg'}, {...akira, format: 'fpkg'}]), 1);
 });
 
-test('recommendations replace paused providers with an available VikingFile or AkiraBox source', () => {
+test('recommendations replace paused providers with an available VikingFile or AkiraBox source', () => withPaused(() => {
   for (const alternative of [viking, akira]) {
     const releases = [filekeeper, datanodes, alternative];
     assert.equal(preferredRelease(releases), 2);
     assert.deepEqual(sourceSections(releases).flatMap(section => section.items.map(item => item.index)), [2]);
   }
-});
+}));
 
-test('recommendations use another active provider when neither preferred browser host exists', () => {
+test('recommendations use another active provider when neither preferred browser host exists', () => withPaused(() => {
   const releases = [filekeeper, datanodes, source('Custom CDN', 'https://cdn.example/Game.7z')];
   assert.equal(preferredRelease(releases), 2);
   assert.equal(preferredRelease([filekeeper, datanodes]), -1);
   assert.deepEqual(sourceSections([filekeeper, datanodes]), []);
-});
+}));
 
 test('without an account an Archive.org refusal keeps the source unavailable', () => {
   assert.equal(describeSource(release).group, 'unavailable');

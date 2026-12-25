@@ -76,6 +76,13 @@ test('the shared fetchio gateway is accepted for DataNodes and FileKeeper withou
   assert.equal(matchingLink(gateway.replace('fetchio.cc', 'fetchio.cc.evil.test'), metadata.anchor), false);
 });
 
+test('the long FileKeeper address with fields after its signature is the file', () => {
+  const query = '?sig=u3VeArVyqMBG--NeINCn1_YxtQoaoA&v=2&sp=0&cn=0&ex=1798321672&im=all&sig2=2yxsZSEjnu5TmKv7jkSCXEvd';
+  assert.equal(matchingLink(`https://edge01.fetchio.cc/f/${'a'.repeat(683)}${query}`, 'CUSA18182'), true);
+  assert.equal(matchingLink(`https://edge01.fetchio.cc/f/${'a'.repeat(683)}?sig=&v=2&sp=0&cn=0`, 'CUSA18182'), false);
+  assert.equal(matchingLink(`https://edge01.fetchio.cc/f/${'a'.repeat(1600)}${query}`, 'CUSA18182'), false);
+});
+
 test('a chunked one-byte response uses Content-Range and preserves the source Referer', async () => {
   const http = {request: async (url, options) => {
     assert.equal(url, file);
