@@ -45,6 +45,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 
@@ -156,11 +157,39 @@ PROVIDERS = re.compile(r'"providers": \[[^\]]*\]')
 SHOWN = {"vikingfile", "datanodes", "filekeeper", "akirabox", "archive.org", "overdrive cdn", "github"}
 
 
+# FileKeeper files found deleted by tools/filekeeper-links.py, as file_id writes them.
+FILEKEEPER_DEAD = os.path.join(ROOT, "tools", "filekeeper-dead.json")
+
+
+# FileKeeper folders of a game and an optional fix: the app opens files only, so each is its game file.
+FOLDER_FILES = {
+    "https://filekeeper.net/f/16fxo1oatxznmfb3b2xfygbftjf2opi0": "https://filekeeper.net/dcsu7k1ky0z2",
+    "https://filekeeper.net/f/mtsev0qd3dz8s1q0a76ynl63i3i4kswf": "https://filekeeper.net/x4emsou5kou3",
+}
+
+
+def is_filekeeper(url):
+    """file_id gives DataNodes' codes the same prefix: only the host tells the two apart. A bare /download names no file."""
+    return bool(re.match(r"https?://(?:www\.)?filekeeper\.net/[a-z0-9]{12}(?![a-z0-9])", url, re.I))
+
+
+def filekeeper_dead():
+    if not os.path.exists(FILEKEEPER_DEAD):
+        return set()
+    with open(FILEKEEPER_DEAD, encoding="utf-8") as handle:
+        return {"filekeeper.net:" + code for code in json.load(handle)}
+
+
 def title_key(title):
     title = html.unescape(title)
     title = re.sub(r"[™®©]", "", title)
     title = re.sub(r"\s+(?:PS4|PS5|PKG|PS4 PKG)\s*$", "", title, flags=re.I)
     return re.sub(r"[^a-z0-9]", "", title.lower())
+
+
+def plain_key(title):
+    """edition_key with accents read as their letter: "Ragnar\u00f6k" is "Ragnarok"."""
+    return edition_key("".join(char for char in unicodedata.normalize("NFKD", html.unescape(title)) if not unicodedata.combining(char)))
 
 
 def catalog_games():
@@ -638,7 +667,7 @@ def build_plan(args):
             title = json.loads('"%s"' % re.sub(r"\\(?![\x22\\/bfnrtu])", "", match.group(2)))
             ps5_by_edition.setdefault(edition_key(title), []).append(match.group(1))
     releases = read_releases()
-    seen = known_files(releases)
+    seen, dead = known_files(releases), filekeeper_dead()
     previous_passwords = {}
     for rows in releases.values():
         for row in rows:
@@ -712,14 +741,21 @@ def build_plan(args):
                 if not kind:
                     skipped["part or other section"] += 1
                     continue
-                if url in DEAD_LINKS:
+                url = FOLDER_FILES.get(url, url)
+                if url in DEAD_LINKS or is_filekeeper(url) and file_id(url) in dead:
                     skipped["dead"] += 1
                     continue
                 if file_id(url) in seen:
                     skipped["known"] += 1
                     continue
                 named = TITLE_ID.findall(url)
-                if named and named[0] != target and (named[0] in games or named[0] in new_games):
+                owner = target
+                # FileKeeper names its files: one whose id is another catalog entry of the same game
+                # (Red Dead Redemption 2 has two) is that entry's, not another game's file.
+                if (named and named[0] != target and named[0] in scope and named[0] in games and spec[3] == "filekeeper"
+                        and plain_key(games[named[0]]["title"]) == plain_key(new_title(post["title"]))):
+                    owner = named[0]
+                elif named and named[0] != target and (named[0] in games or named[0] in new_games):
                     skipped["another game's file"] = skipped.get("another game's file", 0) + 1
                     continue
                 seen.add(file_id(url))
@@ -731,7 +767,7 @@ def build_plan(args):
                 # Singular metadata cannot represent alternatives. Keep a verified old value,
                 # otherwise set it only when the page unambiguously declares one candidate.
                 password = previous[0] if len(previous) == 1 else (published[0] if len(published) == 1 else None)
-                evidence = {"titleId": target, "title": post["title"], "post": post.get("link", ""),
+                evidence = {"titleId": owner, "title": post["title"], "post": post.get("link", ""),
                             "page": section["page"], "pages": downloads, "version": section["version"],
                             "section": section["name"], "url": url, "passwords": published,
                             "previousPasswords": previous, "archivePassword": password}
@@ -739,8 +775,8 @@ def build_plan(args):
                     password_evidence.append(evidence)
                 if len(previous) > 1 or (previous and published and not set(previous).intersection(published)):
                     password_conflicts.append(evidence)
-                records.setdefault(target, []).append(
-                    record_for(target, url, label_kind, update_version, region_of(section["version"], url), spec, extra.strip(), file_title, password))
+                records.setdefault(owner, []).append(
+                    record_for(owner, url, label_kind, update_version, region_of(section["version"], url), spec, extra.strip(), file_title, password))
     # A post with no link the app can use adds no game.
     new_games = {tid: game for tid, game in new_games.items() if tid in records}
     return {"games": games, "lines": lines, "releases": releases, "records": records, "new": new_games,

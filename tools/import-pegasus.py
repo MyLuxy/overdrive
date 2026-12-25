@@ -122,6 +122,22 @@ LINE = re.compile(r'^\s*\{ "id": "([^"]+)", "title": "((?:[^"\\]|\\.)*)", "platf
 PROVIDERS = re.compile(r'"providers": \[[^\]]*\]')
 
 
+# FileKeeper files found deleted by tools/filekeeper-links.py, as file_id writes them.
+FILEKEEPER_DEAD = os.path.join(ROOT, "tools", "filekeeper-dead.json")
+
+
+def is_filekeeper(url):
+    """file_id gives DataNodes' codes the same prefix: only the host tells the two apart. A bare /download names no file."""
+    return bool(re.match(r"https?://(?:www\.)?filekeeper\.net/[a-z0-9]{12}(?![a-z0-9])", url, re.I))
+
+
+def filekeeper_dead():
+    if not os.path.exists(FILEKEEPER_DEAD):
+        return set()
+    with open(FILEKEEPER_DEAD, encoding="utf-8") as handle:
+        return {"filekeeper.net:" + code for code in json.load(handle)}
+
+
 def title_key(title):
     title = html.unescape(title)
     title = re.sub(r"[™®©]", "", title)
@@ -215,6 +231,11 @@ def clean_title(title):
     return re.sub(r"\s+", " ", title).strip()
 
 
+# FileKeeper files that are PKGs by their own name, whatever their heading says: the label tells the app
+# to ask where a PKG downloads.
+PKG_FILES = ("brsfszu5hjgs",)
+
+
 def record_for(slug, game_id, package, name, url):
     title_id = package["titleId"]
     version = (package.get("version") or "").strip()
@@ -238,7 +259,7 @@ def record_for(slug, game_id, package, name, url):
         "provider": provider,
         "source": PREFIX + slug,
         "flow": flow,
-        "label": label_of(name, provider),
+        "label": label_of(name, provider) if not any(code in url for code in PKG_FILES) else "GAME FPKG - FileKeeper",
         "platform": "ps5" if title_id.startswith("PPSA") else "ps4",
         "record": "%s%s-%s-%s" % (PREFIX, slug, title_id, version or "0"),
         **({"titleId": title_id} if title_id != game_id else {}),
@@ -252,7 +273,7 @@ def build_plan(args):
         by_title.setdefault((game["platform"], title_key(game["title"])), []).append(game_id)
         by_edition.setdefault((game["platform"], edition_key(game["title"])), []).append(game_id)
     releases = read_releases()
-    seen = known_files(releases)
+    seen, dead = known_files(releases), filekeeper_dead()
     passwords = {}
     for rows in releases.values():
         for row in rows:
@@ -296,6 +317,8 @@ def build_plan(args):
                     skip("part of a set")
                 elif not spec_of(url):
                     skip("other host")
+                elif is_filekeeper(url) and file_id(url) in dead:
+                    skip("dead")
                 elif file_id(url) in seen:
                     skip("known")
                 else:

@@ -52,11 +52,24 @@ jobs:
       - name: Read SuperPSX
         run: python -P tools/import-superpsx.py crawl --scope all --incremental --cache "$CACHES/superpsx"
 
+      - name: Read SuperPSX's PS5 posts (their FileKeeper files)
+        run: python -P tools/import-superpsx-ps5.py fetch --incremental --cache "$CACHES/superpsx"
+
+      # What the imports below would add is checked with the catalog's own links: FileKeeper deletes
+      # files, and a dead link must neither stay nor come in. About ten minutes, at the site's pace.
+      - name: Take out the dead FileKeeper links
+        run: |
+          python -P tools/import-pegasus.py import --new --cache "$CACHES/pegasus" --report "$RUNNER_TEMP/pegasus.json" > /dev/null
+          python -P tools/import-superpsx.py import --scope catalog --new --cache "$CACHES/superpsx" --report "$RUNNER_TEMP/superpsx.json" > /dev/null
+          python -P tools/import-superpsx-ps5.py import --new --cache "$CACHES/superpsx" --report "$RUNNER_TEMP/superpsx-ps5.json" > /dev/null
+          python -P tools/filekeeper-links.py --write --report "$RUNNER_TEMP/pegasus.json" --report "$RUNNER_TEMP/superpsx.json" --report "$RUNNER_TEMP/superpsx-ps5.json"
+
       - name: Import
         run: |
           python -P tools/import-pegasus.py import --new --write --cache "$CACHES/pegasus" | sed '/^  new:/d'
           python -P tools/import-superpsx.py import --scope catalog --new --write --cache "$CACHES/superpsx" \
             | sed '/twin of\|shown again/d'
+          python -P tools/import-superpsx-ps5.py import --new --write --cache "$CACHES/superpsx" | sed '/^  new:/d'
 
       - name: Fill in the new games
         env:
