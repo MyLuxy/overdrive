@@ -1,12 +1,12 @@
 {
-  "tag_name": "v1.1.9",
-  "body": "Download fixes and a bigger catalog.\n\n- Attempted fix: downloads stopping (error 416)\n- New: 180 more games in the catalog\n- Attempted fix: \"Permission denied\" errors\n\n## Downloads\n\n- **Error 416:** a download no longer stops when a server wrongly refuses one part of the file. It retries that part and keeps going.\n- **\"Permission denied\":** the downloads and homebrew folders are now opened to both the app and the background service.\n\nNeither fix is confirmed yet on the consoles and hosts where the error was seen. Please report whether it works for you.\n\n## Catalog\n\n- 180 more games, and new sources for games already listed.\n\n## Other\n\n- The log now says why a VikingFile link is rejected, which helps with bug reports.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
+  "tag_name": "v1.1.10",
+  "body": "Direct FileKeeper downloads for 984 games.\n- New: no browser needed, just press Download\n- New: FileKeeper is now the default source\n- New: 18 more games in the catalog\n\n## FileKeeper\n\n- **Direct downloads:** 984 PS4 and PS5 games now have FileKeeper sources that download straight in the app.\n- **Default source:** FileKeeper is selected first when it has the full game. You can still choose any other source.\n- **PKG files:** Overdrive now asks whether to download FileKeeper PKGs in the app or in the background.\n- **Cleaner list:** 633 dead FileKeeper links were removed.\n\nFileKeeper's server is sometimes too busy to send a file. Overdrive waits and tries again, but if a download stays on \"connecting\", try later or choose another source.\n\n## Catalog\n\n- 18 more games.\n\n**New to Overdrive?** Download `Overdrive.exfat` below and follow the [install guide](https://overdriveps5.dev/guide).\n",
   "assets": [
     {
       "name": "update.zip",
-      "size": 48231280,
-      "digest": "sha256:0fffe4ce22abc59ac3085b7361a8b26bc6c92effa37967aefae53f4338523433",
-      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.9/update.zip"
+      "size": 48243915,
+      "digest": "sha256:c8911a038e02bbcc4aa7e15b4b6d5e801406362e72c8d3755094e961a2dd2edf",
+      "browser_download_url": "https://gitlab.com/api/v4/projects/88312516/packages/generic/overdrive-update/1.1.10/update.zip"
     }
   ]
 }
