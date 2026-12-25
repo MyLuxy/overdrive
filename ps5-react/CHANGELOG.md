@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.10
+
+- FileKeeper is available again. When its server is busy, or answers too many requests, the app waits
+  and asks for a new link instead of opening the browser, and large downloads are no longer limited to
+  30 new links.
+- FileKeeper is the default source of every game it has whole.
+- The browser capture accepts FileKeeper's new, longer links, but it still failed when tried on a
+  console: FileKeeper relies on the direct download.
+
 ## 1.1.9
 
 - The downloads and homebrew folders are opened to both the app and the background service,
