@@ -71,6 +71,14 @@ path, device, and filesystem type and are deduplicated by that tuple. Empty moun
 names are omitted. Inaccessible or deeper mounts can be absent. It neither
 mounts nor unmounts storage and does not fabricate entries from candidate paths.
 
+A title without console filesystem access is refused `_fstatfs` on every path
+(`Operation not permitted`), so no record comes back. `mounts()` then checks
+`/data`, `/mnt/ext0`, `/mnt/ext1` and `/mnt/usb0` to `/mnt/usb7` with `stat`, which
+the title may call. A folder on another device than its parent folder is a mount
+point and is listed with its path alone, with empty device and type. An empty USB
+slot is a plain folder on its parent's device and stays out. `diskUsage()` has no
+such fallback: it still throws, and an app treats the free space as unknown.
+
 PS5Upload's implementation was inspected locally in `payload/src/runtime.c`
 (`mntinfo_snapshot`, `handle_fs_list_volumes`) and `payload/src/hw_info.c`
 (`storage_read_part`). Its payload privilege and syscall origin differ from a

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
+#include "shared_files.hpp"
 #include "removals.hpp"
 #include "host_api.hpp"
 #include "thread_name.hpp"
@@ -32,13 +33,14 @@ bool tree(const std::string& path, bool missing_ok, unsigned depth) {
   const auto gone = [missing_ok] { return missing_ok && errno == ENOENT; };
   struct stat st;
   if (lstat(path.c_str(), &st) != 0) return gone();
-  if (!S_ISDIR(st.st_mode)) return unlink(path.c_str()) == 0 || gone();
+  if (!S_ISDIR(st.st_mode))
+    return unlink(path.c_str()) == 0 || gone() || (shared_files::open_up(path.c_str()) && unlink(path.c_str()) == 0);
   if (depth == 64) { errno = ELOOP; return false; }
   std::vector<std::string> names;
   const auto collect = [](const char* name, void* user) { static_cast<std::vector<std::string>*>(user)->emplace_back(name); };
   if (!host::read_dir(path.c_str(), collect, &names)) return gone();
   for (const auto& name : names) if (!tree(path + "/" + name, missing_ok, depth + 1)) return false;
-  return rmdir(path.c_str()) == 0 || gone();
+  return rmdir(path.c_str()) == 0 || gone() || (shared_files::open_up(path.c_str()) && rmdir(path.c_str()) == 0);
 }
 
 Job* find(std::uint32_t id) {

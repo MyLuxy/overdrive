@@ -18,7 +18,7 @@ function host() {
 }
 
 /**
- * @typedef {{name: string, isDirectory: boolean, isFile: boolean, size: number, modified: number}} FileStat
+ * @typedef {{name: string, isDirectory: boolean, isFile: boolean, size: number, modified: number, mode: number}} FileStat
  *   `modified` is milliseconds since the Unix epoch.
  * @typedef {{device: string, path: string, type: string}} Mount
  * @typedef {{id: number, name: string}} User

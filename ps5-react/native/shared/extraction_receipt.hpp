@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #pragma once
+#include "shared_files.hpp"
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -106,7 +107,7 @@ public:
   bool commit(const char* name) {
     if (!flush()) return false;
     const auto path = directory_ + "/" + name;
-    const int out = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    const int out = shared_files::open_file(path.c_str(), O_WRONLY | O_EXCL | O_NOFOLLOW);
     if (out < 0) return false;
     const auto header = header_ + "\n";
     bool ok = write_all(out, header.data(), header.size());

@@ -116,8 +116,12 @@ void remove_legacy_image_cache() {
 }
 
 bool ensure_directory(const char* path) {
-  if (mkdir(path, 0777) == 0) return true;
-  return errno == EEXIST && accessible(path);
+  const bool made = mkdir(path, 0777) == 0;
+  if (!made && errno != EEXIST) return false;
+  // Open to every user (shared_files.hpp says why): past the umask, and a folder made on a start without
+  // filesystem access is another user's now.
+  (void)chmod(path, 0777);
+  return made || accessible(path);
 }
 
 // /<name> as it was before elevation. The helper replaces only the process's root and jail: this

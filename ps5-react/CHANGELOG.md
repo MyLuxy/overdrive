@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- When the console access request fails on firmware 14.23, networking still starts with the app's own
+  certificates, requests leave the console (curl's close-on-exec step is refused with `EINVAL` there),
+  and the drives are found without `statfs`. An update no longer stops because the free space can't be read.
+- `lstat` is refused with `EPERM` for every path there without access, so the folders in the title's data
+  folder were not opened before the access request. It is answered by opening the file instead
+  (`native/ps5/lstat_compat.c`), and only more than one link counts as a shared file.
+- Downloads, resume files, receipts and cached pictures are made `0666` instead of `0600`. A file or
+  folder the app or the service made private is opened once and tried again, on `/data` and `/mnt`
+  only (`native/shared/shared_files.hpp`).
+- The build checks that every helper and the background service start on the firmwares listed for the
+  payload SDK (`tools/helper_firmware.py`), and refuses calls that only `libkernel_sys` has.
+- `FileStat` has `mode`.
+
 ## 1.1.10
 
 - FileKeeper is available again. When its server is busy, or answers too many requests, the app waits

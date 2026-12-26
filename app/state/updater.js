@@ -1,6 +1,7 @@
 // ../pub-game-store/native/state/updater.js
 // reconstructed from the esbuild bundle in eboot.bin
 
+import { freeSpace } from './space.js';
 import { formatBytes } from './size.js';
 
   var SECTOR = 512;
@@ -109,8 +110,9 @@ import { formatBytes } from './size.js';
     }
     function ensureRoomForImage(update) {
       const needed = Math.ceil(fs.stat(image).size * 1.1) + update.size + 64 * MIB;
-      const { free } = fs.diskUsage(workDir);
-      if (free < needed) throw new Error(`The update needs ${formatBytes(needed)} free next to ${image}; ${formatBytes(free)} is`);
+      // Unknown when the console refuses statfs (space.js): the update goes ahead then.
+      const free = freeSpace(fs, workDir);
+      if (free !== null && free < needed) throw new Error(`The update needs ${formatBytes(needed)} free next to ${image}; ${formatBytes(free)} is`);
     }
     function installedImage() {
       if (!fs.exists(marker)) return null;
