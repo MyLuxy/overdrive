@@ -179,6 +179,7 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   // forced close right after can leave it empty under its final name.
   const int sync = JS_ToBool(ctx, argv[3]);
   const int fd = shared_files::open_file(path.real(), O_WRONLY | (append > 0 ? O_APPEND : O_TRUNC));
+  if (fd >= 0) shared_files::share(path.real(), shared_files::file_mode);  // one an older build made private too
   bool ok = fd >= 0;
   for (std::size_t written = 0; ok && written < length;) {
     const ssize_t count = write(fd, text + written, length - written);
@@ -219,7 +220,9 @@ JSValue fs_remove(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   Path path(ctx, argv[0]);
   struct stat st;
   if (!path || lstat(path.real(), &st) != 0) return path.error("fs.remove");
-  const int status = S_ISDIR(st.st_mode) ? rmdir(path.real()) : unlink(path.real());
+  const auto remove = [&] { return S_ISDIR(st.st_mode) ? rmdir(path.real()) : unlink(path.real()); };
+  int status = remove();
+  if (status != 0 && shared_files::open_up(path.real())) status = remove();
   return status == 0 ? JS_UNDEFINED : path.error("fs.remove");
 }
 
@@ -257,6 +260,9 @@ JSValue fs_rename(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   Path to(ctx, argv[1]);
   if (!to) return to.error("fs.rename");
   if (rename(from.real(), to.real()) == 0) return JS_UNDEFINED;
+  // Both folders: either may be the one the app's other user made (shared_files.hpp).
+  const bool source = shared_files::open_up(from.real()), target = shared_files::open_up(to.real());
+  if ((source || target) && rename(from.real(), to.real()) == 0) return JS_UNDEFINED;
   return JS_ThrowPlainError(ctx, "fs.rename %s -> %s: %s", from.app(), to.app(), std::strerror(errno));
 }
 

@@ -49,6 +49,28 @@ int main(int, char** argv) {
   close(fd);
   errno = 0;
   expect("O_EXCL: an existing file is EEXIST", shared_files::open_file((top + "/part").c_str(), O_RDWR | O_EXCL) < 0 && errno == EEXIST);
+  // What the app's other user made: its folder and file are opened and the call goes through (SHARED_FILES_ANYWHERE);
+  // outside the console's data drives nothing is touched and the refusal stands.
+#ifdef SHARED_FILES_ANYWHERE
+  const bool repairs = true;
+#else
+  const bool repairs = false;
+#endif
+  mkdir((top + "/locked").c_str(), 0700);
+  close(open((top + "/locked/old.resume").c_str(), O_WRONLY | O_CREAT, 0600));
+  chmod((top + "/locked/old.resume").c_str(), 0);
+  chmod((top + "/locked").c_str(), 0500);
+  fd = shared_files::open_file((top + "/locked/new.part").c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
+  expect("a create in a folder that refuses it", (fd >= 0) == repairs && bits(top + "/locked") == (repairs ? 0777u : 0500u));
+  close(fd);
+  chmod((top + "/locked").c_str(), 0500);
+  expect("a folder made in a folder that refuses it", shared_files::make_folder((top + "/locked/inner").c_str()) == repairs);
+  fd = shared_files::open_existing((top + "/locked/old.resume").c_str(), O_RDONLY | O_NOFOLLOW);
+  expect("a private file read", (fd >= 0) == repairs && bits(top + "/locked/old.resume") == (repairs ? 0666u : 0u));
+  close(fd);
+  errno = 0;
+  expect("a missing file stays ENOENT", shared_files::open_existing((top + "/none").c_str(), O_RDONLY) < 0 && errno == ENOENT);
+  chmod((top + "/locked").c_str(), 0700);
   return failed != 0;
 }
 """
@@ -60,12 +82,13 @@ def main():
         work = Path(temporary)
         (work / "harness.cpp").write_text(HARNESS)
         compiler = shutil.which("c++") or shutil.which("clang++")
-        subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", f"-I{ROOT / 'native/shared'}", str(work / "harness.cpp"),
-                        "-o", str(work / "harness")], check=True)
-        (work / "files").mkdir()
-        result = subprocess.run([str(work / "harness"), str(work / "files")], capture_output=True, text=True)
-        print(result.stdout, end="")
-        failed += result.returncode != 0
+        for folder, flags in (("system", ["-DSHARED_FILES_TEST"]), ("data", ["-DSHARED_FILES_TEST", "-DSHARED_FILES_ANYWHERE"])):
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", *flags, f"-I{ROOT / 'native/shared'}",
+                            str(work / "harness.cpp"), "-o", str(work / "harness")], check=True)
+            (work / folder).mkdir()
+            result = subprocess.run([str(work / "harness"), str(work / folder)], capture_output=True, text=True)
+            print(f"-- {folder} path\n{result.stdout}", end="")
+            failed += result.returncode != 0
 
     # The app's own creates go through it: no literal mode left in fs.writeFile / fs.mkdir, the partial is made by it.
     host_api = (ROOT / "native/shared/host_api.cpp").read_text()

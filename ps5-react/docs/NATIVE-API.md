@@ -135,9 +135,9 @@ inside it can be read by path. Paths containing `..` components are rejected.
 | `mounts()` | `{device, path, type}[]` | Up to 64 mounted filesystems visible to this process, as host paths; see [Hardware status](#hardware-status) |
 | `diskUsage(path)` | `{total, free}` | Bytes for the filesystem holding `path`; `free` is available to the app, clamped to `0..total` |
 
-A file `writeFile`, `appendFile` or a download creates is `0o666`, a directory `mkdir` creates `0o777`,
-as archive extraction already makes them: on a console the app, the payloads it starts and the games it
-sets up are different users. What is already there keeps its bits.
+On the console a file `writeFile`, `appendFile` or a download creates is `0o666` and a directory `mkdir`
+creates `0o777`, as archive extraction already makes them: the app, its background service, the payloads
+it starts and the games it sets up can be different users. The desktop preview keeps `0o644` and `0o755`.
 
 `FileStat` is `{name, isDirectory, isFile, size, modified, device, inode, mode}`, where
 `size` is in bytes, `modified` is milliseconds since the Unix epoch and `mode` the

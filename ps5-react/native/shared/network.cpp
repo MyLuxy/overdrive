@@ -415,7 +415,7 @@ bool save_receipt(Job& job) {
   std::memcpy(receipt.sha256, job.verified_digest.data(), std::min<std::size_t>(64, job.verified_digest.size()));
   receipt.total = job.total; receipt.device = file.st_dev; receipt.inode = file.st_ino;
   const auto path = job.request.destination+".complete", temporary = path+".tmp";
-  const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  const int fd = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW);
   if (fd < 0) { job.fail(system_error("open completion receipt")); return false; }
   bool ok = write_all(fd, &receipt, sizeof receipt, 0) && fsync(fd) == 0;
   if (close(fd) != 0) ok = false;
@@ -426,14 +426,14 @@ bool save_receipt(Job& job) {
 
 bool recover_file(Job& job) {
   CompletionReceipt receipt, expected;
-  const int meta = open((job.request.destination+".complete").c_str(), O_RDONLY | O_NOFOLLOW);
+  const int meta = shared_files::open_existing((job.request.destination+".complete").c_str(), O_RDONLY | O_NOFOLLOW);
   const bool valid = meta >= 0 && read_all(meta, &receipt, sizeof receipt) &&
     !std::memcmp(receipt.magic, expected.magic, sizeof receipt.magic) &&
     !std::memcmp(receipt.identity, job.receipt_identity.c_str(), 65) && receipt.sha256[64] == '\0' &&
     (!receipt.sha256[0] || std::all_of(receipt.sha256, receipt.sha256+64, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }));
   if (meta >= 0) close(meta);
   struct stat file{};
-  job.fd = open(job.request.destination.c_str(), O_RDONLY | O_NOFOLLOW);
+  job.fd = shared_files::open_existing(job.request.destination.c_str(), O_RDONLY | O_NOFOLLOW);
   if (!valid || job.fd < 0 || fstat(job.fd, &file) != 0 || !S_ISREG(file.st_mode) || file.st_size < 0 ||
       static_cast<std::uint64_t>(file.st_size) != receipt.total ||
       static_cast<std::uint64_t>(file.st_dev) != receipt.device || static_cast<std::uint64_t>(file.st_ino) != receipt.inode ||
@@ -472,7 +472,7 @@ bool publish_file(Job& job) {
       job.fail(system_error("publish completed file without overwriting")); return false;
     }
     // exFAT cannot create hard links. Reserve the destination exclusively before rename.
-    const int reserved = open(job.request.destination.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    const int reserved = shared_files::open_file(job.request.destination.c_str(), O_WRONLY | O_EXCL | O_NOFOLLOW);
     if (reserved < 0) { job.fail(system_error("reserve completed filename")); return false; }
     close(reserved);
     if (rename(partial.c_str(), job.request.destination.c_str()) != 0) {
@@ -493,7 +493,7 @@ bool checkpoint(Job& job, const std::vector<unsigned char>& completed) {
   header.count = static_cast<std::uint32_t>(completed.size());
   std::memcpy(header.identity, job.identity.c_str(), 64);
   const std::string path = job.request.destination + ".resume", temporary = path + ".tmp";
-  const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  const int fd = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW);
   if (fd < 0) { job.fail(system_error("open checkpoint")); return false; }
   bool ok = write_all(fd, &header, sizeof header, 0) &&
             write_all(fd, completed.data(), completed.size(), sizeof header) && fsync(fd) == 0;
@@ -1367,8 +1367,8 @@ bool Service::prepare(Job& job) {
   // The download is the installer's and the games' to read as much as the app's (shared_files.hpp).
   job.fd = shared_files::open_file(partial.c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
   if (job.fd < 0 && errno == EEXIST && job.request.resume && job.ranged) {
-    job.fd = open(partial.c_str(), O_RDWR | O_NOFOLLOW);
-    const int meta = open((job.request.destination+".resume").c_str(), O_RDONLY | O_NOFOLLOW);
+    job.fd = shared_files::open_existing(partial.c_str(), O_RDWR | O_NOFOLLOW);
+    const int meta = shared_files::open_existing((job.request.destination+".resume").c_str(), O_RDONLY | O_NOFOLLOW);
     Checkpoint saved, expected;
     bool valid = job.fd >= 0 && meta >= 0 && fstat(job.fd, &existing) == 0 && S_ISREG(existing.st_mode) &&
       existing.st_size >= 0 && static_cast<std::uint64_t>(existing.st_size) <= job.total && read_all(meta, &saved, sizeof saved) &&

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
+#include "shared_files.hpp"
 #include "archives.hpp"
 #include "archive_writer.hpp"
 #include "worker_thread.hpp"
@@ -202,7 +203,7 @@ bool plain_directory(const std::string& path) {
 // what an extraction writes is open to everyone whatever this process's umask, as rar-extract's output is.
 // chmod by path: titles already use it (fs.chmod); fchmod is unproven on the console.
 bool make_directory(const std::string& path) {
-  return !mkdir(path.c_str(), 0777) && !chmod(path.c_str(), 0777);
+  return shared_files::make_folder(path.c_str()) && !chmod(path.c_str(), 0777);
 }
 int create_file(const std::string& path) {
   const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666);
@@ -290,7 +291,7 @@ bool regular_file(const std::string& path) {
 }
 // Bounded metadata I/O avoids libc++ locale machinery unavailable in native titles.
 bool read_metadata(const std::string& path, std::string& text) {
-  const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW);
+  const int fd = shared_files::open_existing(path.c_str(), O_RDONLY | O_NOFOLLOW);
   if (fd < 0) return false;
   struct stat st;
   if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 || static_cast<std::uint64_t>(st.st_size) > max_metadata_bytes) {
@@ -312,7 +313,7 @@ bool read_metadata(const std::string& path, std::string& text) {
   return true;
 }
 bool write_metadata(const std::string& directory, const char* name, const std::string& text) {
-  const int fd = open((directory + "/" + name).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  const int fd = shared_files::open_file((directory + "/" + name).c_str(), O_WRONLY | O_EXCL | O_NOFOLLOW);
   if (fd < 0) return false;
   std::size_t offset = 0;
   bool ok = true;
