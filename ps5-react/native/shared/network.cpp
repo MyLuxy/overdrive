@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "network.hpp"
+#include "shared_files.hpp"
 #include "digest.hpp"
 #include "thread_name.hpp"
 #ifdef PROSPERO
@@ -351,6 +352,17 @@ std::string system_error(const char* action) {
   return std::string(action) + ": " + std::strerror(errno);
 }
 
+// What a stat answer says, for an error that refuses a file on it: a console's answer can differ from the
+// host's (a 14.23 title's fstat names owner 0 for its own files), and the refusal should say which part did.
+std::string describe(const struct stat& st) {
+  char text[160];
+  std::snprintf(text, sizeof text, "mode 0%o links %llu device %#llx inode %llu owner %u size %lld",
+                static_cast<unsigned>(st.st_mode), static_cast<unsigned long long>(st.st_nlink),
+                static_cast<unsigned long long>(st.st_dev), static_cast<unsigned long long>(st.st_ino),
+                static_cast<unsigned>(st.st_uid), static_cast<long long>(st.st_size));
+  return text;
+}
+
 bool storage_matches(Job& job) {
   if (job.root_fd < 0) return true;
   const auto now = Clock::now().time_since_epoch().count();
@@ -403,7 +415,7 @@ bool save_receipt(Job& job) {
   std::memcpy(receipt.sha256, job.verified_digest.data(), std::min<std::size_t>(64, job.verified_digest.size()));
   receipt.total = job.total; receipt.device = file.st_dev; receipt.inode = file.st_ino;
   const auto path = job.request.destination+".complete", temporary = path+".tmp";
-  const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  const int fd = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW);
   if (fd < 0) { job.fail(system_error("open completion receipt")); return false; }
   bool ok = write_all(fd, &receipt, sizeof receipt, 0) && fsync(fd) == 0;
   if (close(fd) != 0) ok = false;
@@ -414,14 +426,14 @@ bool save_receipt(Job& job) {
 
 bool recover_file(Job& job) {
   CompletionReceipt receipt, expected;
-  const int meta = open((job.request.destination+".complete").c_str(), O_RDONLY | O_NOFOLLOW);
+  const int meta = shared_files::open_existing((job.request.destination+".complete").c_str(), O_RDONLY | O_NOFOLLOW);
   const bool valid = meta >= 0 && read_all(meta, &receipt, sizeof receipt) &&
     !std::memcmp(receipt.magic, expected.magic, sizeof receipt.magic) &&
     !std::memcmp(receipt.identity, job.receipt_identity.c_str(), 65) && receipt.sha256[64] == '\0' &&
     (!receipt.sha256[0] || std::all_of(receipt.sha256, receipt.sha256+64, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }));
   if (meta >= 0) close(meta);
   struct stat file{};
-  job.fd = open(job.request.destination.c_str(), O_RDONLY | O_NOFOLLOW);
+  job.fd = shared_files::open_existing(job.request.destination.c_str(), O_RDONLY | O_NOFOLLOW);
   if (!valid || job.fd < 0 || fstat(job.fd, &file) != 0 || !S_ISREG(file.st_mode) || file.st_size < 0 ||
       static_cast<std::uint64_t>(file.st_size) != receipt.total ||
       static_cast<std::uint64_t>(file.st_dev) != receipt.device || static_cast<std::uint64_t>(file.st_ino) != receipt.inode ||
@@ -460,7 +472,7 @@ bool publish_file(Job& job) {
       job.fail(system_error("publish completed file without overwriting")); return false;
     }
     // exFAT cannot create hard links. Reserve the destination exclusively before rename.
-    const int reserved = open(job.request.destination.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    const int reserved = shared_files::open_file(job.request.destination.c_str(), O_WRONLY | O_EXCL | O_NOFOLLOW);
     if (reserved < 0) { job.fail(system_error("reserve completed filename")); return false; }
     close(reserved);
     if (rename(partial.c_str(), job.request.destination.c_str()) != 0) {
@@ -481,7 +493,7 @@ bool checkpoint(Job& job, const std::vector<unsigned char>& completed) {
   header.count = static_cast<std::uint32_t>(completed.size());
   std::memcpy(header.identity, job.identity.c_str(), 64);
   const std::string path = job.request.destination + ".resume", temporary = path + ".tmp";
-  const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  const int fd = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW);
   if (fd < 0) { job.fail(system_error("open checkpoint")); return false; }
   bool ok = write_all(fd, &header, sizeof header, 0) &&
             write_all(fd, completed.data(), completed.size(), sizeof header) && fsync(fd) == 0;
@@ -1352,10 +1364,11 @@ bool Service::prepare(Job& job) {
     job.fail("destination already exists or cannot be inspected; choose a new destination"); return false;
   }
   const std::string partial = job.request.destination+".part";
-  job.fd = open(partial.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  // The download is the installer's and the games' to read as much as the app's (shared_files.hpp).
+  job.fd = shared_files::open_file(partial.c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
   if (job.fd < 0 && errno == EEXIST && job.request.resume && job.ranged) {
-    job.fd = open(partial.c_str(), O_RDWR | O_NOFOLLOW);
-    const int meta = open((job.request.destination+".resume").c_str(), O_RDONLY | O_NOFOLLOW);
+    job.fd = shared_files::open_existing(partial.c_str(), O_RDWR | O_NOFOLLOW);
+    const int meta = shared_files::open_existing((job.request.destination+".resume").c_str(), O_RDONLY | O_NOFOLLOW);
     Checkpoint saved, expected;
     bool valid = job.fd >= 0 && meta >= 0 && fstat(job.fd, &existing) == 0 && S_ISREG(existing.st_mode) &&
       existing.st_size >= 0 && static_cast<std::uint64_t>(existing.st_size) <= job.total && read_all(meta, &saved, sizeof saved) &&
@@ -1385,16 +1398,24 @@ bool Service::prepare(Job& job) {
       unlink((job.request.destination+".resume").c_str());
       std::fill(job.completed.begin(), job.completed.end(), 0);
       job.committed = 0;
-      job.fd = open(partial.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+      job.fd = shared_files::open_file(partial.c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
       if (job.fd < 0) { job.fail(system_error("open partial file")); return false; }
     }
     if (job.committed && job.etag.empty() && job.sources.empty() && !check_sample(job)) return false;
   }
   if (job.fd < 0) { job.fail(system_error("open partial file (parent must exist; existing partial files require a valid checkpoint)")); return false; }
+  // Shared means more than one link. A 14.23 title is told 0 links (and owner 0) for every file, its own new
+  // one too, where the drive has 1: every download would stop here with "links 0".
   struct stat partial_stat;
-  if (fstat(job.fd, &partial_stat) != 0 || !S_ISREG(partial_stat.st_mode) || partial_stat.st_nlink != 1 ||
+  if (fstat(job.fd, &partial_stat) != 0 || !S_ISREG(partial_stat.st_mode) || partial_stat.st_nlink > 1 ||
       (job.root_fd >= 0 && partial_stat.st_dev != job.root_stat.st_dev)) {
-    job.fail("partial file must be a regular, unshared file on the selected storage"); return false;
+    const int error = errno;
+    struct stat named{};
+    std::string seen = "partial file must be a regular, unshared file on the selected storage (descriptor: " +
+      (fstat(job.fd, &partial_stat) == 0 ? describe(partial_stat) : std::string("fstat ") + std::strerror(error)) +
+      "; path: " + (stat(partial.c_str(), &named) == 0 ? describe(named) : std::string("stat ") + std::strerror(errno));
+    if (job.root_fd >= 0) seen += "; storage device " + describe(job.root_stat);
+    job.fail(seen + ")"); return false;
   }
   // Establish ownership and a recoverable empty checkpoint before accepting file bytes.
   job.checkpoint_ready = true;

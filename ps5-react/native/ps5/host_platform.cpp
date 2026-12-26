@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -240,6 +241,25 @@ int list_mounts(MountEntry* mounts, int max) {
   for (const char* parent : {"/", "/mnt"}) {
     discovery.parent = parent;
     read_dir(parent, probe_mount_child, &discovery);
+  }
+  if (!discovery.count) {
+    // Every statfs refused: the drives are found by stat alone (storage::append_mount_points).
+    static const char* const drives[] = {"/data", "/mnt/ext0", "/mnt/ext1", "/mnt/usb0", "/mnt/usb1",
+                                         "/mnt/usb2", "/mnt/usb3", "/mnt/usb4", "/mnt/usb5",
+                                         "/mnt/usb6", "/mnt/usb7"};
+    storage::append_mount_points(mounts, discovery.capacity, discovery.count, drives, std::size(drives),
+                                 [](const char* path, std::uint64_t& device) {
+                                   struct stat info{};
+                                   if (stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return false;
+                                   device = static_cast<std::uint64_t>(info.st_dev);
+                                   return true;
+                                 });
+    static bool said = false;
+    if (!said) {
+      said = true;
+      async_log::write("[PS5-REACT] mounts: statfs refused (errno %d), %d drive(s) found by stat",
+                       discovery.last_error, discovery.count);
+    }
   }
   if (!discovery.count) { errno = discovery.last_error; return -1; }
   return discovery.count;

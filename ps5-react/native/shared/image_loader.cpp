@@ -1,6 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
+#include "shared_files.hpp"
 #include "image_loader.hpp"
 #include "thread_name.hpp"
 #include "network.hpp"
@@ -415,6 +416,7 @@ class DiskCache {
 public:
   void open(const std::string& directory) {
     directory_ = directory;
+    limit_ = directory_.rfind("/download0/", 0) == 0 ? kSandboxDiskCacheBytes : kDiskCacheBytes;
     if (directory_.empty() || !make_directories(directory_)) { directory_.clear(); return; }
     files_.clear(); total_ = 0;
     if (DIR* dir = opendir(directory_.c_str())) {
@@ -467,7 +469,7 @@ public:
     std::memcpy(header.magic, kMagic, sizeof header.magic);
     header.fetched = std::time(nullptr);
     header.url_size = static_cast<std::uint32_t>(url.size());
-    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    const int fd = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC);
     if (fd < 0) return;
     const bool ok = ::write(fd, &header, sizeof header) == static_cast<ssize_t>(sizeof header) &&
       ::write(fd, url.data(), url.size()) == static_cast<ssize_t>(url.size()) &&
@@ -497,7 +499,7 @@ private:
     for (std::size_t at = 1; at != std::string::npos;) {
       at = directory.find('/', at + 1);
       const std::string part = directory.substr(0, at);
-      if (mkdir(part.c_str(), 0700) != 0 && errno != EEXIST) return false;
+      if (!shared_files::make_folder(part.c_str()) && errno != EEXIST) return false;
     }
     return true;
   }
@@ -513,13 +515,14 @@ private:
   }
   // Least recently used files go first once the directory is over its cap.
   void trim() {
-    while (total_ > kDiskCacheBytes && !files_.empty()) {
+    while (total_ > limit_ && !files_.empty()) {
       auto oldest = std::min_element(files_.begin(), files_.end(), [](const File& a, const File& b) { return a.used < b.used; });
       remove(std::string(oldest->name));
     }
   }
 
   std::string directory_;
+  std::size_t limit_ = kDiskCacheBytes;
   std::vector<File> files_;
   std::size_t total_ = 0;
 };
