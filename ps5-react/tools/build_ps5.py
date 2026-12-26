@@ -20,6 +20,7 @@ from common import layouts, layout_directory, resource_files, ROOT, DEPS, LOCK, 
 from network_ports import ports, copy_notices
 from ca_bundle import ca_bundle
 import ffmpeg
+import helper_firmware
 from text_fonts import harfbuzz, sheenbidi
 
 BUILD = ROOT / ".build/starter/ps5"
@@ -31,6 +32,31 @@ GL_MANIFEST = LOCK["ps5OpenGL"]["manifestSha256"]
 RT_HASH = LOCK["runtimeShim"]["sha256"]
 BUILTINS_PACKAGE = LOCK["compilerRt"]["package"]
 BUILTINS_HASH = LOCK["compilerRt"]["sha256"]
+
+
+def kernel_sys_only(objects, libs, nm, env):
+    """Stops the build when the app's own code calls what only libkernel_sys has (openat, fstatat, fchdir...).
+    A title gets libkernel, not libkernel_sys: such a call links, and on the console it is a call to address 0.
+    lstat_compat.c's first build opened files with openat() and the app died at its first download on 14.23.
+    The static libraries aren't checked: libarchive names four of them on paths archives.cpp never takes."""
+    # Known and left as it is: held_path() runs only once filesystem elevation succeeded, and apps with this same
+    # code start and run there on 13.60 and on 14.23.
+    known = {"filesystem_access.cpp": {"fchdir"}}
+    def names(*args):
+        lines = subprocess.run([nm, *args], env=env, capture_output=True, text=True, check=True).stdout.splitlines()
+        return {line.split()[-1] for line in lines if line.strip()}
+    title = set()
+    for name in ("libkernel.so", "libkernel_web.so", "libkernel_stub_weak.so"):
+        if (libs / name).exists():
+            title |= names("-D", "--defined-only", libs / name)
+    only = names("-D", "--defined-only", libs / "libkernel_sys.so") - title
+    source = lambda obj: obj.name.split("-", 1)[-1].removesuffix(".o")   # 7-filesystem_access.cpp.o
+    found = [f"{obj.name}: {', '.join(sorted(hit))}" for obj in objects
+             if (hit := names("-u", obj) & only - known.get(source(obj), set()))]
+    if found:
+        raise RuntimeError("calls only libkernel_sys has, address 0 in a title (use paths, as archives.cpp does): "
+                           + "; ".join(found))
+
 
 def main():
     global BUILD, TITLE
@@ -163,7 +189,7 @@ def main():
     definitions = next(line.split("=", 1)[1] for line in
                        (cross / "bridge/engine/CMakeFiles/embedded-react.dir/flags.make").read_text().splitlines()
                        if line.startswith("C_DEFINES ="))
-    sources = [ROOT / "native/ps5/native_host.cpp", ROOT / "native/ps5/async_log.cpp", ROOT / "native/ps5/host_platform.cpp", ROOT / "native/ps5/video_output.cpp", ROOT / "native/ps5/time_compat.c", ROOT / "native/ps5/archive_compat.c", ROOT / "native/ps5/fcntl_compat.c",
+    sources = [ROOT / "native/ps5/native_host.cpp", ROOT / "native/ps5/async_log.cpp", ROOT / "native/ps5/host_platform.cpp", ROOT / "native/ps5/video_output.cpp", ROOT / "native/ps5/time_compat.c", ROOT / "native/ps5/archive_compat.c", ROOT / "native/ps5/fcntl_compat.c", ROOT / "native/ps5/lstat_compat.c",
                ROOT / "native/ps5/filesystem_access.cpp",
                ROOT / "native/ps5/title_folder.cpp",
                ROOT / "native/ps5/elevation_transport.cpp",
@@ -233,9 +259,11 @@ def main():
     wraps = ["malloc", "calloc", "realloc", "free", "posix_memalign", "malloc_usable_size",
              "sceSystemServiceHideSplashScreen", "sceKernelDebugOutText",
              "nl_langinfo", "___mb_cur_max", "mbrtowc", "wcrtomb",
-             "fcntl"]   # fcntl_compat.c: curl's close-on-exec step, refused by 14.23
+             "fcntl",   # fcntl_compat.c: curl's close-on-exec step, refused by 14.23
+             "lstat"]   # lstat_compat.c: refused with EPERM for every path by 14.23 without elevation
     if access_client:
         wraps += ["sceNetSocket", "sceNetSetsockopt", "sceNetConnect", "sceNetSend", "sceNetRecv"]
+    kernel_sys_only(objects, libs, sdk / "bin/prospero-nm", env)
     run([sdk / "bin/prospero-lld", "-L", libs, "-T", native / "ps5-pie.ld", "--eh-frame-hdr",
          "--version-script", native / "app-symbols.map", "-e", "_start", "-o", pie,
          *[f"--wrap={symbol}" for symbol in wraps], "--undefined=ps5_agc_gate2_run", *objects,
@@ -277,6 +305,9 @@ def main():
              "-I", network_ports / "include", "-o", pkg_helper,
              ROOT / "native/ps5/payloads/pkg_helper.cpp", ROOT / "native/shared/pkg_proxy.cpp", *network_libs, builtins],
             env=env, log=BUILD / "pkg-helper.log")
+    # Each of them quits before main() on a firmware the SDK doesn't know.
+    helper_firmware.check([installer, rar_extract, relauncher, capture, *([pkg_helper] if network_ports else []),
+                           *([helper / "lapy.elf"] if access_client else [])])
     if args.compile_only:
         print(f"PS5 ELF linked: {elf}; no application package generated")
         return
@@ -396,6 +427,7 @@ def main():
     if args.with_service:
         from build_service import build as build_service
         service_elf = build_service(app_dir, sdk, cross / "_deps/quickjs-build/libqjs.a", app, app / "overdrive-service.elf", env)
+        helper_firmware.check([service_elf])
         service_receipt = json.loads(service_elf.with_suffix(".receipt.json").read_text())
     else:
         for name in ("overdrive-service.elf", "overdrive-service.receipt.json"):

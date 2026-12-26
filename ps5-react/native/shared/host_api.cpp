@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "host_api.hpp"
+#include "shared_files.hpp"
 #include "app_config.hpp"
 #include "removals.hpp"
 #include "text_shaper.hpp"
@@ -84,6 +85,7 @@ JSValue entry(JSContext* ctx, const char* name, const struct stat& st) {
   JS_SetPropertyStr(ctx, object, "modified", JS_NewFloat64(ctx, modified_ms(st)));
   JS_SetPropertyStr(ctx, object, "device", JS_NewString(ctx, std::to_string(st.st_dev).c_str()));
   JS_SetPropertyStr(ctx, object, "inode", JS_NewString(ctx, std::to_string(st.st_ino).c_str()));
+  JS_SetPropertyStr(ctx, object, "mode", JS_NewInt32(ctx, static_cast<std::int32_t>(st.st_mode & 07777)));
   return object;
 }
 
@@ -166,22 +168,6 @@ JSValue fs_read_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   return result;
 }
 
-// On the console the app and its background service can run as different users, so what one
-// writes stays writable by the other. A file or folder another user owns is left as it is.
-#ifdef __PROSPERO__
-constexpr mode_t kFileMode = 0666, kFolderMode = 0777;
-void share(const char* path, mode_t mode) { (void)chmod(path, mode); }
-#else
-constexpr mode_t kFileMode = 0644, kFolderMode = 0755;
-void share(const char*, mode_t) {}
-#endif
-
-bool make_folder(const char* path) {
-  if (mkdir(path, kFolderMode) != 0) return false;
-  share(path, kFolderMode);
-  return true;
-}
-
 JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   Path path(ctx, argv[0]);
   if (!path) return path.error("fs.writeFile");
@@ -192,8 +178,7 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   // A state file saved then renamed over the old one must reach the disk first, or a power cut or
   // forced close right after can leave it empty under its final name.
   const int sync = JS_ToBool(ctx, argv[3]);
-  const int fd = open(path.real(), O_WRONLY | O_CREAT | (append > 0 ? O_APPEND : O_TRUNC), kFileMode);
-  if (fd >= 0) share(path.real(), kFileMode);
+  const int fd = shared_files::open_file(path.real(), O_WRONLY | (append > 0 ? O_APPEND : O_TRUNC));
   bool ok = fd >= 0;
   for (std::size_t written = 0; ok && written < length;) {
     const ssize_t count = write(fd, text + written, length - written);
@@ -210,12 +195,12 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
 bool make_directories(char* path) {
   for (char* slash = std::strchr(path + 1, '/'); slash; slash = std::strchr(slash + 1, '/')) {
     *slash = '\0';
-    const bool ok = make_folder(path) || errno == EEXIST;
+    const bool ok = shared_files::make_folder(path) || errno == EEXIST;
     *slash = '/';
     if (!ok) return false;
   }
   struct stat st;
-  if (make_folder(path)) return true;
+  if (shared_files::make_folder(path)) return true;
   if (errno != EEXIST || stat(path, &st) != 0) return false;
   errno = ENOTDIR;
   return S_ISDIR(st.st_mode);
@@ -226,7 +211,7 @@ JSValue fs_mkdir(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   if (!path) return path.error("fs.mkdir");
   char real[PATH_MAX];
   std::strcpy(real, path.real());
-  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : make_folder(real);
+  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : shared_files::make_folder(real);
   return ok ? JS_UNDEFINED : path.error("fs.mkdir");
 }
 
@@ -285,7 +270,7 @@ JSValue fs_copy_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   const std::string temporary = std::string(to.real()) + ".copying";
   const int in = open(from.real(), O_RDONLY);
   if (in < 0) return from.error("fs.copyFile");
-  const int out = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+  const int out = shared_files::open_file(temporary.c_str(), O_WRONLY | O_TRUNC);
   if (out < 0) {
     close(in);
     return to.error("fs.copyFile");
@@ -305,7 +290,7 @@ JSValue fs_copy_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
   }
   const int error = errno;
   close(in);
-  ok = ok && fchmod(out, kFileMode) == 0 && fsync(out) == 0;
+  ok = ok && fsync(out) == 0;
   ok = close(out) == 0 && ok;
   if (ok && rename(temporary.c_str(), to.real()) == 0) return JS_UNDEFINED;
   const int failed = ok ? errno : error;
