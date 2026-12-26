@@ -6,6 +6,7 @@
 // has its file link captured from the browser, like Vikingfile's.
 // MODIFIED: an Archive.org download carries the signed-in account's cookies, and signs in again once
 // when the session is refused (archive-account.js).
+// MODIFIED: a drive whose free space the console won't tell (statfs refused) is downloaded to anyway.
 
 import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
@@ -16,7 +17,7 @@ import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCaptur
 import { readJSON } from './read-json.js';
 import { finishedHeaders, inspectHeaders, optionalHeaders } from './archive-headers.js';
 import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
-import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
+import { MARGIN2, freeSpace, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
 import { formatBytes } from './size.js';
 import { installCheck, installedAppsOn, versionLabel } from './installed-games.js';
@@ -277,6 +278,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     const file = `${directory}/downloads.json`;
     const backup = `${file}.bak`;
     const listeners4 = /* @__PURE__ */ new Set();
+    // Whether root2 is known to hold less than bytes: an unknown free space (freeSpace's null) is no
+    // shortfall, so a console that refuses statfs still downloads.
+    const short = (root2, bytes) => {
+      const free = freeSpace(fs, root2);
+      return free !== null && free < bytes;
+    };
     sources ?? (sources = createSourceResolver({ http }));
     const captures = /* @__PURE__ */ new Map();
     // The packages this session serves to the console's own download: rest mode would suspend the app
@@ -1170,7 +1177,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           change();
         }
         const held = Math.max(job2.written, fs.stat(`${job2.downloadDestination}.part`)?.size || 0);
-        if (!fs.exists(job2.downloadDestination) && fs.diskUsage(job2.root).free < stillNeeded({ ...job2, written: held }) + MARGIN2)
+        if (!fs.exists(job2.downloadDestination) && short(job2.root, stillNeeded({ ...job2, written: held }) + MARGIN2))
           throw new Error("Not enough space on the selected drive. Free space and retry.");
         fs.mkdir(job2.artifact.directory, { recursive: true });
         active2.transferring = true;
@@ -1509,7 +1516,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         sources: files,
         destination: job2.output,
         ...password !== void 0 ? { password } : {},
-        maxBytes: fs.exists(job2.output) ? 1024 ** 4 : Math.min(1024 ** 4, Math.max(1, fs.diskUsage(job2.root).free - MARGIN2))
+        maxBytes: fs.exists(job2.output) ? 1024 ** 4 : Math.min(1024 ** 4, Math.max(1, (freeSpace(fs, job2.root) ?? 1024 ** 4) - MARGIN2))
       };
     }
     const STREAM_FAILURE = /RAR worker|Only a RAR set|extraction thread|archive task is already running|^RAR extraction failed|^Extraction cancelled/;
@@ -1593,7 +1600,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           result = outcome.result;
         }
         if (!result) {
-          if (!fs.exists(job2.output) && fs.diskUsage(job2.root).free < (estimate || 0) + MARGIN2)
+          if (!fs.exists(job2.output) && short(job2.root, (estimate || 0) + MARGIN2))
             throw new Error("Not enough space to extract this download. Free space and retry.");
           const { password: listed, ...unlocked } = options;
           const passwords = [listed, ...KNOWN_PASSWORDS.filter((password) => password !== listed)];
@@ -1773,7 +1780,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
           if (job2.state === "pausing") return;
           storageIdentity(job2);
-          if (!fs.exists(part.destination) && fs.diskUsage(job2.root).free < setNeed(job2, streamed?.written) + MARGIN2)
+          if (!fs.exists(part.destination) && short(job2.root, setNeed(job2, streamed?.written) + MARGIN2))
             throw new Error("Not enough space for the remaining volumes and their extraction. Free space and resume.");
           active2.transferring = true;
           const rangeBytes = fs.exists(part.destination + ".part")
@@ -2108,15 +2115,15 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
         }
       }
-      const before = fs.diskUsage(job2.root).free;
+      const before = freeSpace(fs, job2.root);
       for (const path of paths) {
         if (!fs.exists(path)) continue;
         const info = fs.stat(path);
         await removePath(path);
         log2(`deleted ${path}${info?.isDirectory ? " (folder)" : `, ${info?.size || 0} bytes`}`);
       }
-      const after = fs.diskUsage(job2.root).free;
-      log2(`${job2.root} free went from ${before} to ${after} bytes (${after - before} freed)`);
+      const after = freeSpace(fs, job2.root);
+      if (before !== null && after !== null) log2(`${job2.root} free went from ${before} to ${after} bytes (${after - before} freed)`);
       if (platform === "ps5") void logStorage(log2);
       const previous = jobs;
       jobs = jobs.filter((item) => item !== job2);
@@ -2166,7 +2173,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       delete job2.restore;
       try {
         storageIdentity(job2);
-        fs.diskUsage(job2.root);
+        freeSpace(fs, job2.root);
       } catch {
         continue;
       }
@@ -2471,7 +2478,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const pending2 = holding(root2);
           const held = orphan ? Math.min(fs.stat(`${artifact2.destination}.part`)?.size || 0, release.sizeBytes) : 0;
           const need = stillNeeded({ release, artifact: artifact2, total: release.sizeBytes, written: held });
-          const shortfall = spaceShortfall(root2, need, fs.diskUsage(root2).free, pending2);
+          const free = freeSpace(fs, root2);
+          const shortfall = free === null ? "" : spaceShortfall(root2, need, free, pending2);
           if (shortfall) throw refusal(shortfall);
         }
         jobs.push({
