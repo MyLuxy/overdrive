@@ -415,6 +415,7 @@ class DiskCache {
 public:
   void open(const std::string& directory) {
     directory_ = directory;
+    limit_ = directory_.rfind("/download0/", 0) == 0 ? kSandboxDiskCacheBytes : kDiskCacheBytes;
     if (directory_.empty() || !make_directories(directory_)) { directory_.clear(); return; }
     files_.clear(); total_ = 0;
     if (DIR* dir = opendir(directory_.c_str())) {
@@ -513,13 +514,14 @@ private:
   }
   // Least recently used files go first once the directory is over its cap.
   void trim() {
-    while (total_ > kDiskCacheBytes && !files_.empty()) {
+    while (total_ > limit_ && !files_.empty()) {
       auto oldest = std::min_element(files_.begin(), files_.end(), [](const File& a, const File& b) { return a.used < b.used; });
       remove(std::string(oldest->name));
     }
   }
 
   std::string directory_;
+  std::size_t limit_ = kDiskCacheBytes;
   std::vector<File> files_;
   std::size_t total_ = 0;
 };

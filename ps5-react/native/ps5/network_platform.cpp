@@ -19,9 +19,12 @@ int sceNetPoolDestroy(int);
 namespace network {
 namespace {
 int pool = -1; bool initialized = false;
-constexpr const char* kSystemStore = "/system/common/cert/CA_LIST.cer";
+#ifndef PS5_REACT_SYSTEM_CA_STORE  // the host test (tools/test_network_platform.py) points it at a file of its own
+#define PS5_REACT_SYSTEM_CA_STORE "/system/common/cert/CA_LIST.cer"
+#endif
+constexpr const char* kSystemStore = PS5_REACT_SYSTEM_CA_STORE;
 constexpr const char* kCertificate = "-----BEGIN CERTIFICATE-----";
-char store[256] = "/system/common/cert/CA_LIST.cer";
+char store[256] = PS5_REACT_SYSTEM_CA_STORE;
 
 bool read_file(const char* path, std::string& out) {
   FILE* file = std::fopen(path, "rb");
@@ -69,15 +72,32 @@ void merge_certificates() {
   std::snprintf(store, sizeof store, "%s", merged);
   hui::sys::log("[PS5-REACT] certificates: system store + bundle, %zu bytes", system.size());
 }
+
+// Without console filesystem elevation a title still has its sockets and DNS (the elevation request
+// itself goes over them) but not the system store, which sits outside its sandbox. The bundle the app
+// ships is in /app0, which the sandbox reads, so it serves alone: pictures and requests keep working
+// when the elevation helper never answers ("filesystem access status=9 path=helper" left every cover
+// blank). Only what needs /data still waits on elevation. No bundle: as before.
+bool bundle_alone(const char* why) {
+  char bundle[256];
+  std::string text;
+  if (!resolve_filesystem_path("/app0/certs/cacert.pem", bundle, sizeof bundle) || !read_file(bundle, text) ||
+      text.find(kCertificate) == std::string::npos)
+    return false;
+  std::snprintf(store, sizeof store, "%s", bundle);
+  hui::sys::log("[PS5-REACT] certificates: the app's bundle alone (%s), %zu bytes", why, text.size());
+  return true;
+}
 }
 bool platform_start(std::string& error) {
-  if (!console_filesystem_accessible()) {
-    error = "native networking requires successful console filesystem elevation"; return false;
+  const bool elevated = console_filesystem_accessible();
+  if (elevated && access(kSystemStore, R_OK) == 0) {
+    merge_certificates();
+  } else if (!bundle_alone(elevated ? "the system store is unreadable" : "no console filesystem elevation")) {
+    error = elevated ? "native networking cannot read the system certificate store"
+                     : "native networking requires successful console filesystem elevation";
+    return false;
   }
-  if (access(kSystemStore, R_OK) != 0) {
-    error = "native networking cannot read the system certificate store"; return false;
-  }
-  merge_certificates();
   initialized = sceNetInit() == 0;
   pool = sceNetPoolCreate("ps5-react-http", 1024*1024, 0);
   if (pool < 0) {

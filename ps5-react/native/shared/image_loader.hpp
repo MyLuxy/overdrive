@@ -24,6 +24,9 @@ constexpr std::size_t kMaxEncodedBytes = 4 * 1024 * 1024;
 constexpr std::size_t kEncodedCacheBytes = 4 * 1024 * 1024;
 // Encoded responses kept on disk between launches; entries older than a week are fetched again.
 constexpr std::size_t kDiskCacheBytes = 256 * 1024 * 1024;
+// A title without console filesystem elevation caches in its own download0 (/cache0 resolves there), which
+// param.json's downloadDataSize keeps small (256 MiB for everything here): covers get a quarter of that.
+constexpr std::size_t kSandboxDiskCacheBytes = 64 * 1024 * 1024;
 // While memory is held (see hold_memory) or the heap is above kPressurePercent of its size, unused
 // decoded images are kept to kLowCacheBytes and encoded bytes to kLowEncodedBytes; a decode that would
 // take the heap past kCeilingPercent is refused and tried again later. Images re-decode when shown.
