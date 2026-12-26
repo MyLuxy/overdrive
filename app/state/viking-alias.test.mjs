@@ -5,7 +5,8 @@ import {sourceKind} from './download-sources.js';
 import {describeVikingCapture, validateVikingCapture} from './viking-capture.js';
 import {pausedSource} from './paused-hosts.js';
 
-const release = JSON.parse(readFileSync(new URL('../data/releases/PPSA38500.json', import.meta.url)))[0];
+const releases = JSON.parse(readFileSync(new URL('../data/releases/PPSA38500.json', import.meta.url)));
+const release = releases.find(item => item.version === '01.002');
 const filename = 'Grand Theft Auto VI [PPSA38500] [v01.002].pkg';
 
 test('the added GTA VI source uses Vikingfile verification and stays visible', () => {
@@ -44,4 +45,17 @@ test('lookalike aliases cannot be used as metadata pages or captured downloads',
   await assert.rejects(describeVikingCapture(http, {...release, browserUrl: release.url.replace('.online', '.online.evil.test')}), /Unsupported Vikingfile page/);
   await assert.rejects(validateVikingCapture(http,
     `https://vik1ngf1le.online.evil.test/d/JbQIQC9EMm/${encodeURIComponent(filename)}`, {filename}), /does not match/);
+});
+
+test('the newer GTA VI file comes first and goes through the same verification', () => {
+  const [newer] = releases;
+  assert.equal(releases.length, 2);
+  assert.equal(newer.version, '01.003.001');
+  assert.equal(sourceKind(newer), 'vikingfile');
+  assert.equal(pausedSource(newer), false);
+  assert.equal(newer.requiresBrowser, true);
+  assert.equal(newer.format, 'pkg');
+  assert.equal(newer.archivePassword, undefined);
+  assert.notEqual(newer.id, release.id);
+  assert.notEqual(newer.filename, release.filename);
 });
