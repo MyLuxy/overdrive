@@ -98,7 +98,12 @@ async function releases(id) {
   const supported = rows.some(row => !isDirectFile(row.url)) ? await hosters() : [];
   return rows.map(row => {
     const route = decideRoute(row, { torboxKey: settings.torboxKey, hosters: supported });
-    return { ...row, route, routeReason: route === 'TorBox' ? 'Supported host and size' : isDirectFile(row.url) ? 'Direct file URL' : 'No eligible TorBox route' };
+    const label = row.label || '';
+    const kind = /\bDLCs?\b/i.test(label) && !/\b(?:game|full)\b|\+\s*(?:all\s+)?DLCs?|\bwith\s+(?:all\s+)?DLCs?|\bincl/i.test(label) ? 'DLC' : /\bUPDATE\b/i.test(label) ? 'Update' : /\bPATCH\b/i.test(label) ? 'Patch' : 'Base game';
+    const named = [...label.matchAll(/\b(\d{1,2})\.xx\b/gi)].map(m => Number(m[1]));
+    const requiredFirmware = named.length ? (/backport/i.test(label) ? Math.min(...named) : Math.max(...named)) : null;
+    const formatKind = ['pkg', 'fpkg'].includes(row.format) ? 'Package' : ['ffpfsc', 'ffpfs', 'ffpkg', 'exfat'].includes(row.format) ? 'Image' : ['zip', 'rar', '7z', 'tar', 'tar.zst', 'tar.gz', 'tar.xz'].includes(row.format) ? 'Archive' : 'File';
+    return { ...row, route, routeReason: route === 'TorBox' ? 'Supported host and size' : isDirectFile(row.url) ? 'Direct file URL' : 'No eligible TorBox route', kind, formatKind, requiredFirmware };
   });
 }
 
@@ -343,6 +348,12 @@ async function api(req, path, query) {
     if (method === 'POST' && match[2] === 'browser-continue') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
       await update(job, { status: 'queued', probe: true }); pump(); return job;
+    }
+    if (method === 'POST' && match[2] === 'captured') {
+      if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
+      const body = await json(req);
+      if (!/^https?:\/\//.test(String(body.url || ''))) throw failure(400, 'Invalid captured URL.');
+      await update(job, { url: body.url, status: 'queued', probe: false }); pump(); return job;
     }
     if (method === 'POST' && match[2] === 'transfer') {
       if (job.status !== 'done' || ['transferring', 'installing'].includes(job.transferStatus)) throw failure(409, 'Job is not available for transfer.');

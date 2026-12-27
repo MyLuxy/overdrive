@@ -85,7 +85,10 @@ $('search').onsubmit = event => { event.preventDefault(); const seq = ++searchSe
         if (!releases.length) row(tbody, 'No releases.');
         for (const release of releases) {
           const badge = el('span', release.route, 'pill'); badge.title = release.routeReason;
-          row(tbody, release.filename, release.version, release.provider, bytes(release.sizeBytes), badge, button('Download', () => start({ type: 'release', gameId: game.id, releaseId: release.id })));
+          const tips = [release.kind, release.formatKind, release.requiredFirmware != null ? `FW ${release.requiredFirmware}.xx+` : null, release.archivePassword ? `Archive password: ${release.archivePassword}` : null, release.health ? `Health: ${release.health}` : null, release.requiresBrowser ? 'Browser verification needed' : null].filter(Boolean).join(' · ');
+          const kindBadge = el('span', release.kind, 'pill');
+          const cell = el('div'); cell.append(el('div', release.filename), el('div', tips, 'muted'));
+          row(tbody, cell, release.version, release.provider, bytes(release.sizeBytes), kindBadge, badge, button('Download', () => start({ type: 'release', gameId: game.id, releaseId: release.id })));
         }
       } catch (e) { loaded = false; throw e; }
     }); };
@@ -99,7 +102,16 @@ $('search').onsubmit = event => { event.preventDefault(); const seq = ++searchSe
 let browserJob;
 function verify(job) {
   const url = safeUrl(job.browserUrl); if (!url) throw Error('No valid verification URL.');
-  browserJob = job.id; $('frame').src = url; $('external').href = url; $('browser').showModal();
+  browserJob = job.id; $('external').href = url;
+  const frame = $('frame');
+  frame.onload = () => {
+    // After verification some hosts (e.g. VikingFile) navigate the iframe to the direct file URL when you click Download — capture that and start immediately.
+    try {
+      const loc = frame.contentWindow.location.href;
+      if (loc && loc !== url) void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: loc }); $('browser').close(); await jobs(); });
+    } catch {}
+  };
+  frame.src = url; $('browser').showModal();
 }
 $('close').onclick = () => $('browser').close();
 $('browser').onclose = () => { $('frame').src = 'about:blank'; };
