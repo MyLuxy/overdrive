@@ -24,13 +24,25 @@ const decode = value => value.replace(/<[^>]*>/g, '').replace(/&(#x[\da-f]+|#\d+
   return point <= 0x10ffff ? String.fromCodePoint(point) : match;
 }).trim();
 export function parseTorbt(html, source) {
-  const matches = html.matchAll(/<a\b[^>]*\shref\s*=\s*["']\/magnet\/([a-f0-9]{40})["'][^>]*>([\s\S]*?)<\/a>\s*<div\b[^>]*>([\s\S]*?)<\/div>/gi);
+  const matches = html.matchAll(/<a\b[^>]*\shref\s*=\s*["']\/magnet\/([a-f0-9]{40})["'][^>]*>([\s\S]*?)<\/a>\s*<\/div>\s*<div\b[^>]*>([\s\S]*?)<\/div>/gi);
   return [...matches].flatMap(([, hash, name, size]) => {
     const title = decode(name);
     if (!valid(hash, title, /PC|Windows|Steam|GOG|FitGirl/i)) return [];
     const [, number, units] = decode(size).match(/([\d.,]+)\s*([KMGT]?)(?:i)?B\b/i) ?? [];
     return [result(source, hash, title, number ? Math.round(Number(number.replace(',', '.')) * 1024 ** ' KMGT'.indexOf(units.toUpperCase() || ' ')) : 0)];
   });
+}
+export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
+  const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&limit=50`, {
+    headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(45_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const entries = await res.json();
+  if (!Array.isArray(entries)) throw new Error('Invalid source response.');
+  return entries.filter(entry => entry?.magnetUrl && /PS5|PPSA|PlayStation 5/i.test(entry.title)).map(entry => ({
+    hash: entry.infoHash, title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0,
+    magnet: entry.magnetUrl, source: 'prowlarr', sourceName: entry.indexer,
+  }));
 }
 export function createTorrentSearch({ sources = [], http = fetch } = {}) {
   return { async search(query) {
@@ -40,6 +52,7 @@ export function createTorrentSearch({ sources = [], http = fetch } = {}) {
     const q = encodeURIComponent(text);
     const outcomes = await Promise.allSettled(list.map(async source => {
       if (source.search) return source.search(text);
+      if (source.type === 'prowlarr') return searchProwlarr({ http, baseUrl: source.baseUrl, key: source.key }, text);
       const api = source.type === 'apibay';
       const res = await http(`${source.baseUrl.replace(/\/+$/, '')}${api ? `/q.php?q=${q}&cat=403` : `/search/${q}`}`, { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

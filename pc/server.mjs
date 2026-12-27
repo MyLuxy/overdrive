@@ -20,10 +20,25 @@ await Promise.all([mkdir(data, { recursive: true }), mkdir(downloadDir, { recurs
 async function load(path, fallback) {
   try { return JSON.parse(await readFile(path, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return fallback; throw error; }
 }
-const settings = { torboxKey: process.env.TORBOX_API_KEY || '', ps5Addr: process.env.PS5_ADDR || '', concurrency: 2, sources: [
+const prowlarrUrl = process.env.PROWLARR_URL || 'http://prowlarr:9696';
+const prowlarrKey = (process.env.PROWLARR_API_KEY || await readFile(join(here, '.prowlarr-key'), 'utf8').catch(error => {
+  if (error.code === 'ENOENT') return '';
+  throw error;
+})).trim();
+const settings = { prowlarrUrl, prowlarrKey, torboxKey: process.env.TORBOX_API_KEY || '', ps5Addr: process.env.PS5_ADDR || '', concurrency: 2, sources: [
   { id: 'apibay', name: 'The Pirate Bay', type: 'apibay', baseUrl: 'https://apibay.org', enabled: true },
   { id: 'torbt', name: 'TorBT', type: 'torbt', baseUrl: 'https://torbt.cz', enabled: true },
 ], ...await load(settingsPath, {}) };
+const defaultProwlarr = () => ({ id: 'prowlarr', name: 'Prowlarr', type: 'prowlarr', baseUrl: settings.prowlarrUrl, key: settings.prowlarrKey, enabled: true });
+if (!settings.sources.some(source => source.id === 'prowlarr')) settings.sources.unshift(defaultProwlarr());
+function publicSource({ key, ...source }) { return source; }
+function parseBaseUrl(value) {
+  if (typeof value !== 'string' || value.length > 4096) return;
+  try {
+    const url = new URL(value);
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return url.href.replace(/\/+$/, '');
+  } catch {}
+}
 const jobs = new Map((await load(jobsPath, [])).map(job => [job.id, job]));
 let persistence = Promise.resolve();
 function save(path, value) {
@@ -231,31 +246,53 @@ async function checkUpload() {
   try { await upload('/api/version'); serviceOnline = true; } catch { serviceOnline = false; }
 }
 void checkUpload(); setInterval(checkUpload, 15_000).unref();
+let prowlarrHealth;
+function checkProwlarr() {
+  if (!prowlarrHealth || Date.now() >= prowlarrHealth.expires) {
+    const url = `${settings.prowlarrUrl.replace(/\/+$/, '')}/api/v1/health`;
+    const status = fetch(url, { headers: { 'X-Api-Key': settings.prowlarrKey }, signal: AbortSignal.timeout(5000) })
+      .then(response => { void response.body?.cancel().catch(() => {}); return response.ok; }, () => false);
+    prowlarrHealth = { expires: Date.now() + 15_000, status };
+  }
+  return prowlarrHealth.status;
+}
 async function api(req, path, query) {
   const method = req.method;
-  if (path === '/api/health' && method === 'GET') return { ok: true, downloadDir, ps5Addr: settings.ps5Addr, torboxKeySet: !!settings.torboxKey, uploadOnline: serviceOnline };
+  if (path === '/api/health' && method === 'GET') return { ok: true, downloadDir, ps5Addr: settings.ps5Addr, torboxKeySet: !!settings.torboxKey, uploadOnline: serviceOnline, prowlarrOnline: await checkProwlarr() };
   if (path === '/api/settings') {
-    if (method === 'GET') return { ...settings, torboxKey: '', torboxKeySet: !!settings.torboxKey };
+    if (method === 'GET') return { ...settings, sources: settings.sources.map(publicSource), torboxKey: '', torboxKeySet: !!settings.torboxKey,
+      prowlarrKey: '', prowlarrKeySet: !!settings.prowlarrKey, prowlarrKeyPrefix: settings.prowlarrKey.slice(0, 6) };
     if (method === 'POST') {
       const body = await json(req), next = {};
-      for (const field of ['torboxKey', 'ps5Addr']) if (field in body) {
+      for (const field of ['torboxKey', 'ps5Addr', 'prowlarrKey']) if (field in body) {
         if (typeof body[field] !== 'string' || body[field].length > 4096) throw failure(400, 'Invalid settings value.');
         next[field] = body[field].trim();
+      }
+      if ('prowlarrUrl' in body) {
+        next.prowlarrUrl = parseBaseUrl(body.prowlarrUrl);
+        if (!next.prowlarrUrl) throw failure(400, 'Enter an HTTP(S) Prowlarr URL.');
       }
       if ('concurrency' in body) {
         if (!Number.isInteger(body.concurrency) || body.concurrency < 1 || body.concurrency > 8) throw failure(400, 'Concurrency must be between 1 and 8.');
         next.concurrency = body.concurrency;
       }
-      Object.assign(settings, next); await save(settingsPath, settings); pump(); return { ok: true };
+      Object.assign(settings, next);
+      if ('prowlarrUrl' in next || 'prowlarrKey' in next) {
+        const source = settings.sources.find(entry => entry.id === 'prowlarr');
+        if (source) Object.assign(source, { baseUrl: settings.prowlarrUrl, key: settings.prowlarrKey });
+        else settings.sources.unshift(defaultProwlarr());
+        prowlarrHealth = undefined;
+      }
+      await save(settingsPath, settings); pump(); return { ok: true };
     }
   }
   if (path === '/api/sources' && method === 'POST') {
-    const { name, type, baseUrl } = await json(req);
-    let url;
-    try { url = new URL(baseUrl); } catch {}
-    if (typeof name !== 'string' || !name.trim() || !['apibay', 'torbt'].includes(type) || !url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw failure(400, 'Enter a name, supported type and HTTP(S) base URL.');
-    const source = { id: randomUUID(), name: name.trim(), type, baseUrl: url.href.replace(/\/+$/, ''), enabled: true };
-    settings.sources.push(source); await save(settingsPath, settings); return source;
+    const { name, type, baseUrl, key } = await json(req);
+    const url = parseBaseUrl(baseUrl);
+    if (typeof name !== 'string' || !name.trim() || !['apibay', 'torbt', 'prowlarr'].includes(type) || !url) throw failure(400, 'Enter a name, supported type and HTTP(S) base URL.');
+    if (type === 'prowlarr' && (typeof key !== 'string' || !key.trim() || key.length > 4096)) throw failure(400, 'Enter the API key for this Prowlarr source.');
+    const source = { id: randomUUID(), name: name.trim(), type, baseUrl: url, enabled: true, ...(type === 'prowlarr' && { key: key.trim() }) };
+    settings.sources.push(source); await save(settingsPath, settings); return publicSource(source);
   }
   const sourceMatch = path.match(/^\/api\/sources\/([^/]+)$/);
   if (sourceMatch && ['POST', 'DELETE'].includes(method)) {
