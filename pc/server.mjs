@@ -335,7 +335,7 @@ async function api(req, path, query) {
     job.destPath = destination(job, job.filename || (job.url && urlName(job.url)));
     jobs.set(job.id, job); await saveJobs(); pump(); return job;
   }
-  const match = path.match(/^\/api\/jobs\/([\w-]+)(?:\/(cancel|browser-continue|transfer))?$/);
+  const match = path.match(/^\/api\/jobs\/([\w-]+)(?:\/(cancel|browser-continue|transfer|captured))?$/);
   if (match) {
     const job = jobs.get(match[1]);
     if (!job) throw failure(404, 'Job not found.');
@@ -347,7 +347,7 @@ async function api(req, path, query) {
     }
     if (method === 'POST' && match[2] === 'browser-continue') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
-      await update(job, { status: 'queued', probe: true }); pump(); return job;
+      await update(job, { status: 'queued', probe: job.url === job.browserUrl }); pump(); return job;
     }
     if (method === 'POST' && match[2] === 'captured') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
