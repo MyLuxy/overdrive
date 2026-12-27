@@ -35,7 +35,7 @@ test('search preserves partial results and chooses the most seeds', async () => 
 test('Prowlarr sends the encoded query and returns only PS5 releases with magnets', async () => {
   const row = { title: 'A Game ps5', infoHash: hash, size: 32, seeders: 5, leechers: 2, magnetUrl: magnetFrom(hash, 'A Game'), indexer: 'Fixture Indexer' };
   const http = async (url, options) => {
-    assert.equal(url, 'https://prowlarr.example/api/v1/search?query=A%20%26%20B&limit=50');
+    assert.equal(url, 'https://prowlarr.example/api/v1/search?query=A%20%26%20B&categories=1000&categories=1180&categories=8000&limit=50');
     assert.equal(options.headers['X-Api-Key'], 'test-key');
     assert.ok(options.signal instanceof AbortSignal);
     return { ok: true, json: async () => [row, { ...row, title: 'A Game PPSA00000' }, { ...row, title: 'A Game PlayStation 5' },

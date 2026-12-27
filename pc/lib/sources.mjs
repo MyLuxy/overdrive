@@ -33,7 +33,7 @@ export function parseTorbt(html, source) {
   });
 }
 export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
-  const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&categories=1000,1180,8000&limit=50`, {
+  const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&categories=1000&categories=1180&categories=8000&limit=50`, {
     headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(120_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
