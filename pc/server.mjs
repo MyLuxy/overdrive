@@ -26,11 +26,12 @@ const prowlarrKey = (process.env.PROWLARR_API_KEY || await readFile(join(here, '
   throw error;
 })).trim();
 const settings = { prowlarrUrl, prowlarrKey, torboxKey: process.env.TORBOX_API_KEY || '', ps5Addr: process.env.PS5_ADDR || '', concurrency: 2, sources: [
-  { id: 'apibay', name: 'The Pirate Bay', type: 'apibay', baseUrl: 'https://apibay.org', enabled: true },
-  { id: 'torbt', name: 'TorBT', type: 'torbt', baseUrl: 'https://torbt.cz', enabled: true },
+  { id: 'apibay', name: 'The Pirate Bay', type: 'apibay', baseUrl: 'https://apibay.org', enabled: false },
+  { id: 'torbt', name: 'TorBT', type: 'torbt', baseUrl: 'https://torbt.cz', enabled: false },
 ], ...await load(settingsPath, {}) };
 const defaultProwlarr = () => ({ id: 'prowlarr', name: 'Prowlarr', type: 'prowlarr', baseUrl: settings.prowlarrUrl, key: settings.prowlarrKey, enabled: true });
 if (!settings.sources.some(source => source.id === 'prowlarr')) settings.sources.unshift(defaultProwlarr());
+if (settings.sources.some(s => s.id === 'prowlarr') && !settings.prowlarrMigrated) { for (const s of settings.sources) if (['apibay', 'torbt'].includes(s.id)) s.enabled = false; settings.prowlarrMigrated = true; await save(settingsPath, settings); }
 function publicSource({ key, ...source }) { return source; }
 function parseBaseUrl(value) {
   if (typeof value !== 'string' || value.length > 4096) return;
@@ -107,7 +108,7 @@ async function releases(id) {
   });
 }
 
-const active = new Map(), live = new Set(['queued', 'preparing', 'downloading', 'browser']), claimed = new Set();
+const active = new Map(), live = new Set(['queued', 'preparing', 'downloading', 'browser']), claimed = new Set(), searchCache = new Map();
 const clean = (name, fallback) => basename(String(name || '').replaceAll('\\', '/')).replace(/[^\w. ()+-]/g, '_').replace(/^\.+|[ .]+$/g, '').slice(0, 180) || fallback;
 const destination = (job, name) => join(downloadDir, job.gameId || clean(job.title.toLowerCase().replace(/\W+/g, '-').replace(/^-|-$/g, ''), 'game'), clean(name, `${job.id}.bin`));
 const urlName = url => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch { return ''; } };
@@ -310,7 +311,10 @@ async function api(req, path, query) {
   if (path === '/api/search' && method === 'GET') {
     const q = (query.get('q') || '').trim().slice(0, 200);
     const matches = q ? [...catalog.values()].filter(game => game.title.toLowerCase().includes(q.toLowerCase())).slice(0, 20) : [];
+    const cached = searchCache.get(q);
+    if (cached && cached.at + 60_000 > Date.now()) return { catalog: matches, torrents: cached.torrents, errors: cached.errors, cached: true };
     const { results, errors } = await createTorrentSearch({ sources: settings.sources }).search(q);
+    searchCache.set(q, { at: Date.now(), torrents: results, errors });
     return { catalog: matches, torrents: results, errors };
   }
   const releaseMatch = path.match(/^\/api\/games\/([\w-]+)\/releases$/);
