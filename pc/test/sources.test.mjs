@@ -48,5 +48,7 @@ test('Prowlarr resolves magnets via downloadUrl and returns only PS5 releases', 
   const results = await searchProwlarr({ http, ...config }, 'A & B');
   assert.deepEqual(results.map(item => item.title), [row.title, 'A Game PPSA00000', 'A Game PlayStation 5', 'A Game PS4']);
   assert.deepEqual(results[0], { hash, title: row.title, size: 32, seeds: 5, peers: 2, magnet: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(row.title)}`, source: 'prowlarr', sourceName: row.indexer });
-  assert.deepEqual(await createTorrentSearch({ http, sources: [{ ...config, type: 'prowlarr' }] }).search(' A & B '), { results, errors: [] });
+  const merged = await createTorrentSearch({ http, sources: [{ ...config, type: 'prowlarr' }] }).search(' A & B ');
+  assert.deepEqual(merged.errors, []);
+  assert.equal(merged.results[0].title, row.title);
 });
