@@ -108,12 +108,19 @@ function verify(job) {
   frame.src = `/api/proxy-page?url=${encodeURIComponent(url)}`; $('browser').showModal();
   const onMessage = event => { if (event.data?.type === 'download' && event.data.href) void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: event.data.href }); $('browser').close(); await jobs(); }); };
   window.addEventListener('message', onMessage);
+  // Fallback: if the iframe navigates to the file URL (cross-origin reads are blocked, but the /d/ hop is same-origin as the proxy target), catch it by polling.
+  const poll = setInterval(() => {
+    try {
+      const loc = frame.contentWindow.location.href;
+      if (/^https?:/.test(loc) && !loc.includes('/api/proxy-page')) { clearInterval(poll); void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: loc }); $('browser').close(); await jobs(); }); }
+    } catch {}
+  }, 500);
   const prevClose = $('close').onclick;
-  $('close').onclick = () => { window.removeEventListener('message', onMessage); $('browser').close(); };
+  $('close').onclick = () => { clearInterval(poll); window.removeEventListener('message', onMessage); $('browser').close(); };
 }
 $('close').onclick = () => $('browser').close();
 $('browser').onclose = () => { $('frame').src = 'about:blank'; };
-$('reload').onclick = () => { $('frame').src = $('external').href; };
+$('reload').onclick = () => { $('frame').src = `/api/proxy-page?url=${encodeURIComponent($('external').href)}`; };
 $('continue').onclick = () => run(async () => { await api(`/jobs/${browserJob}/browser-continue`, {}); $('browser').close(); await jobs(); });
 async function jobs() {
   const list = await api('/jobs'); $('jobs').replaceChildren();
