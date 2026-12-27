@@ -359,6 +359,9 @@ async function api(req, path, query) {
       const body = await json(req);
       console.log('[captured]', job.id, body.url);
       if (!/^https?:\/\//.test(String(body.url || ''))) throw failure(400, 'Invalid captured URL.');
+      // Overdrive's rule (viking-capture.js): only VikingFile's own hosts or its S3/R2 gateways count.
+      const capHost = (() => { try { return new URL(body.url).hostname; } catch { return ''; } })();
+      if (!(capHost === 'vikingfile.com' || capHost.endsWith('.vikingfile.com') || capHost.endsWith('.s3.bhs.io.cloud.ovh.net') || capHost.endsWith('.s3.sbg.io.cloud.ovh.net') || capHost.endsWith('.r2.cloudflarestorage.com') || capHost.endsWith('.cloud.ovh.net'))) throw failure(400, 'That link is not a VikingFile file.');
       await update(job, { url: body.url, status: 'queued', probe: false }); pump(); return job;
     }
     if (method === 'POST' && match[2] === 'transfer') {
@@ -382,7 +385,9 @@ createServer(async (req, res) => {
       const upstream = await fetch(target, { method: req.method, headers: { 'User-Agent': 'Mozilla/5.0', 'Content-Type': req.headers['content-type'] || 'application/x-www-form-urlencoded' }, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined });
       const text = await upstream.text();
       const injected = req.method === 'GET' ? text.replace(/<head([^>]*)>/i, `<head$1><base href="${upstream.url}">`).replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>') : text;
-      res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(injected); return;
+      const outHeaders = {}; for (const [k, v] of upstream.headers) if (!['content-length', 'content-encoding', 'transfer-encoding', 'connection'].includes(k.toLowerCase())) outHeaders[k] = v;
+      outHeaders['Cache-Control'] = 'no-store';
+      res.writeHead(upstream.status, outHeaders).end(injected); return;
     }
     if (pathname === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(index); return;
