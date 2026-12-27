@@ -103,15 +103,13 @@ let browserJob;
 function verify(job) {
   const url = safeUrl(job.browserUrl); if (!url) throw Error('No valid verification URL.');
   browserJob = job.id; $('external').href = url;
+  // Load the verification page through our proxy, which injects a click listener: clicking Download inside the iframe postMessages its direct file URL (a signed S3 link — cross-origin, so it cannot be read after navigation) and we start immediately.
   const frame = $('frame');
-  frame.onload = () => {
-    // After verification some hosts (e.g. VikingFile) navigate the iframe to the direct file URL when you click Download — capture that and start immediately.
-    try {
-      const loc = frame.contentWindow.location.href;
-      if (loc && loc !== url) void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: loc }); $('browser').close(); await jobs(); });
-    } catch {}
-  };
-  frame.src = url; $('browser').showModal();
+  frame.src = `/api/proxy-page?url=${encodeURIComponent(url)}`; $('browser').showModal();
+  const onMessage = event => { if (event.data?.type === 'download' && event.data.href) void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: event.data.href }); $('browser').close(); await jobs(); }); };
+  window.addEventListener('message', onMessage);
+  const prevClose = $('close').onclick;
+  $('close').onclick = () => { window.removeEventListener('message', onMessage); $('browser').close(); };
 }
 $('close').onclick = () => $('browser').close();
 $('browser').onclose = () => { $('frame').src = 'about:blank'; };

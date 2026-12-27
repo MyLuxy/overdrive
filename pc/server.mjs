@@ -31,7 +31,7 @@ const settings = { prowlarrUrl, prowlarrKey, torboxKey: process.env.TORBOX_API_K
 ], ...await load(settingsPath, {}) };
 const defaultProwlarr = () => ({ id: 'prowlarr', name: 'Prowlarr', type: 'prowlarr', baseUrl: settings.prowlarrUrl, key: settings.prowlarrKey, enabled: true });
 if (!settings.sources.some(source => source.id === 'prowlarr')) settings.sources.unshift(defaultProwlarr());
-if (settings.sources.some(s => s.id === 'prowlarr') && !settings.prowlarrMigrated) { for (const s of settings.sources) if (['apibay', 'torbt'].includes(s.id)) s.enabled = false; settings.prowlarrMigrated = true; await save(settingsPath, settings); }
+if (settings.sources.some(s => s.id === 'prowlarr') && !settings.prowlarrMigrated) { for (const s of settings.sources) if (['apibay', 'torbt'].includes(s.id)) s.enabled = false; settings.prowlarrMigrated = true; }
 function publicSource({ key, ...source }) { return source; }
 function parseBaseUrl(value) {
   if (typeof value !== 'string' || value.length > 4096) return;
@@ -51,6 +51,7 @@ function save(path, value) {
   persistence = next;
   return next;
 }
+if (settings.prowlarrMigrated) await save(settingsPath, settings);
 const saveJobs = () => save(jobsPath, [...jobs.values()]);
 function update(job, fields) { Object.assign(job, fields); return saveJobs(); }
 for (const job of jobs.values()) {
@@ -314,7 +315,7 @@ async function api(req, path, query) {
     const cached = searchCache.get(q);
     if (cached && cached.at + 60_000 > Date.now()) return { catalog: matches, torrents: cached.torrents, errors: cached.errors, cached: true };
     const { results, errors } = await createTorrentSearch({ sources: settings.sources }).search(q);
-    searchCache.set(q, { at: Date.now(), torrents: results, errors });
+    if (results.length) searchCache.set(q, { at: Date.now(), torrents: results, errors });
     return { catalog: matches, torrents: results, errors };
   }
   const releaseMatch = path.match(/^\/api\/games\/([\w-]+)\/releases$/);
@@ -373,6 +374,14 @@ const index = await readFile(join(here, 'web/index.html'));
 createServer(async (req, res) => {
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    if (pathname === '/api/proxy-page' && req.method === 'GET') {
+      const target = searchParams.get('url');
+      if (!/^https?:\/\//.test(target || '')) { res.writeHead(400).end('Bad URL.'); return; }
+      const upstream = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const html = await upstream.text();
+      const injected = html.replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>');
+      res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8' }).end(injected); return;
+    }
     if (pathname === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(index); return;
     }
