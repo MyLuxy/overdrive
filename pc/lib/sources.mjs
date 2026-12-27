@@ -39,10 +39,24 @@ export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries = await res.json();
   if (!Array.isArray(entries)) throw new Error('Invalid source response.');
-  return entries.filter(entry => entry?.magnetUrl && ((entry.categories || []).some(c => c.id === 1180) || /PS5|PPSA|PlayStation 5/i.test(entry.title))).map(entry => ({
-    hash: entry.infoHash, title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0,
-    magnet: entry.magnetUrl, source: 'prowlarr', sourceName: entry.indexer,
-  }));
+  const kept = entries.filter(entry => entry?.downloadUrl && ((entry.categories || []).some(c => c.id === 1180) || /PS5|PPSA|PlayStation 5/i.test(entry.title)));
+  const out = [];
+  for (const entry of kept) {
+    // Prowlarr's downloadUrl redirects to a magnet, or serves a .torrent file — resolve to a magnet either way.
+    const res = await http(entry.downloadUrl.replace(/^https?:\/\/[^/]+/, baseUrl.replace(/\/+$/, '')), { headers: { 'X-Api-Key': key }, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    const loc = res.headers.get('location');
+    if (loc && /^magnet:/i.test(loc)) { out.push({ hash: /[?&]xt=urn:btih:([a-f0-9]{40})/i.exec(loc)?.[1] ?? '', title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0, magnet: loc, source: 'prowlarr', sourceName: entry.indexer }); continue; }
+    if (res.status === 200 && /x-bittorrent/.test(res.headers.get('content-type') || '')) {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      let i = buf.indexOf(100) + 1; // 'd' — first key of the top-level dict
+      while (i < buf.length && buf[i] !== 105) i++; // 'i' — the info dict
+      const start = i + 1; let depth = 1;
+      for (; i < buf.length; i++) { if (buf[i] === 100) depth++; else if (buf[i] === 101) { if (--depth === 0) break; } }
+      const hash = [...buf.subarray(start, i)].map(b => b.toString(16).padStart(2, '0')).join('');
+      out.push({ hash, title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0, magnet: magnetFrom(hash, entry.title), source: 'prowlarr', sourceName: entry.indexer });
+    }
+  }
+  return out;
 }
 export function createTorrentSearch({ sources = [], http = fetch } = {}) {
   return { async search(query) {
