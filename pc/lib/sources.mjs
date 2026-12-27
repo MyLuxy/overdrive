@@ -34,7 +34,7 @@ export function parseTorbt(html, source) {
 }
 export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
   const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&limit=50`, {
-    headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(45_000),
+    headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(120_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries = await res.json();
