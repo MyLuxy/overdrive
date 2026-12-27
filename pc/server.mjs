@@ -340,7 +340,7 @@ async function api(req, path, query) {
     job.destPath = destination(job, job.filename || (job.url && urlName(job.url)));
     jobs.set(job.id, job); await saveJobs(); pump(); return job;
   }
-  const match = path.match(/^\/api\/jobs\/([\w-]+)(?:\/(cancel|browser-continue|transfer|captured))?$/);
+  const match = path.match(/^\/api\/jobs\/([\w-]+)(?:\/(cancel|browser-continue|transfer|captured|capture-link))?$/);
   if (match) {
     const job = jobs.get(match[1]);
     if (!job) throw failure(404, 'Job not found.');
@@ -353,6 +353,17 @@ async function api(req, path, query) {
     if (method === 'POST' && match[2] === 'browser-continue') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
       await update(job, { status: 'queued', probe: job.url === job.browserUrl }); pump(); return job;
+    }
+    if (method === 'POST' && match[2] === 'capture-link') {
+      if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
+      // Overdrive's trick, PC-style: the /f/<id>/… page's file lives at the same id under /d/ — deterministic, no captcha needed server-side.
+      const m = /^https?:\/\/[^/]+\/f\/([^/]+)(\/.*)?$/i.exec(job.browserUrl || job.url || '');
+      if (!m) throw failure(400, 'Cannot derive the file link from this host.');
+      const fileUrl = `${new URL(job.browserUrl).origin}/d/${m[1]}${m[2] || ''}`;
+      const probe = await fetch(fileUrl, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(15_000) });
+      if (!probe.ok && probe.status !== 206) throw failure(502, `File link returned HTTP ${probe.status}.`);
+      await probe.body?.cancel();
+      await update(job, { url: fileUrl, status: 'queued', probe: false }); pump(); return job;
     }
     if (method === 'POST' && match[2] === 'captured') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');

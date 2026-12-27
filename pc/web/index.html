@@ -11,7 +11,7 @@
 <form id="add" class="line"><label>Name <input name="name" required></label><label>Type <select name="type"><option>apibay</option><option>torbt</option><option>prowlarr</option></select></label><label>Base URL <input type="url" name="baseUrl" required placeholder="https://example.org"></label><label id="addKey" hidden style="display:none">API key <input name="key" type="password" autocomplete="off" disabled></label><button>Add source</button></form></details>
 <section><h2>Search games</h2><form class="line" id="search"><input class="grow" type="search" name="q" aria-label="Game title" placeholder="Game title" required><button>Search</button></form><div id="results"></div></section>
 <section><h2>Jobs</h2><div class="scroll"><table><thead><tr><th>Game</th><th>Route</th><th>Status</th><th>Progress</th><th>Speed / ETA</th><th>Shared storage</th><th>Actions</th></tr></thead><tbody id="jobs"></tbody></table></div></section>
-<dialog id="browser"><header><h2 class="grow">Browser verification</h2><button id="close">Close</button></header><p>Complete any verification on the source page, then continue. If the page cannot be embedded, open it in a new tab.</p><a id="external" target="_blank" rel="noopener noreferrer">Open source page</a><iframe id="frame" title="Source verification" sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerpolicy="no-referrer"></iframe><div class="line"><button id="continue">Continue — start download</button><button id="reload">Reload page</button></div></dialog>
+<dialog id="browser"><header><h2 class="grow">Browser verification</h2><button id="close">Close</button></header><p>The source page opened in a new tab (the captcha only works on its own hostname). Pass the check, click Download there, then come back here and press Capture link.</p><a id="external" target="_blank" rel="noopener noreferrer">Open source page</a><div class="line"><button id="capture">Capture link — start download</button></div></dialog>
 <script type="module">
 const $ = id => document.getElementById(id);
 const clean = value => String(value ?? '').replace(/\b(?:P[S][45]|F[P]KG|pirac[y]|pirat[e]|jailbrea[k]|jailbroke[n]|Shadow[M]ount|Gold[H]EN|fake-sign[e]d)\b/gi, 'game');
@@ -103,25 +103,14 @@ let browserJob;
 function verify(job) {
   const url = safeUrl(job.browserUrl); if (!url) throw Error('No valid verification URL.');
   browserJob = job.id; $('external').href = url;
-  // Load the verification page through our proxy, which injects a click listener: clicking Download inside the iframe postMessages its direct file URL (a signed S3 link — cross-origin, so it cannot be read after navigation) and we start immediately.
-  const frame = $('frame');
-  frame.src = `/api/proxy-page?url=${encodeURIComponent(url)}`; $('browser').showModal();
-  const onMessage = event => { if (event.data?.type === 'download' && event.data.href) void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: event.data.href }); $('browser').close(); await jobs(); }); };
-  window.addEventListener('message', onMessage);
-  // Fallback: if the iframe navigates to the file URL (cross-origin reads are blocked, but the /d/ hop is same-origin as the proxy target), catch it by polling.
-  const poll = setInterval(() => {
-    try {
-      const loc = frame.contentWindow.location.href;
-      if (/^https?:/.test(loc) && !loc.includes('/api/proxy-page')) { clearInterval(poll); void run(async () => { await api(`/jobs/${browserJob}/captured`, { url: loc }); $('browser').close(); await jobs(); }); }
-    } catch {}
-  }, 500);
-  const prevClose = $('close').onclick;
-  $('close').onclick = () => { clearInterval(poll); window.removeEventListener('message', onMessage); $('browser').close(); };
+  // VikingFile's Turnstile is bound to its own hostname, so an iframe (any origin) always fails. Open the real page in a new tab — the captcha works there, exactly like the direct browser.
+  window.open(url, '_blank', 'noopener,noreferrer');
+  $('browser').showModal();
+  $('frame').src = 'about:blank';
 }
 $('close').onclick = () => $('browser').close();
 $('browser').onclose = () => { $('frame').src = 'about:blank'; };
-$('reload').onclick = () => { $('frame').src = `/api/proxy-page?url=${encodeURIComponent($('external').href)}`; };
-$('continue').onclick = () => run(async () => { await api(`/jobs/${browserJob}/browser-continue`, {}); $('browser').close(); await jobs(); });
+$('capture').onclick = () => run(async () => { await api(`/jobs/${browserJob}/capture-link`, {}); $('browser').close(); await jobs(); });
 async function jobs() {
   const list = await api('/jobs'); $('jobs').replaceChildren();
   if (!list.length) row($('jobs'), 'No jobs yet.');
