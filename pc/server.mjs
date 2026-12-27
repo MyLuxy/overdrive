@@ -357,6 +357,7 @@ async function api(req, path, query) {
     if (method === 'POST' && match[2] === 'captured') {
       if (job.status !== 'browser') throw failure(409, 'This job is not waiting for verification.');
       const body = await json(req);
+      console.log('[captured]', job.id, body.url);
       if (!/^https?:\/\//.test(String(body.url || ''))) throw failure(400, 'Invalid captured URL.');
       await update(job, { url: body.url, status: 'queued', probe: false }); pump(); return job;
     }
@@ -380,7 +381,7 @@ createServer(async (req, res) => {
       const upstream = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' } });
       const html = await upstream.text();
       const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${upstream.url}">`).replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>');
-      res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8' }).end(injected); return;
+      res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(injected); return;
     }
     if (pathname === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(index); return;
