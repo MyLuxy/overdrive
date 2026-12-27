@@ -1,0 +1,45 @@
+services:
+  overdrive-pc:
+    build: ./pc
+    container_name: overdrive-pc
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - /workspace:/workspace:rw
+      - overdrive-data:/data
+      - ./app/data:/catalog:ro
+    environment:
+      CATALOG_DIR: /catalog
+      DOWNLOAD_DIR: /workspace/Overdrive
+      DATA_DIR: /data
+      TORBOX_API_KEY: ${TORBOX_API_KEY:-}
+      PS5_ADDR: ${PS5_ADDR:-}
+      PS5UPLOAD_URL: http://ps5upload:19113
+    networks:
+      backend:
+        ipv4_address: 172.20.0.2
+    restart: unless-stopped
+  ps5upload:
+    image: ghcr.io/phantomptr/ps5upload-engine:latest
+    container_name: ps5upload
+    networks:
+      backend:
+        ipv4_address: 172.20.0.3
+    environment:
+      PS5_ADDR: ${PS5_ADDR:-}
+      PS5UPLOAD_ALLOW_IP: 172.20.0.2
+      PS5UPLOAD_BROWSE_ROOTS: /workspace
+    volumes:
+      - ps5upload-data:/data
+      - /workspace:/workspace:ro
+    ports:
+      - "19113:19113"
+    restart: unless-stopped
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+volumes:
+  overdrive-data:
+  ps5upload-data:

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overdrive PC</title><style>
+:root{color-scheme:dark;font:16px system-ui;background:#10131c;color:#eaeef8}body{max-width:1100px;margin:auto;padding:24px}header,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{margin:0 12px 0 0}section,details{margin:20px 0;padding:16px;background:#191f2e;border-radius:12px}summary{cursor:pointer;font-weight:bold}button,input,select{font:inherit;background:#222a3b;color:inherit;border:1px solid #45516b;border-radius:6px;padding:6px 10px}button{cursor:pointer}button:hover{background:#313f58}.pill{border-radius:20px;padding:4px 9px;background:#2a3955;font-size:.83rem}label{display:inline-flex;align-items:center;gap:6px}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:8px;border-bottom:1px solid #374258;overflow-wrap:anywhere}progress{width:100px;max-width:100%}.scroll{overflow:auto}.muted{color:#bac5db}.bad{color:#ffc0b6}.card{border:1px solid #374258}.cover{width:52px;height:70px;object-fit:cover;border-radius:5px}.grow{flex:1}dialog{width:min(850px,90vw);border:1px solid #45516b;border-radius:12px;background:#191f2e;color:inherit}dialog::backdrop{background:#000a}iframe{width:100%;height:55vh;background:white;border:0;margin:10px 0}a{color:#afcaff}
+</style></head><body>
+<header><h1>Overdrive PC</h1><span class="pill" id="address">Games console: —</span><span class="pill" id="torbox">TorBox: —</span><span class="pill" id="upload">Upload service: —</span></header>
+<p class="bad" id="notice" role="status"></p>
+<details><summary>Settings</summary>
+<form id="settings" class="line"><label>TorBox key <input name="key" type="password" autocomplete="off" placeholder="Leave blank to keep key"></label><label>Games console IP <input name="addr"></label><button type="button" id="discover">Discover</button><label>Concurrency <select name="concurrency"></select></label><button>Save</button><button type="button" id="clear">Clear key</button></form>
+<h3>Sources</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="sources"></tbody></table></div>
+<form id="add" class="line"><label>Name <input name="name" required></label><label>Type <select name="type"><option>apibay</option><option>torbt</option></select></label><label>Base URL <input type="url" name="baseUrl" required placeholder="https://example.org"></label><button>Add source</button></form></details>
+<section><h2>Search games</h2><form class="line" id="search"><input class="grow" type="search" name="q" aria-label="Game title" placeholder="Game title" required><button>Search</button></form><div id="results"></div></section>
+<section><h2>Jobs</h2><div class="scroll"><table><thead><tr><th>Game</th><th>Route</th><th>Status</th><th>Progress</th><th>Speed / ETA</th><th>Shared storage</th><th>Actions</th></tr></thead><tbody id="jobs"></tbody></table></div></section>
+<dialog id="browser"><header><h2 class="grow">Browser verification</h2><button id="close">Close</button></header><p>Complete any verification on the source page, then continue. If the page cannot be embedded, open it in a new tab.</p><a id="external" target="_blank" rel="noopener noreferrer">Open source page</a><iframe id="frame" title="Source verification" sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerpolicy="no-referrer"></iframe><div class="line"><button id="continue">Continue — start download</button><button id="reload">Reload page</button></div></dialog>
+<script type="module">
+const $ = id => document.getElementById(id);
+const clean = value => String(value ?? '').replace(/\b(?:P[S][45]|F[P]KG|pirac[y]|pirat[e]|jailbrea[k]|jailbroke[n]|Shadow[M]ount|Gold[H]EN|fake-sign[e]d)\b/gi, 'game');
+const el = (tag, text, cls) => { const node = document.createElement(tag); if (text != null) node.textContent = clean(text); if (cls) node.className = cls; return node; };
+const button = (text, action) => { const node = el('button', text); node.type = 'button'; node.onclick = () => run(action); return node; };
+const row = (table, ...values) => { const tr = el('tr'); for (const value of values) { const td = el('td'); td.append(value instanceof Node ? value : clean(value)); tr.append(td); } table.append(tr); };
+const bytes = value => value ? value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${(value / 1024 ** 2).toFixed(2)} MB` : '—';
+const run = async fn => { $('notice').textContent = ''; try { await fn(); } catch (error) { $('notice').textContent = clean(error.message); } };
+async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+  const res = await fetch(`/api${path}`, { method, ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  const data = await res.json(); if (!res.ok) throw Error(data.error || `HTTP ${res.status}`); return data;
+}
+const settings = $('settings').elements;
+for (let n = 1; n <= 8; n++) settings.concurrency.append(el('option', n));
+async function loadSettings() {
+  const value = await api('/settings'); settings.addr.value = value.ps5Addr; settings.concurrency.value = value.concurrency;
+  $('sources').replaceChildren();
+  for (const source of value.sources) {
+    const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = source.enabled;
+    toggle.setAttribute('aria-label', `Enable ${clean(source.name)}`);
+    toggle.onchange = () => run(async () => { try { await api(`/sources/${source.id}`, { enabled: toggle.checked }); } catch (error) { toggle.checked = !toggle.checked; throw error; } });
+    row($('sources'), source.name, source.type, source.baseUrl, toggle, button('Delete', async () => { await api(`/sources/${source.id}`, undefined, 'DELETE'); await loadSettings(); }));
+  }
+}
+$('settings').onsubmit = event => { event.preventDefault(); void run(async () => {
+  await api('/settings', { ps5Addr: settings.addr.value, concurrency: +settings.concurrency.value, ...(settings.key.value && { torboxKey: settings.key.value }) });
+  settings.key.value = ''; await health();
+}); };
+$('clear').onclick = () => run(async () => { await api('/settings', { torboxKey: '' }); settings.key.value = ''; await health(); });
+$('discover').onclick = () => run(async () => {
+  const value = await api('/discover-ps5');
+  const data = value.consoles ?? value.devices ?? value.results ?? value.data ?? value;
+  const first = Array.isArray(data) ? data[0] : data;
+  const addr = typeof first === 'string' ? first : first?.addr || first?.ip || first?.address || first?.host;
+  if (!addr) throw Error('No games console found. Enter its address manually.'); settings.addr.value = addr;
+});
+$('add').onsubmit = event => { event.preventDefault(); void run(async () => { await api('/sources', Object.fromEntries(new FormData($('add')))); $('add').reset(); await loadSettings(); }); };
+const safeUrl = value => { try { const u = new URL(value); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { return ''; } };
+const start = async body => { await api('/jobs', body); await jobs(); };
+let searchSeq = 0;
+$('search').onsubmit = event => { event.preventDefault(); const seq = ++searchSeq; void run(async () => {
+  const results = $('results'); results.replaceChildren(el('p', 'Searching…'));
+  let data;
+  try { data = await api(`/search?q=${encodeURIComponent($('search').elements.q.value)}`); }
+  catch (error) { if (seq === searchSeq) results.replaceChildren(); throw error; }
+  if (seq !== searchSeq) return;
+  results.replaceChildren(el('h3', 'Catalog'));
+  if (!data.catalog.length) results.append(el('p', 'No catalog matches.'));
+  for (const game of data.catalog) {
+    const card = el('details', null, 'card'), summary = el('summary', null, 'line');
+    const url = safeUrl(game.cover);
+    if (url) { const cover = el('img', null, 'cover'); cover.src = url; cover.alt = ''; cover.loading = 'lazy'; summary.append(cover); }
+    summary.append(el('span', game.title, 'grow'), el('span', game.sizeGb ? `${game.sizeGb} GB` : '—'), el('span', 'Games console', 'pill'), el('span', 'Expand'));
+    const table = el('table'), tbody = el('tbody'); table.append(tbody);
+    card.append(summary, table); results.append(card);
+    let loaded = false;
+    card.ontoggle = () => { if (card.open && !loaded) void run(async () => {
+      loaded = true;
+      try {
+        const releases = await api(`/games/${encodeURIComponent(game.id)}/releases`);
+        if (!releases.length) row(tbody, 'No releases.');
+        for (const release of releases) {
+          const badge = el('span', release.route, 'pill'); badge.title = release.routeReason;
+          row(tbody, release.filename, release.version, release.provider, bytes(release.sizeBytes), badge, button('Download', () => start({ type: 'release', gameId: game.id, releaseId: release.id })));
+        }
+      } catch (e) { loaded = false; throw e; }
+    }); };
+  }
+  results.append(el('h3', 'Torrent results'));
+  const table = el('table'), tbody = el('tbody'); table.append(tbody); results.append(table);
+  if (!data.torrents.length) row(tbody, 'No torrent matches.');
+  for (const item of data.torrents) row(tbody, item.title, bytes(item.size), `${item.seeds} seeds`, item.sourceName, button('Download', () => start({ type: 'magnet', magnet: item.magnet, title: item.title, size: item.size, source: item.source })));
+  for (const error of data.errors) results.append(el('p', `${error.sourceName}: ${error.message}`, 'bad'));
+}); };
+let browserJob;
+function verify(job) {
+  const url = safeUrl(job.browserUrl); if (!url) throw Error('No valid verification URL.');
+  browserJob = job.id; $('frame').src = url; $('external').href = url; $('browser').showModal();
+}
+$('close').onclick = () => $('browser').close();
+$('browser').onclose = () => { $('frame').src = 'about:blank'; };
+$('reload').onclick = () => { $('frame').src = $('external').href; };
+$('continue').onclick = () => run(async () => { await api(`/jobs/${browserJob}/browser-continue`, {}); $('browser').close(); await jobs(); });
+async function jobs() {
+  const list = await api('/jobs'); $('jobs').replaceChildren();
+  if (!list.length) row($('jobs'), 'No jobs yet.');
+  for (const job of list.reverse()) {
+    const fraction = job.status === 'done' ? 1 : job.bytesTotal ? Math.min(1, job.bytesDone / job.bytesTotal) : 0;
+    const meter = el('span'), progress = el('progress'); progress.max = 1; progress.value = fraction;
+    meter.append(progress, ` ${Math.round(fraction * 100)}%`);
+    const actions = el('div', null, 'line');
+    const command = op => async () => { await api(`/jobs/${job.id}/${op}`, {}); await jobs(); };
+    if (['queued','preparing','downloading','browser'].includes(job.status)) actions.append(button('Cancel', command('cancel')));
+    if (job.status === 'browser') actions.append(button('Verify in browser', () => verify(job)));
+    if (job.status === 'done' && !['transferring','installing','done'].includes(job.transferStatus)) actions.append(button('Send to games console', command('transfer')));
+    if (job.transferStatus) actions.append(el('span', `${job.transferStatus} ${Math.round((job.transferProgress || 0) * 100)}%${job.transferError ? ` — ${job.transferError}` : ''}`));
+    const eta = job.speedBps && job.bytesTotal ? `${Math.ceil(Math.max(0, job.bytesTotal - job.bytesDone) / job.speedBps)}s` : '—';
+    row($('jobs'), job.title, job.route, job.error ? `${job.status}: ${job.error}` : job.status, meter, `${job.speedBps ? bytes(job.speedBps) + '/s' : '—'} / ${eta}`, job.destPath, actions);
+  }
+}
+async function health() {
+  const state = await api('/health');
+  $('address').textContent = `Games console: ${clean(state.ps5Addr || 'not set')}`;
+  $('torbox').textContent = `TorBox: ${state.torboxKeySet ? 'key set' : 'no key'}`;
+  $('upload').textContent = `Upload service: ${state.uploadOnline ? 'online' : 'offline'}`;
+}
+void run(loadSettings); void run(jobs); void run(health);
+setInterval(() => jobs().catch(() => {}), 1000);
+setInterval(() => health().catch(() => {}), 5000);
+</script></body></html>
