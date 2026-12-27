@@ -33,13 +33,13 @@ export function parseTorbt(html, source) {
   });
 }
 export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
-  const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&limit=50`, {
+  const res = await http(`${baseUrl.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(query)}&categories=1000,1180,8000&limit=50`, {
     headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(120_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries = await res.json();
   if (!Array.isArray(entries)) throw new Error('Invalid source response.');
-  return entries.filter(entry => entry?.magnetUrl && /PS5|PPSA|PlayStation 5/i.test(entry.title)).map(entry => ({
+  return entries.filter(entry => entry?.magnetUrl && ((entry.categories || []).some(c => [1000, 1180].includes(c.id)) || /PS5|PPSA|PlayStation 5/i.test(entry.title))).map(entry => ({
     hash: entry.infoHash, title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0,
     magnet: entry.magnetUrl, source: 'prowlarr', sourceName: entry.indexer,
   }));
