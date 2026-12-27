@@ -375,12 +375,13 @@ const index = await readFile(join(here, 'web/index.html'));
 createServer(async (req, res) => {
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
-    if (pathname === '/api/proxy-page' && req.method === 'GET') {
+    if (pathname === '/api/proxy-page' && ['GET', 'POST'].includes(req.method)) {
       const target = searchParams.get('url');
       if (!/^https?:\/\//.test(target || '')) { res.writeHead(400).end('Bad URL.'); return; }
-      const upstream = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      const html = await upstream.text();
-      const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${upstream.url}">`).replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>');
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const upstream = await fetch(target, { method: req.method, headers: { 'User-Agent': 'Mozilla/5.0', 'Content-Type': req.headers['content-type'] || 'application/x-www-form-urlencoded' }, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined });
+      const text = await upstream.text();
+      const injected = req.method === 'GET' ? text.replace(/<head([^>]*)>/i, `<head$1><base href="${upstream.url}">`).replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>') : text;
       res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(injected); return;
     }
     if (pathname === '/' && req.method === 'GET') {
