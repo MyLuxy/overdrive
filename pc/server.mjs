@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -106,7 +106,7 @@ async function inspect(url, signal, probe) {
   if (!response.body) throw new Error(`Download returned HTTP ${response.status} with no body.`);
   const reader = response.body.getReader();
   const first = await reader.read();
-  if (first.value?.[0] === 60) { await reader.cancel(); return null; }
+  if (/^\s*<(?:!DOCTYPE|html)/i.test(Buffer.from(first.value ?? []).toString('utf8'))) { await reader.cancel(); return null; }
   if (!response.ok) { await reader.cancel(); throw new Error(`Download returned HTTP ${response.status}.`); }
   return { reader, first, response };
 }
@@ -161,7 +161,8 @@ async function download(job, signal) {
     }
     await pipeline(chunks(), createWriteStream(part), { signal });
     signal.throwIfAborted();
-    await rename(part, destPath);
+    try { await link(part, destPath); } catch (error) { if (error?.code === 'EEXIST') throw new Error('A file with this name already exists in the destination folder.'); throw error; }
+    await unlink(part);
     await update(job, { status: 'done', probe: false, finishedAt: Date.now(), bytesTotal: job.bytesDone, speedBps: 0 });
   } catch (error) {
     if (part) await rm(part, { force: true });
@@ -185,8 +186,9 @@ async function poll(fetchItem, job, maxMs = 6 * 60 * 60_000) {
     const state = String(item?.status ?? item?.state ?? '').toLowerCase();
     if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) throw new Error(item.error || 'The upload service could not complete the operation.');
     if (['done', 'completed', 'success'].includes(state)) return;
+    if (item?.code === 'interrupted') throw new Error('Upload service was interrupted.');
     const total = item?.bytesTotal ?? item?.bytes_total ?? item?.total_bytes;
-    const done = item?.bytesDone ?? item?.bytes_done ?? item?.bytes_transferred;
+    const done = item?.bytesDone ?? item?.bytes_done ?? item?.bytes_transferred ?? item?.bytes_sent;
     const progress = item?.progress?.fraction ?? item?.progress ?? item?.percent;
     const ratio = total > 0 && done != null ? done / total : progress != null ? Number(progress) / (item?.percent != null || Number(progress) > 1 ? 100 : 1) : NaN;
     if (Number.isFinite(ratio)) await update(job, { transferProgress: Math.min(1, Math.max(0, ratio)) });
@@ -206,9 +208,8 @@ async function transfer(job, addr) {
     const itemId = queued?.id ?? queued?.item_id;
     if (itemId == null) throw new Error('Upload service returned no queue item ID.');
     await poll(async () => {
-      const queue = bodyOf(await upload(`/api/queue?console=${encodeURIComponent(addr)}`));
-      const items = queue?.items ?? queue?.queue ?? queue;
-      return Array.isArray(items) ? items.find(item => String(item.id ?? item.item_id) === String(itemId)) : undefined;
+      try { return bodyOf(await upload(`/api/queue/${encodeURIComponent(itemId)}`)); }
+      catch (error) { if (error.message.includes('HTTP 404')) return { status: 'done' }; throw error; }
     }, job);
     await update(job, { transferStatus: 'done', transferProgress: 1 });
   } catch (error) { await update(job, { transferStatus: 'error', transferError: error.message }); }
@@ -227,7 +228,7 @@ async function json(req) {
 }
 let serviceOnline = false;
 async function checkUpload() {
-  try { await upload('/api/discover'); serviceOnline = true; } catch { serviceOnline = false; }
+  try { await upload('/api/version'); serviceOnline = true; } catch { serviceOnline = false; }
 }
 void checkUpload(); setInterval(checkUpload, 15_000).unref();
 async function api(req, path, query) {
@@ -273,7 +274,7 @@ async function api(req, path, query) {
   const releaseMatch = path.match(/^\/api\/games\/([\w-]+)\/releases$/);
   if (releaseMatch && method === 'GET') return releases(releaseMatch[1]);
   if (path === '/api/discover-ps5' && method === 'GET') {
-    try { const result = await upload('/api/discover'); serviceOnline = true; return result; }
+    try { const result = await upload('/api/discover', {}); serviceOnline = true; return result; }
     catch (error) { serviceOnline = false; throw failure(502, error.message); }
   }
   if (path === '/api/jobs' && method === 'GET') return [...jobs.values()];

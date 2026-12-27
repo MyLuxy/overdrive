@@ -28,7 +28,7 @@ export function createTorbox({ http = fetch, key, wait = sleep, timeoutMs = 30 *
     const data = await call(`${section}/${torrent ? 'createtorrent' : 'createwebdownload'}`, signal,
       `${torrent ? 'magnet' : 'link'}=${encodeURIComponent(input)}`);
     const created = Array.isArray(data) ? data[0] : data;
-    const id = created?.[idField] || created?.id;
+    const id = created?.[idField] || created?.id || created?.webdownload_id;
     if (!id) throw new Error('TorBox returned no download ID.');
     for (let delay = 2000; ; delay = 5000) {
       await wait(delay, undefined, { signal });

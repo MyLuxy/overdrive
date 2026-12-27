@@ -43,9 +43,9 @@ $('settings').onsubmit = event => { event.preventDefault(); void run(async () =>
 $('clear').onclick = () => run(async () => { await api('/settings', { torboxKey: '' }); settings.key.value = ''; await health(); });
 $('discover').onclick = () => run(async () => {
   const value = await api('/discover-ps5');
-  const data = value.consoles ?? value.devices ?? value.results ?? value.data ?? value;
-  const first = Array.isArray(data) ? data[0] : data;
-  const addr = typeof first === 'string' ? first : first?.addr || first?.ip || first?.address || first?.host;
+  const list = value.candidates ?? value.consoles ?? value.devices ?? value.results ?? value.data ?? [];
+  const first = Array.isArray(list) ? list[0] : list;
+  const addr = typeof first === 'string' ? first : first?.ip || first?.addr || first?.address || first?.host;
   if (!addr) throw Error('No games console found. Enter its address manually.'); settings.addr.value = addr;
 });
 $('add').onsubmit = event => { event.preventDefault(); void run(async () => { await api('/sources', Object.fromEntries(new FormData($('add')))); $('add').reset(); await loadSettings(); }); };
