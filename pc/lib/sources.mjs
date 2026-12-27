@@ -39,7 +39,7 @@ export async function searchProwlarr({ http = fetch, baseUrl, key }, query) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries = await res.json();
   if (!Array.isArray(entries)) throw new Error('Invalid source response.');
-  return entries.filter(entry => entry?.magnetUrl && ((entry.categories || []).some(c => [1000, 1180].includes(c.id)) || /PS5|PPSA|PlayStation 5/i.test(entry.title))).map(entry => ({
+  return entries.filter(entry => entry?.magnetUrl && ((entry.categories || []).some(c => c.id === 1180) || /PS5|PPSA|PlayStation 5/i.test(entry.title))).map(entry => ({
     hash: entry.infoHash, title: entry.title, size: +entry.size || 0, seeds: +entry.seeders || 0, peers: +entry.leechers || 0,
     magnet: entry.magnetUrl, source: 'prowlarr', sourceName: entry.indexer,
   }));
