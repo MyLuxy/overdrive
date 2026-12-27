@@ -106,10 +106,8 @@ function verify(job) {
   // VikingFile's Turnstile is bound to its own hostname, so an iframe (any origin) always fails. Open the real page in a new tab — the captcha works there, exactly like the direct browser.
   window.open(url, '_blank', 'noopener,noreferrer');
   $('browser').showModal();
-  $('frame').src = 'about:blank';
 }
 $('close').onclick = () => $('browser').close();
-$('browser').onclose = () => { $('frame').src = 'about:blank'; };
 $('capture').onclick = () => run(async () => { await api(`/jobs/${browserJob}/capture-link`, {}); $('browser').close(); await jobs(); });
 async function jobs() {
   const list = await api('/jobs'); $('jobs').replaceChildren();
