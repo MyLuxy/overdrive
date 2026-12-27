@@ -379,7 +379,7 @@ createServer(async (req, res) => {
       if (!/^https?:\/\//.test(target || '')) { res.writeHead(400).end('Bad URL.'); return; }
       const upstream = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' } });
       const html = await upstream.text();
-      const injected = html.replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>');
+      const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${upstream.url}">`).replace(/<\/body>/i, '<script>document.getElementById("download-link")?.addEventListener("click",()=>window.parent.postMessage({type:"download",href:document.getElementById("download-link").href},"*"))</script></body>');
       res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8' }).end(injected); return;
     }
     if (pathname === '/' && req.method === 'GET') {
