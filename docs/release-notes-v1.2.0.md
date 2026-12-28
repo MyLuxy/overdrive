@@ -27,7 +27,7 @@ The built-in browser was tested on firmware 13.20. If Overdrive closes when a ch
 - **Your files:** download what is already in your TorBox account (#191).
 - **More reliable:** if the connection drops while a download is being added, Overdrive finds it again instead of failing.
 - **Paid plan needed:** TorBox's free plan doesn't include file host links.
-- **Real-Debrid and Premiumize were removed:** they don't support any of Overdrive's sources.
+- **Real-Debrid and Premiumize were removed:** they don't support any of Overdrive's sources. TorBox does the same job (#227).
 
 ## PKG downloads on PS5
 
@@ -50,6 +50,10 @@ The built-in browser was tested on firmware 13.20. If Overdrive closes when a ch
 - **Overdrive Link downloads:** time left, Reconnect for expired links, and unfinished downloads first.
 - **Overdrive Link sources:** version, region and firmware details, plus the same PKG and TorBox questions as the app.
 - **Overdrive Link on phones:** popular genres and easier scrolling.
+
+## Issues closed
+
+#134, #156, #180, #184, #191, #202, #207, #210, #212, #226, #227
 
 ## Thanks
 
