@@ -45,14 +45,20 @@
 </p>
 <p align="center">
   <img src=".github/readme/browse.jpg" alt="Browse library: 2,105 games with filters, sorting, scores and sizes" width="49.5%">
-  <img src=".github/readme/downloads.jpg" alt="Downloads page with the From a link, From a torrent and Debrid services cards, activity and storage for internal storage and a USB drive" width="49.5%">
+  <img src=".github/readme/downloads.jpg" alt="Downloads page with the cards to add a download, activity and storage for internal storage and a USB drive" width="49.5%">
 </p>
 
 ## TorBox
 
-TorBox fetches a link or a magnet for you: open **Downloads → TorBox**, paste the link, and the
-console downloads what it prepares. It uses your own account, linked once from your phone (or
-with its API key) and kept on the console.
+**Download almost every game in the catalog through [TorBox](https://torbox.app), automatically.** Link
+your account once in **Downloads → TorBox**, then pick a game and press Download: Overdrive sends the
+source to TorBox and downloads the game from there, with no browser check and no links to copy.
+
+- **You choose:** Overdrive asks before each game, or remembers your answer for all of them.
+- **PKGs** can download in Overdrive or in the background on the PS5.
+- **Your own links too:** paste a link or a magnet, or pick a file already in your TorBox account.
+
+TorBox needs a paid plan for the catalog's sources. Your account stays on the console.
 
 <p align="center">
   <img src=".github/readme/torbox.webp" alt="The TorBox window on the Downloads page: Your files, or Paste a link" width="70%">
@@ -68,14 +74,6 @@ with its API key) and kept on the console.
 - **19 languages**: English, Deutsch, Español, Français, Italiano, Nederlands, Polski, Português (Brasil), Português (Portugal), Русский, Bahasa Indonesia, 日本語, 简体中文, 繁體中文, العربية, فارسی, اردو, हिन्दी, বাংলা
 - **Updates itself**: a new version installs from the console, no PC needed
 - Made for the controller: <kbd>L1</kbd> <kbd>R1</kbd> to switch sections, <kbd>✕</kbd> to select, <kbd>○</kbd> to go back
-
-### Games through TorBox
-
-Link TorBox in **Downloads → TorBox** and Overdrive asks, before each
-game, whether to download it normally or through TorBox. The answer can be
-remembered, and changed in Settings. If TorBox does not support the source, its
-card says so; if it fails, the download stops and says why. TorBox needs a paid
-plan for file host links.
 
 ## Install in four steps
 
