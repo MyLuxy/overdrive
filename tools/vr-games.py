@@ -35,7 +35,7 @@ PLATFORMS = {"psvr": 165, "psvr2": 390}
 LINE = re.compile(r'^\s*\{ "id": "([A-Z0-9]+)", "title": "((?:[^"\\]|\\.)*)", "platform": "(\w+)"')
 VR = re.compile(r', "vr": \[[^\]]*\]')
 FEATURES = re.compile(r'"features": \[[^\]]*\]')
-UA = "Mozilla/5.0 (Overdrive catalog tool)"
+UA = "Mozilla/5.0 (catalog tool)"
 
 
 def get(url, data=None, headers=None):

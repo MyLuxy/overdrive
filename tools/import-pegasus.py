@@ -46,7 +46,7 @@ DATA = os.path.join(ROOT, "app", "data")
 CATALOG = os.path.join(DATA, "catalog.js")
 RELEASES = os.path.join(DATA, "releases")
 SITE = "https://pegasus-dl.dev"
-UA = "Mozilla/5.0 (Overdrive catalog tool)"
+UA = "Mozilla/5.0 (catalog tool)"
 PREFIX = "pegasus-"
 # The feeds this tool reads; pegasus-0..3, the catalog's older Pegasus sources, are not among them.
 FEEDS = ("dlps", "pippo", "pfs", "zer0")

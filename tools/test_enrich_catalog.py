@@ -1,5 +1,8 @@
 """Offline regression checks for the enrichment tool's title-list refresh."""
+import gzip
 import importlib.util
+import io
+import json
 import os
 import pathlib
 import tempfile
@@ -77,6 +80,79 @@ class CoverFallbacksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(enrich, "load_titles", return_value=({}, {}, {}, {})), \
                 patch.object(enrich, "chihiro", return_value=None):
             self.assertEqual(enrich.run_fallbacks(args, enrich.Cache(directory), None, lines), {})
+
+
+def logo_png(size, letters=None, colour=(255, 255, 255, 255), back=(0, 0, 0, 0)):
+    image = enrich.Image.new("RGBA", size, back)
+    if letters:
+        image.paste(colour, letters)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def store_page(cache):
+    return '<script id="env" type="application/json">' + json.dumps({"cache": cache}) + "</script>"
+
+
+class LogosTest(unittest.TestCase):
+    LINE = CoverFallbacksTest.LINE
+    LOGO = "https://image.api.playstation.com/vulcan/ap/rnd/202206/0720/own.png"
+    MEDIA = [{"role": "MASTER", "url": "https://x/m.png"}, {"role": "LOGO", "url": LOGO}]
+    OTHER = [{"role": "LOGO", "url": "https://x/other.png"}]
+
+    def test_the_games_own_logo_wins_over_an_add_ons(self):
+        page = store_page({"Product:A": {"storeDisplayClassification": "ADD_ON_PACK", "media": self.OTHER},
+                           "Product:B": {"storeDisplayClassification": "FULL_GAME", "media": self.OTHER},
+                           "Concept:9": {"media": self.OTHER}, "Concept:7": {"name": "Example", "media": self.MEDIA}})
+        self.assertEqual(enrich.logo_in_page(page, "7"), {"logo": self.LOGO, "name": "Example"})
+        only = store_page({"Product:A": {"storeDisplayClassification": "ADD_ON_PACK", "media": self.OTHER},
+                           "Concept:7": {"media": None}})
+        self.assertEqual(enrich.logo_in_page(only, "7"), {"logo": "", "name": ""})
+        self.assertEqual(enrich.logo_in_page("<html>refused</html>", "7"), {"logo": "", "name": ""})
+
+    @unittest.skipIf(enrich.Image is None, "needs Pillow")
+    def test_what_a_logo_looks_like(self):
+        self.assertEqual(enrich.logo_look(logo_png((400, 100), (10, 10, 100, 60))), {"aspect": 4.0, "dark": False})
+        letters = enrich.Image.open(io.BytesIO(logo_png((200, 100))))
+        for x in range(10, 190, 20):
+            letters.paste((10, 10, 10, 255), (x, 20, x + 8, 80))
+        out = io.BytesIO()
+        letters.save(out, "PNG")
+        self.assertEqual(enrich.logo_look(out.getvalue()), {"aspect": 2.0, "dark": True})
+        self.assertEqual(enrich.logo_look(logo_png((200, 100), (10, 10, 150, 80), (10, 10, 10, 255))), {"skip": "dark"})
+        shaded = logo_png((200, 100), (10, 10, 40, 80), (120, 0, 0, 255))
+        self.assertEqual(enrich.logo_look(shaded), {"skip": "dark"})
+        self.assertEqual(enrich.logo_look(logo_png((200, 100), back=(255, 255, 255, 255))), {"skip": "not transparent"})
+        self.assertEqual(enrich.logo_look(logo_png((200, 100))), {"skip": "empty"})
+        self.assertEqual(enrich.logo_look(b"<html>"), {"skip": "unreadable"})
+
+    def test_the_line_keeps_everything_else(self):
+        before = enrich.parse_line(self.LINE)
+        line = enrich.edit_logo(self.LINE, self.LOGO, {"aspect": 1.778, "dark": True})
+        after = enrich.parse_line(line)
+        self.assertEqual({key: after["art"].pop(key) for key in ("logo", "logoAspect", "logoDark")},
+                         {"logo": self.LOGO, "logoAspect": 1.778, "logoDark": True})
+        self.assertEqual(after, before)
+        self.assertEqual(enrich.edit_logo(line, "https://x/2.png", {"aspect": 1, "dark": False}), line)
+
+    def test_a_logo_of_another_game_or_of_the_whole_series_is_not_taken(self):
+        for title, name, same in (("Call of Duty Modern Warfare II", "Call of Duty", False), ("Park Beyond", "Sonic Origins", False),
+                                  ("Metal Gear Solid 3 Snake Eater", "METAL GEAR SOLID 2: Sons of Liberty", False),
+                                  ("Darkest Dungeon 2", "Darkest Dungeon II", True), ("Skyrim", "The Elder Scrolls V: Skyrim Special Edition", True),
+                                  ("Fairy Tail 2 Ultimate Edition", "FAIRY TAIL 2", True), ("Madden NFL 25", "EA SPORTS Madden NFL 25", True)):
+            self.assertEqual(enrich.logo_is_of(title, name), same, title)
+
+    def test_a_refused_page_is_asked_again_and_an_empty_one_is_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = enrich.Cache(directory)
+            with patch.object(enrich, "fetch", return_value=None):
+                self.assertIsNone(enrich.store_logo(cache, "7", "UP"))
+            page = gzip.compress(store_page({"Concept:7": {"media": []}}).encode())
+            with patch.object(enrich, "fetch", return_value=page) as fetch:
+                self.assertEqual(enrich.store_logo(cache, "7", "UP"), {"logo": "", "name": ""})
+                self.assertEqual(enrich.store_logo(cache, "7", "UP"), {"logo": "", "name": ""})
+                self.assertEqual(fetch.call_count, 1)
 
 
 if __name__ == "__main__":

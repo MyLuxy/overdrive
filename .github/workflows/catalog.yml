@@ -2,7 +2,7 @@ name: catalog
 
 # Every Monday, and from Run workflow: the importers read what Pegasus and SuperPSX changed, the new
 # games are filled from the PlayStation Store (IGDB when it lacks something), covers with no second
-# copy get a fallback from the Store or IGDB, and what changed since
+# copy get a fallback from the Store or IGDB, games without a logo get the Store's, and what changed since
 # main's last commit goes to catalog-update.json on the "catalog" branch. A release folds updates
 # into its built-in catalog.
 on:
@@ -85,6 +85,12 @@ jobs:
           IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
           IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
         run: python -P tools/enrich-catalog.py --fallbacks --write --cache "$CACHES/enrich" | sed '/looked up/d'
+
+      # The title artwork the game pages show instead of plain text, from the PlayStation Store's pages.
+      # It reads at most 150 pages a run, slowly: the store refuses an address that reads more. Those
+      # seen by an earlier run are in the cache, and the next run goes on from there.
+      - name: Give the games their logos
+        run: python -P tools/enrich-catalog.py --logos --write --cache "$CACHES/enrich" | sed '/looked up/d'
 
       - name: Mark the VR games
         env:

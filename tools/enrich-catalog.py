@@ -4,6 +4,7 @@
     python -I tools/enrich-catalog.py --since HEAD [--write] [--env-file <path>] [--report <file>]
     python -I tools/enrich-catalog.py --ids PPSA01474,CUSA00001 [--write] ...
     python -I tools/enrich-catalog.py --fallbacks [--ids ...] [--write] ...
+    python -I tools/enrich-catalog.py --logos [--ids ...] [--write] ...
 
 --no-search skips the by-name storefront search (faster; the misses are reported);
 ENRICH_STORES=US,GB limits the storefronts to those codes;
@@ -42,13 +43,22 @@ art.coverFallbacks, the covers the app tries in turn when the first does not loa
 Store's (by title ID, then by name) and IGDB's. A game that has fallbacks already is left alone, so
 every run only asks for the newcomers. Each fallback is fetched once to see that it answers.
 
+--logos is a third job: the games with no art.logo get the title artwork (transparent PNG) of their
+PlayStation Store page, found by concept ID, with art.logoAspect and, for a dark one, art.logoDark
+(the app paints it white). The page of the game itself decides, never an add-on's; each image is read
+once, and one that is not transparent or could not be read on the app's dark pages is left out: the
+app then shows the title as text. A page seen is not asked again, so every run asks for newcomers.
+
 Without --write nothing is written: it prints and saves (--report) what it would change. Answers are
 cached in --cache (default ../.enrich-cache, outside the repository) so a second run asks again
 only for what failed. Text stays in the language the source gives.
 """
 import argparse
+import collections
 import concurrent.futures
+import gzip
 import html
+import io
 import json
 import os
 import pathlib
@@ -114,7 +124,7 @@ BOILERPLATE = re.compile(r"(?i)system may need to be updated|playstation\.com/bc
 ABOUT_PARAGRAPHS = 12
 # As many screenshots as the catalog's own games have: each is an image a game's page loads.
 SHOTS = 3
-USER_AGENT = "Mozilla/5.0 (Overdrive catalog tool)"
+USER_AGENT = "Mozilla/5.0 (catalog tool)"
 
 _lock = threading.Lock()
 
@@ -708,6 +718,208 @@ def run_fallbacks(args, cache, igdb, lines):
     return {game["id"]: urls for game, urls, _ in changes.values()}
 
 
+# --- logos --------------------------------------------------------------------------------------
+
+CONCEPT_PAGE = "https://store.playstation.com/{locale}/concept/{concept}"
+# English pages only: the catalog's titles are English, and a Japanese logo would say less than the text.
+LOGO_LOCALES = {"EP": ("en-gb", "en-us")}
+LOGO_WIDTH = 440
+# The store refuses an address that reads too many pages (about 190 at eight at a time, 2026-12-28), so
+# they are read one by one with a pause, no more than --limit in a run, and the run stops asking at
+# this many in a row without an answer. What was read is kept: the next run goes on from there.
+LOGO_PAUSE = 10.0
+LOGO_REFUSALS = 2
+LOGO_LIMIT = 150
+
+
+def logo_in_page(page, concept):
+    """{"logo", "name"}: the LOGO of the concept itself in a store page's data, or of its first full
+    game, and what the store calls the concept; "" for what the page lacks. The page also lists the
+    logos of editions and add-ons, which are not the game's."""
+    own, products, name = "", "", ""
+
+    def logo(entity):
+        media = entity.get("media")
+        for item in media if isinstance(media, list) else []:
+            if isinstance(item, dict) and item.get("role") == "LOGO" and item.get("url"):
+                return item["url"]
+        return ""
+
+    for block in re.findall(r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', page, re.S):
+        try:
+            entities = json.loads(block).get("cache")
+        except (ValueError, AttributeError):
+            continue
+        for key, entity in (entities if isinstance(entities, dict) else {}).items():
+            if not isinstance(entity, dict):
+                continue
+            if key == f"Concept:{concept}":
+                own = own or logo(entity)
+                name = name or (entity.get("name") if isinstance(entity.get("name"), str) else "")
+            elif key.startswith("Product:") and entity.get("storeDisplayClassification") == "FULL_GAME":
+                products = products or logo(entity)
+    return {"logo": own or products, "name": name}
+
+
+def store_logo(cache, concept, region):
+    """logo_in_page for a concept, from the first storefront with a logo; None when nothing answered."""
+    cached = cache.get("logo-pages", concept)
+    if cached is not None:
+        return cached
+    found = None
+    for locale in LOGO_LOCALES.get(region, ("en-us",)):
+        body = fetch(CONCEPT_PAGE.format(locale=locale, concept=concept), headers={"Accept-Encoding": "gzip"}, timeout=30)
+        if body is None:
+            continue
+        if body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        found = logo_in_page(body.decode("utf-8", "replace"), concept)
+        if found["logo"]:
+            break
+    if found is not None:
+        cache.put("logo-pages", concept, found)
+    return found
+
+
+def logo_look(body):
+    """{"aspect", "dark"} of a logo that reads on the app's near-black pages, or {"skip": why}."""
+    try:
+        image = Image.open(io.BytesIO(body)).convert("RGBA")
+    except (OSError, ValueError):
+        return {"skip": "unreadable"}
+    width, height = image.size
+    image.thumbnail((220, 220))
+    raw = image.tobytes()
+    pixels = [(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 4) if raw[i + 3] >= 128]
+    total = image.size[0] * image.size[1]
+    if len(pixels) > total * 0.9:
+        return {"skip": "not transparent"}
+    if len(pixels) < total * 0.01:
+        return {"skip": "empty"}
+    light = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in pixels]
+    # Light letters, even on a dark plate or outline, read as they are.
+    if sum(value >= 80 for value in light) >= len(light) * 0.18:
+        return {"aspect": round(width / height, 3), "dark": False}
+    # A dark one is painted white by the app, which only works for plain letters of one tone: shades,
+    # colours or a filled shape would all become one white block.
+    light.sort()
+    grey = sum(max(pixel) - min(pixel) <= 24 for pixel in pixels) >= len(pixels) * 0.95
+    box = image.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+    filled = len(pixels) > (box[2] - box[0]) * (box[3] - box[1]) * 0.6
+    if filled or not grey or light[int(len(light) * 0.95)] - light[int(len(light) * 0.05)] > 40:
+        return {"skip": "dark"}
+    return {"aspect": round(width / height, 3), "dark": True}
+
+
+def title_words(text):
+    """A title's telling words, with roman numerals as numbers."""
+    numerals = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"}
+    return {numerals.get(word, word) for word in fold(text).split()} - TITLE_CONNECTORS - TITLE_EDITIONS - {"in", "special", "collectors"}
+
+
+def logo_is_of(title, store_name):
+    """Whether a concept's logo names this game. A concept can hold several games ("Call of Duty" has
+    each year's, a trilogy its three): the logo then says less than the title, or another game's."""
+    ours, theirs = title_words(title), title_words(store_name)
+    if fold(title).replace(" ", "") == fold(store_name).replace(" ", ""):
+        return True
+    return bool(ours & theirs) and not theirs < ours and not {w for w in ours if w.isdigit()} - theirs
+
+
+def edit_logo(line, logo, look):
+    """The catalog line with the logo at the end of its art, the rest byte for byte as it was."""
+    art = re.search(r'"art": \{([^{}]*)\}', line)
+    if not art or '"logo"' in art.group(1):
+        return line
+    entry = f'"logo": {json.dumps(logo)}, "logoAspect": {look["aspect"]}' + (', "logoDark": true' if look["dark"] else "")
+    body = art.group(1).strip().rstrip(",")
+    return line[: art.start()] + f'"art": {{ {body}{", " if body else ""}{entry} }}' + line[art.end():]
+
+
+def run_logos(args, cache, lines):
+    if Image is None:
+        raise SystemExit("--logos needs Pillow: pip install pillow")
+    wanted = set(args.ids.split(",")) if args.ids else None
+    concept, region, _, _ = load_titles(cache)
+    targets, unknown = [], 0
+    for index, line in enumerate(lines):
+        match = LINE.match(line)
+        # A line with a logo is not read: GTA VI's names a bundled image, which is not JSON.
+        if not match or '"logo":' in line or (wanted is not None and match.group(1) not in wanted):
+            continue
+        number = concept.get(match.group(1)) or ""
+        if number.isdigit():
+            targets.append((index, match.group(1), number, parse_line(line)["title"]))
+        else:
+            unknown += 1
+    # The regions and editions of one game share a concept: it is asked once.
+    concepts = list(dict.fromkeys((number, region.get(title)) for _, title, number, _ in targets))
+    concepts = list({number: (number, where) for number, where in reversed(concepts)}.values())
+    print(f"games without a logo: {len(targets) + unknown}, {unknown} of them with no concept ID; concepts to look up: {len(concepts)}")
+    refused = asked = 0
+
+    def resolve(item):
+        nonlocal refused, asked
+        number, where = item
+        if cache.get("logo-pages", number) is None:
+            if refused >= LOGO_REFUSALS or asked >= args.limit:
+                return number, None, {"skip": "left for later"}
+            if asked:
+                time.sleep(LOGO_PAUSE)
+            asked += 1
+        found = store_logo(cache, number, where)
+        refused = refused + 1 if found is None else 0
+        if found is None:
+            return number, None, {"skip": "no answer"}
+        logo = resized(found["logo"], LOGO_WIDTH)
+        if not logo:
+            return number, None, {"skip": "no logo"}
+        look = cache.get("logo-looks", logo)
+        if look is None:
+            body = fetch(logo, timeout=30)
+            if body is None:
+                return number, None, {"skip": "image did not answer"}
+            look = logo_look(body)
+            cache.put("logo-looks", logo, look)
+        return number, logo, look
+
+    logos, skipped = {}, collections.Counter()
+    for done, (number, logo, look) in enumerate(map(resolve, concepts), 1):
+        if "skip" in look:
+            skipped[look["skip"]] += 1
+        else:
+            logos[number] = (logo, look)
+        if done % 50 == 0:
+            print(f"  {done}/{len(concepts)} looked up, {len(logos)} with a logo", flush=True)
+            cache.save()
+    cache.save()
+    changes, other = {}, 0
+    for index, title, number, name in targets:
+        if number not in logos:
+            continue
+        if not logo_is_of(name, cache.get("logo-pages", number)["name"]):
+            other += 1
+            continue
+        logo, look = logos[number]
+        before = parse_line(lines[index])
+        line = edit_logo(lines[index], logo, look)
+        after = parse_line(line)
+        art = {key: value for key, value in after["art"].items() if key not in ("logo", "logoAspect", "logoDark")}
+        if after["art"].get("logo") != logo or {**after, "art": art} != before:
+            raise SystemExit(f"{title}: the edited catalog line no longer reads as it should")
+        if args.write:
+            lines[index] = line
+        changes[title] = after["art"]
+    print(f"\ngames given a logo: {len(changes)} ({sum(bool(art.get('logoDark')) for art in changes.values())} dark) | without: {len(targets) + unknown - len(changes)}")
+    for why, count in skipped.most_common():
+        print(f"  {why:20} {count} concepts")
+    if other:
+        print(f"  {'another title':20} {other} games")
+    if refused >= LOGO_REFUSALS:
+        print("::warning::the store stopped answering; run it again later, what was read is kept")
+    return changes
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--write", action="store_true", help="write the changes (default: only report them)")
@@ -720,6 +932,8 @@ def main(argv=None):
     parser.add_argument("--no-search", action="store_true", help="skip the by-name storefront search (faster; misses are reported)")
     parser.add_argument("--igdb-only", action="store_true", help="ask only IGDB, skipping the PlayStation Store")
     parser.add_argument("--fallbacks", action="store_true", help="add art.coverFallbacks to the games whose cover has no second copy (--ids narrows them)")
+    parser.add_argument("--logos", action="store_true", help="add the PlayStation Store's logo to the games without one (--ids narrows them)")
+    parser.add_argument("--limit", type=int, default=LOGO_LIMIT, help=f"with --logos: how many store pages to read at most (default {LOGO_LIMIT})")
     args = parser.parse_args(argv)
 
     env = dict(os.environ)
@@ -738,6 +952,16 @@ def main(argv=None):
     lines = catalog_path.read_bytes().decode("utf-8").split("\n")
     if args.fallbacks:
         found = run_fallbacks(args, cache, igdb, lines)
+        if args.write and found:
+            catalog_path.write_bytes("\n".join(lines).encode("utf-8"))
+            print("written: catalog.js")
+        elif not args.write:
+            print("dry run: nothing written (add --write)")
+        return
+    if args.logos:
+        found = run_logos(args, cache, lines)
+        if args.report:
+            pathlib.Path(args.report).write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
         if args.write and found:
             catalog_path.write_bytes("\n".join(lines).encode("utf-8"))
             print("written: catalog.js")
