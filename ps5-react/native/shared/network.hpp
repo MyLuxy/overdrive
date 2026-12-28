@@ -23,6 +23,8 @@ struct Request {
   unsigned connections = 8;
   bool resume = true, adaptive = true, recover_completed = false;
   bool follow_redirects = true, reject_html = false;
+  // A page or JSON answer may come gzipped; never a file or a byte range.
+  bool compressed = false;
   // Exempt from set_rate_limit (an app's own update).
   bool unlimited = false;
 };

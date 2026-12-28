@@ -1,5 +1,6 @@
-import {genreArtwork} from './genre-artwork.js';
+import {genreArtwork,popularGenres} from './genre-artwork.js';
 import {sourceFormat} from './source-format.js';
+import {sourceInfo} from './source-info.js';
 // Public presentation DTOs shared with the web preview. Never include source URLs,
 // credentials, passwords or queue artifacts. Sections follow Overdrive BrowsePage.
 const clean=(value,max=160)=>typeof value==='string'?value.slice(0,max):'';
@@ -32,7 +33,7 @@ export function catalogueHome(all){
   const rated=[...all].filter(game=>game.metacritic).sort((a,b)=>b.metacritic-a.metacritic);
   const featured=popular.filter(game=>game.art?.hero||game.hero).slice(0,5);
   const genres=[...new Set(all.flatMap(game=>game.genres||[]))].sort();
-  return {presentation:2,genres,genreTiles:genreArtwork(popular,genres.slice(0,8)),total:all.length,
+  return {presentation:2,genres,genreTiles:genreArtwork(popular,popularGenres(genres)),total:all.length,
     featured:featured.map(game=>({...gameCard(game),summary:clean(game.shortDescription||game.summary,420)})),
     sections:[{id:'for-you',title:'You might like',games:popular.slice(0,18)},
       {id:'recent',title:'Recently added',games:recent.slice(0,18)},
@@ -43,12 +44,12 @@ export function catalogueHome(all){
       {title:'New releases',games:[...all].sort((a,b)=>String(b.releaseDate||'').localeCompare(String(a.releaseDate||''))).slice(0,5)}]
       .map(chart=>({...chart,games:chart.games.map(gameCard)}))};
 }
-export function gameDetail(game,{releases=game.releases||[],recommended=-1,related=[],editions=[]}={}){
+export function gameDetail(game,{releases=game.releases||[],recommended=-1,related=[],editions=[],asksWhere=()=>false,asksDebrid=()=>false}={}){
   return {...gameCard(game),editions:editions.map(edition=>({id:clean(edition.id,100),platform:clean(edition.platform,12)})),summary:clean(game.shortDescription||game.summary,2000),
     about:(game.about||[]).slice(0,16).map(value=>clean(value,1500)),
     shots:(game.shots||[]).slice(0,8).map(shot=>({url:image(shot.url),thumb:image(shot.thumb)})).filter(shot=>shot.url),
-    releases:releases.slice(0,100).map(release=>({id:clean(release.id,200),gameId:clean(game.id,100),platform:clean(release.platform||game.platform,12),provider:clean(release.provider||release.source,80),
+    releases:releases.slice(0,100).map(release=>[release,sourceInfo(release)]).map(([release,info])=>({id:clean(release.id,200),gameId:clean(game.id,100),platform:clean(release.platform||game.platform,12),provider:clean(release.provider||release.source,80),
       ...sourceFormat(release),filename:clean(release.filename,240),
-      size:Number.isFinite(release.sizeBytes)?release.sizeBytes:0,recommended:release===releases[recommended]})),
+      size:Number.isFinite(release.sizeBytes)?release.sizeBytes:0,recommended:release===releases[recommended],...(asksWhere(release)?{asksWhere:true}:{}),...(asksDebrid(release)?{asksDebrid:true}:{}),...(info?{info}:{})})),
     related:related.slice(0,8).map(gameCard)};
 }

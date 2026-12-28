@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional attribution term: see LICENSE-ATTRIBUTION.
 """Local native networking integration tests; never access a console or catalog."""
+import gzip
 import hashlib
 import http.server
 import json
@@ -45,6 +46,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # of the ranges asked for next answer 503.
     streams = set()
     suspend_refusals = 0
+    # Bytes the last /page or /hold answer took on the wire.
+    sent = {}
 
     def respond(self, head=False):
         if self.path == "/hop":
@@ -122,6 +125,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "secret=never-expose")
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+        if path == "/hold": time.sleep(3)  # A long poll with nothing to say yet.
+        if path in ("/page", "/hold"):
+            body = b"<p>page</p>" * 4096
+            packed = path == "/page" and self.headers.get("Accept-Encoding") == "gzip"
+            if packed: body = gzip.compress(body)
+            self.send_response(200)
+            if packed: self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head: self.wfile.write(body)
+            with self.guard: Handler.sent[path] = len(body)
             return
         if path in ("/html", "/html-no-type", "/html-fragmented"):
             body = b"<!DOCTYPE html><html>Verify</html>"
@@ -313,8 +328,11 @@ def main():
         directory = Path(temporary)
         binary = compile_client(directory)
 
-        def run(endpoint, path="-", connections=4, max_bytes=1024*1024, cancel=0, digest="", method="GET", file_limit=0, stop=0, pieces=False, hashes=None, recover=False, reject_html=False, no_redirect=False, mirrors=(), adaptive=False, range_probe=False, range_bytes=0):
+        def run(endpoint, path="-", connections=4, max_bytes=1024*1024, cancel=0, digest="", method="GET", file_limit=0, stop=0, pieces=False, hashes=None, recover=False, reject_html=False, no_redirect=False, mirrors=(), adaptive=False, range_probe=False, range_bytes=0, compressed=False, behind=""):
             environment = dict(os.environ)
+            for name in ("NETWORK_TEST_COMPRESSED", "NETWORK_TEST_BEHIND"): environment.pop(name, None)
+            if compressed: environment["NETWORK_TEST_COMPRESSED"] = "1"
+            if behind: environment["NETWORK_TEST_BEHIND"] = origin + behind
             environment.pop("NETWORK_TEST_RANGE_PROBE", None)
             environment.pop("NETWORK_TEST_RANGE_BYTES", None)
             if range_bytes: environment["NETWORK_TEST_RANGE_BYTES"] = str(range_bytes)
@@ -342,6 +360,13 @@ def main():
         assert json.loads(run("/json")["body"]) == {"value": 42}
         assert run("/not-found")["status"] == 404
         assert run("/json", method="HEAD")["body"] == ""
+        page = "<p>page</p>" * 4096
+        assert run("/page")["body"] == page and Handler.sent["/page"] == len(page)
+        assert run("/page", compressed=True)["body"] == page and Handler.sent["/page"] < len(page) / 10
+        assert run("/page", compressed=True, max_bytes=1024)["state"] == "failed"
+        # Overdrive Link's long poll must not hold back the page a download needs.
+        behind = run("/json", behind="/hold")
+        assert json.loads(behind["body"]) == {"value": 42} and behind["milliseconds"] < 1500, behind
         metadata = run("/redirect", method="HEAD")
         assert metadata["url"] == origin + "/file", metadata
         assert "content-length" in metadata["headers"]

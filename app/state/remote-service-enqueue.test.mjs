@@ -26,3 +26,20 @@ test('a catalog game is sent to the background service as before', () => {
   queue.enqueue({id: 'PPSA02343', title: 'It Takes Two'}, {id: 'r1'}, '/data');
   assert.deepEqual(requests[0].body.values[0], {id: 'PPSA02343', title: 'It Takes Two'});
 });
+
+test('the list stays while the service is silent and follows it again when it answers', () => {
+  let listener;
+  const control = {state: null, subscribe: next => { listener = next; next(control.state); return () => {}; }};
+  const report = state => { control.state = state; listener(state); };
+  const queue = createServiceQueue(control), seen = [];
+  queue.subscribe(jobs => seen.push(jobs.map(job => job.id)));
+  report({awake: true, jobs: [{id: 'a'}, {id: 'b'}]});
+  report(null);
+  assert.deepEqual(queue.snapshot().map(job => job.id), ['a', 'b']);
+  assert.equal(queue.awake, false);
+  assert.throws(() => createServiceQueue({state: null, ensure: async () => {}}).enqueue({id: 'g'}, {id: 'r'}, '/data'), /starting/);
+  report({awake: true, jobs: [{id: 'b'}]});
+  report({awake: false, jobs: []});
+  report(null);
+  assert.deepEqual(seen, [[], ['a', 'b'], ['a', 'b'], ['b'], [], []]);
+});

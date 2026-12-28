@@ -33,12 +33,16 @@
   // Temporary promotion: GTA VI opens the hero; the other slides still change each launch.
   var FIRST_FEATURED = "PPSA38500";
   var EXCLUDED_FEATURED = new Set(["PPSA01325", "PPSA01342"]);
+  // A game people know: one with reviews or a Metacritic score, or with Steam's logo, which only the
+  // catalog's first, hand-picked games have. The PlayStation Store's logos (tools/enrich-catalog.py
+  // --logos) are on nearly every game, so having one says nothing about it.
+  var known = (game) => game.recommendations > 0 || Boolean(game.metacritic) || /steamstatic\.com\//.test(game.art.logo || "");
   function selectFeatured(games) {
     const first = games.find((game) => game.id === FIRST_FEATURED && game.art.hero);
     const pool = games.filter((game) => game !== first && !EXCLUDED_FEATURED.has(game.id));
     const famous = picked(pool, FAMOUS).filter((game) => game.art.hero);
     const chosen = new Set(famous);
-    const surprise = shuffle(pool.filter((game) => game.art.hero && game.genres.length && !chosen.has(game) && (game.art.logo || game.recommendations > 0 || game.metacritic)));
+    const surprise = shuffle(pool.filter((game) => game.art.hero && game.genres.length && !chosen.has(game) && known(game)));
     const slides = [...famous.slice(0, 4), ...surprise.slice(0, 5 - Math.min(4, famous.length))];
     const rest = shuffle(slides.length ? slides : pool.filter((game) => game.art.hero).slice(0, 5));
     return first ? [first, ...rest.slice(0, 4)] : rest;

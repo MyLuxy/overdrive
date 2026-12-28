@@ -14,11 +14,19 @@ import { chooseLanguage, languageChoice, systemLocale, useT } from '../i18n/inde
 import en from '../i18n/locales/en.json';
 import { useNavActions } from '../state/nav.jsx';
 import { setService, useServices } from '../state/download-services.js';
+import { useArchiveAccount } from '../state/archive-account.js';
+import { useVikingAccount } from '../state/viking-account.js';
+import { useArchiveSignIn, useVikingSignIn } from '../downloads/accounts.js';
 import { setSpeedLimit, useSpeedLimit } from '../state/speed-limit.js';
+import { setConnectionLimit, useConnectionLimit } from '../state/connection-limit.js';
+import { setPowerOff, usePowerOff } from '../state/power-off.js';
+import { builtInState, setBrowserMode, useBrowserMode } from '../state/browser-mode.js';
 import { setDeletePackages, useDeletePackages } from '../state/package-cleanup.js';
 import { setDownloadRoot, useDownloadRoot } from '../state/download-root.js';
 import { storageRoots } from '../state/downloads.js';
 import { setPkgMode, usePkgMode } from '../state/pkg-mode.js';
+import { setDebridMode, useDebridMode } from '../state/debrid-mode.js';
+import { activeMode } from '../state/debrid.js';
 import { setVibrationLevel, useVibrationLevel } from './haptics.js';
 import { GROUPS, ITEMS, currentOf, optionsOf, selectedIndex, sideOf, valueOf } from './settings-data.js';
 import { Button2 } from './Button.jsx';
@@ -63,8 +71,12 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
   function useSettingsValues() {
     const services = useServices();
     const limit = useSpeedLimit();
+    const connections = useConnectionLimit();
+    const powerOff = usePowerOff();
+    const browser = useBrowserMode();
     const root = useDownloadRoot();
     const mode = usePkgMode();
+    const debrid = activeMode(useDebridMode(), services);
     const cleanup = useDeletePackages();
     const vibration = useVibrationLevel();
     const [drives] = useState(() => {
@@ -84,7 +96,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         }
       });
     });
-    return { services, limit, root, mode, cleanup, vibration, choice: languageChoice(), drives };
+    return { services, limit, connections, powerOff, browser, builtIn: builtInState(), root, mode, debrid, cleanup, vibration, choice: languageChoice(), drives };
   }
 
   // A tile: its mark, its name, the value it has now, and the chevron into its page.
@@ -150,6 +162,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
           row.detail ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: colors.muted, lineHeight: 28 }, children: row.detail }) : null
         ] }),
         row.tag ? /* @__PURE__ */ (0, jsx)(View, { style: { borderRadius: 999, backgroundColor: colors.ok, paddingVertical: 5, paddingHorizontal: 14 }, children: /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 17, fontWeight: 600, color: colors.accentFg }, children: row.tag }) }) : null,
+        row.brand ? /* @__PURE__ */ (0, jsx)(Icon, { name: row.brand, size: 36, color: colors.fg }) : null,
         // The marks sit on the row itself, with no box behind them.
         row.mark ? /* @__PURE__ */ (0, jsx)(View, { style: { flexDirection: "row", alignItems: "center", gap: 10 }, children: row.mark === "console"
           ? /* @__PURE__ */ (0, jsx)(PlatformBadge, { platforms: ["ps5"], scale: 1.5 })
@@ -218,7 +231,6 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     const [focused, setFocused] = useState(() => selectedIndex(id, ctx, t2));
     const rows = optionsOf(id, ctx, t2);
     const row = rows[Math.min(focused, rows.length - 1)];
-    const current = currentOf(id, ctx.values);
     const item = ITEMS[id];
     return /* @__PURE__ */ (0, jsx)(View, { style: { flex: 1, justifyContent: "center", paddingHorizontal: PAGE_PAD, paddingVertical: 30 }, children: /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 72 }, children: [
         /* @__PURE__ */ (0, jsxs)(View, { style: { width: 980 }, children: [
@@ -230,12 +242,14 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
             ] })
             : /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 46, fontWeight: 600, color: colors.fg, letterSpacing: -1.2, lineHeight: 58 }, children: t2(item.title) }),
           /* @__PURE__ */ (0, jsx)(Text, { style: { width: 800, marginTop: 4, marginBottom: 18, fontFamily: "Inter-Regular", fontSize: 24, color: colors.muted, lineHeight: 35 }, children: t2(item.lead) }),
-          /* @__PURE__ */ (0, jsx)(ScrollView, { style: { maxHeight: LIST_MAX_H }, children: /* @__PURE__ */ (0, jsx)(View, { style: { gap: 12, padding: 10, paddingBottom: 12 }, children: rows.map((entry, index) => /* @__PURE__ */ (0, jsx)(Option, {
+          /* @__PURE__ */ (0, jsx)(ScrollView, { style: { maxHeight: LIST_MAX_H }, children: /* @__PURE__ */ (0, jsx)(View, { style: { gap: 12, padding: 10, paddingBottom: 12 }, children: rows.flatMap((entry, index) => [
+            entry.heading ? /* @__PURE__ */ (0, jsx)(Text, { style: { marginTop: index ? 16 : 0, marginLeft: 4, fontFamily: "Inter-Regular", fontSize: 19, fontWeight: 600, letterSpacing: 2.4, color: colors.subtle }, children: entry.heading }, `${entry.key}:heading`) : null,
+            /* @__PURE__ */ (0, jsx)(Option, {
             id, index, row: entry, t2,
-            selected: entry.value !== void 0 && entry.value === current,
+            selected: entry.value !== void 0 && entry.value === currentOf(entry.of ?? id, ctx.values),
             onFocus: () => setFocused(index),
-            onPress: () => onPick(id, entry, index)
-          }, entry.key)) }) })
+            onPress: () => onPick(entry.of ?? id, entry, index)
+          }, entry.key)].filter(Boolean)) }) })
         ] }),
         /* @__PURE__ */ (0, jsx)(Side, { data: sideOf(id, ctx, row, t2), t2 })
       ] }) });
@@ -265,11 +279,18 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     const [dialog, setDialog] = useState(null);
     const [remote,setRemote] = useState(initialPage === "remote");
     useHints(page ? PAGE_HINTS : HOME_HINTS);
+    const archive = useArchiveAccount();
+    const archiveLogin = useArchiveSignIn(archive);
+    const viking = useVikingAccount();
+    const vikingLogin = useVikingSignIn(viking);
+    values.archive = { ...archive, busy: archiveLogin.busy, error: archiveLogin.error };
+    values.viking = { ...viking, busy: vikingLogin.busy, failed: vikingLogin.failed };
     const ctx = { values, drives: values.drives, system: systemLocale(), titleIn };
     const optionKey = (id, index) => `settings:option:${id}:${index}`;
     const open = (id) => {
       if(id === "remote"){setRemote(true);return;}
       setPage(id);
+      if (id === "viking" && viking.linked) void vikingLogin.check();
       focusLater(optionKey(id, selectedIndex(id, ctx, t2)));
     };
     const closePage = () => {
@@ -281,16 +302,37 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
       focusLater(optionKey(page, index));
     };
     const fieldIndex = (field) => optionsOf(page, ctx, t2).findIndex((entry) => entry.field === field);
+    // Signing in or out changes the rows under the focus: it goes back to one that is still there.
+    const run = (name) => {
+      if (name === "archiveSignIn") {
+        if (!archiveLogin.busy) void archiveLogin.signIn();
+      } else if (name === "archiveSignOut") {
+        void archiveLogin.signOut();
+        focusLater(optionKey(page, 0));
+      } else if (name === "vikingSignIn") vikingLogin.signIn();
+      else if (name === "vikingCheck") {
+        if (!vikingLogin.busy) void vikingLogin.check();
+      } else if (name === "vikingStop") {
+        viking.link(0);
+        focusLater(optionKey(page, 0));
+      }
+    };
     const pick = (id, row, index) => {
       if (row.value !== void 0) {
         if (id === "vibration") setVibrationLevel(row.value);
         else if (id === "language") chooseLanguage(row.value === "system" ? null : row.value);
         else if (id === "speed") setSpeedLimit(row.value);
+        else if (id === "connections") setConnectionLimit(row.value);
+        else if (id === "poweroff") setPowerOff(row.value);
+        else if (id === "browser") setBrowserMode(row.value);
         else if (id === "disk") setDownloadRoot(row.value === "auto" ? null : row.value);
         else if (id === "pkg") setPkgMode(row.value);
+        else if (id === "debrid") setDebridMode(row.value);
         else if (id === "cleanup") setDeletePackages(row.value);
         return;
       }
+      if (row.run) return run(row.run);
+      if (row.account) return setDialog({ type: "account", field: row.account, value: row.initial || "", index });
       if (row.phone) return setDialog({ type: "phone", service: row.phone, index });
       if (row.unlink) return setDialog({ type: "unlink", service: row.unlink, index });
       if (row.field) return setDialog({ type: "field", field: row.field, service: page, value: row.initial || "", index });
@@ -325,7 +367,17 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         title: t2(`add.field.${dialog.field}`),
         detail: t2(`add.fieldBody.${dialog.field}`),
         initial: dialog.value,
+        sensitive: !["address", "user"].includes(dialog.field),
         submit: (value) => setService(dialog.field, value),
+        onClose: () => closeDialog(dialog.index)
+      }) : null,
+      dialog && dialog.type === "account" ? /* @__PURE__ */ (0, jsx)(URLDialog, {
+        title: t2(dialog.field === "user" ? "settings.archiveUser" : "settings.archivePassword"),
+        detail: t2(`settings.archiveFieldBody.${dialog.field}`),
+        initial: dialog.value,
+        secret: dialog.field === "password",
+        confirm: t2("settings.archiveSave"),
+        submit: (value) => archive.setField(dialog.field, value),
         onClose: () => closeDialog(dialog.index)
       }) : null,
       dialog && dialog.type === "unlink" ? /* @__PURE__ */ (0, jsx)(UnlinkDialog, {
@@ -333,7 +385,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         t2,
         onConfirm: () => {
           setService(dialog.service, "");
-          // The unlink row was the last one and it is gone with the key.
+          // The unlink row is gone with the key, and so are the rows under it.
           closeDialog(Math.max(0, dialog.index - 1));
         },
         onCancel: () => closeDialog(dialog.index)

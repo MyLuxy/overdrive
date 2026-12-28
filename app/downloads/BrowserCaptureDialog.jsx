@@ -2,7 +2,8 @@
 // reconstructed from the esbuild bundle in eboot.bin
 
 import '../assets/Inter-Regular.ttf';
-import { jsx, jsxs } from 'react/jsx-runtime';
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
+import { PageBrowser } from './PageBrowser.jsx';
 import { URLDialog } from './URLDialog.jsx';
 import { useT } from '../i18n/index.js';
 import { downloadQueue } from '../state/downloads.js';
@@ -13,7 +14,16 @@ import { colors } from '../ui/colors.js';
 import { FocusScope, Text, View } from '@ps5-react/core';
 
   var INSTRUCTION = { fontFamily: "Inter-Regular", fontSize: 24, lineHeight: 36 };
+  // With the browser inside Overdrive the page stays mounted under the question about a file, so refusing
+  // the file goes back to the page as it was.
   function BrowserCaptureDialog({ job: job2 }) {
+    if (!job2.captureBuiltIn || job2.captureState === "failed") return /* @__PURE__ */ (0, jsx)(CaptureDialog, { job: job2 });
+    return /* @__PURE__ */ (0, jsxs)(Fragment, { children: [
+      /* @__PURE__ */ (0, jsx)(PageBrowser, { job: job2, onClose: () => downloadQueue().cancelBrowserCapture(job2.id) }),
+      job2.captureState === "confirm" ? /* @__PURE__ */ (0, jsx)(CaptureDialog, { job: job2 }) : null
+    ] });
+  }
+  function CaptureDialog({ job: job2 }) {
     const t2 = useT();
     const close = () => downloadQueue().cancelBrowserCapture(job2.id);
     if (job2.captureState === "failed") return /* @__PURE__ */ (0, jsx)(

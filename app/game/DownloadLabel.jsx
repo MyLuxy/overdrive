@@ -40,6 +40,8 @@ import { Text, View } from '@ps5-react/core';
     installed: { icon: "circleCheck", text: "download.button.installed" },
     // Handed to the PS5's own Downloads: not installed yet, and followed there, not here.
     streamed: { icon: "controller", text: "download.button.streamed" },
+    // The link the PS5 was downloading from expired: a new one takes its place.
+    expired: { icon: "restart", text: "downloads.action.reconnect" },
     "extraction-required": { icon: "circleCheck", text: "download.button.extraction-required" },
     removing: { icon: "delete", text: "download.button.removing" }
   };
@@ -48,7 +50,7 @@ import { Text, View } from '@ps5-react/core';
     if (status === "unavailable") return [t("download.status.unavailable"), null];
     if (status === "awaiting-browser") return [t("download.status.awaitingLink"), null];
     if (status === "finishing") return [stateLabel(status), t("downloads.writingToDisk")];
-    if (status === "streamed") return [stateLabel(status), null];
+    if (status === "streamed" || status === "expired") return [stateLabel(status), null];
     if (status === "no-space") return [t("download.status.noSpace"), sizeGb && t("download.status.needs", { size: formatSize(sizeGb) })];
     if (COMPLETE.includes(status)) return [stateLabel(status), sizeGb && formatSize(sizeGb)];
     const of = sizeGb && t("download.status.progress", { done: formatSize(sizeGb * progress), total: formatSize(sizeGb) });

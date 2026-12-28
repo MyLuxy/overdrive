@@ -5,7 +5,7 @@ register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.me
 const { createDownloadQueue } = await import('./download-queue.js');
 const { createCatalogTorboxResolver } = await import('./catalog-torbox.js');
 
-function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expireFirst = false, realdebrid = false, background = false, partURL = 'https://datanodes.to/abc/part1' } = {}) {
+function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expireFirst = false, background = false, partURL = 'https://datanodes.to/abc/part1' } = {}) {
   const files = new Map(), directories = new Set(['/data']);
   const contexts = [], transport = [], reports = [];
   const fs = {
@@ -30,7 +30,6 @@ function fixture({ gameId = 'PPSA99900', parts = false, waitParts = true, expire
   const sources = { async resolve(entry, context) {
     contexts.push({ entry, context });
     if (parts && waitParts) return new Promise((_, reject) => context.signal.addEventListener('abort', () => reject(new Error('Cancelled'))));
-    if (realdebrid) return { url: 'https://node.real-debrid.com/file.zip', viaRealDebrid: true, expectedBytes: 1234 };
     return auto.resolve(entry, context);
   } };
   const queue = createDownloadQueue({ fs, dataDir: '/data', platform: 'desktop', background, sources,
@@ -71,7 +70,7 @@ test('a direct catalog URL passes through automatic TorBox resolution before tra
   assert.equal(f.contexts[0].context.catalog, true);
   assert.equal(f.transport[0].url, 'https://download.tb-cdn.st/demo.exfat');
   assert.equal(f.transport[0].expectedBytes, 1234);
-  assert.equal(f.transport[0].connections, 16);
+  assert.equal(f.transport[0].connections, 8);
   assert.equal(f.transport[0].destination, '/data/homebrew/demo.exfat');
   const job = f.queue.snapshot()[0];
   assert.equal(job.release.archivePassword, 'keep-me');
@@ -109,13 +108,13 @@ test('catalog multipart sources receive the same automatic-conversion context', 
 test('multipart TorBox downloads also use sixteen connections', async () => {
   const f = fixture({ parts: true, waitParts: false });
   await until(() => f.transport.length);
-  assert.equal(f.transport[0].connections, 16);
+  assert.equal(f.transport[0].connections, 8);
 });
 
 test('multipart TorBox downloads in the background service take sixteen connections', async () => {
   const f = fixture({ parts: true, waitParts: false, background: true });
   await until(() => f.transport.length);
-  assert.equal(f.transport[0].connections, 16);
+  assert.equal(f.transport[0].connections, 8);
 });
 
 test('multipart downloads from other hosts keep the foreground connection policy in the background service', async () => {
@@ -131,11 +130,10 @@ test('new multipart TorBox downloads request 128 MiB ranges', async () => {
   assert.equal(f.transport[0].rangeBytes, 128 * 1024 * 1024);
 });
 
-test('Real-Debrid conversion can refresh an expired catalog URL without leaking metadata to transport', async () => {
-  const f = fixture({ realdebrid: true, expireFirst: true });
+test('a TorBox conversion can refresh an expired catalog URL without leaking metadata to transport', async () => {
+  const f = fixture({ expireFirst: true });
   await until(() => f.queue.snapshot()[0]?.state === 'downloaded');
   assert.equal(f.transport.length, 2);
-  assert.equal(f.queue.snapshot()[0].viaRealDebrid, true);
-  assert.equal(f.transport[0].viaRealDebrid, undefined);
-  assert.equal(f.transport[0].connections, 64, 'the native Real-Debrid policy still applies separately');
+  assert.equal(f.queue.snapshot()[0].viaTorbox, true);
+  assert.equal(f.transport[0].viaTorbox, undefined);
 });

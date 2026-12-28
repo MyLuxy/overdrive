@@ -1,4 +1,4 @@
-// The setup of TorBox and Real-Debrid: a QR code first, so the account is linked from the phone in
+// The setup of TorBox: a QR code first, so the account is linked from the phone in
 // a few seconds, and the typed key beside it as before. The code is asked for as the dialog opens and
 // renewed by itself when it runs out; once the player approves it on the phone, the token is saved
 // like a typed key (settings.json, kept through restarts and updates) and the dialog goes on.

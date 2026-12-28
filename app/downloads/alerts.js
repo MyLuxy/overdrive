@@ -11,6 +11,8 @@ import { COMPLETE } from '../state/download-queue.js';
     for (const job2 of jobs) {
       const was = before.get(job2.id);
       if (was === void 0 || was === job2.state) continue;
+      // A package back with the console after its link was renewed has not finished again.
+      if (job2.proxy?.halted && COMPLETE.includes(job2.state)) continue;
       if (COMPLETE.includes(job2.state) && !COMPLETE.includes(was)) {
         alerts.push({ kind: "complete", title: job2.title, gameId: job2.gameId, message: t("downloads.notice.complete") });
       } else if (job2.state === "failed") {

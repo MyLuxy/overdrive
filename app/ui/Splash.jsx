@@ -23,7 +23,8 @@ import { px } from './scale.js';
   // removes the faded logo, it held the fade's last frame on screen all that time; so the black
   // screen is shown first, and the store starts a few frames later.
   var MOUNT_AFTER_MS = 50;
-  function Splash({ onDone }) {
+  // `onSettled` reports the needle at rest; the logo then stands until `ready`, and fades.
+  function Splash({ ready = true, onSettled, onDone }) {
     const [step, setStep] = (0, useState)(0);
     const [done, setDone] = (0, useState)(false);
     (0, useEffect)(() => {
@@ -31,8 +32,12 @@ import { px } from './scale.js';
       const id = setTimeout(onDone, MOUNT_AFTER_MS);
       return () => clearTimeout(id);
     }, [done]);
+    const settled = step === STEPS.length;
+    (0, useEffect)(() => {
+      if (settled) onSettled?.();
+    }, [settled]);
     if (done) return null;
-    const leaving = step === STEPS.length;
+    const leaving = settled && ready;
     return /* @__PURE__ */ (0, jsx)(
       motion.View,
       {

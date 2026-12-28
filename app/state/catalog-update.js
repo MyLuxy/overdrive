@@ -1,7 +1,8 @@
 // The catalog's nightly update (.github/workflows/catalog.yml): the games Pegasus and SuperPSX added or
 // changed since this version's release, which tools/catalog-update.py publishes as catalog-update.json
-// on the repository's "catalog" branch. It is read once a launch, in the background, and kept on disk;
-// the next launch applies it before any list is made (state/catalog.js), so no list changes under the
+// on the repository's "catalog" branch. It is read at each launch while the intro plays (index.jsx),
+// kept on disk, and applied before any list is made (state/catalog.js): the same launch shows it. One
+// that arrives later, on a slow network, waits for the next launch, so no list changes under the
 // player. An update for another version, or one that fails a check, is never applied: the last good
 // one stays, and without one the catalog is the build's own. A release folds the updates into its
 // own catalog, and the next nightly update starts again from it.
@@ -33,6 +34,7 @@ import { stateDir } from './state-dir.js';
       (line.platform === "ps4" || line.platform === "ps5") && isTextList(line.providers) && isTextList(line.genres) &&
       isTextList(line.features) && isText(line.releaseDate, 10) && isText(line.developer, 300) && isText(line.publisher, 300) &&
       isNumber(line.recommendations) && isRecord(line.art) && optional(line.art.cover, isArt) && optional(line.art.hero, isArt) &&
+      optional(line.art.logo, isArt) && optional(line.art.logoAspect, (aspect) => isNumber(aspect) && aspect > 0) &&
       optional(line.art.tint, (tint) => /^#[0-9a-f]{6}$/i.test(tint)) && optional(line.year, isNumber) &&
       optional(line.sizeGb, (size) => size === null || isNumber(size)) && optional(line.work, Number.isSafeInteger) &&
       optional(line.vr, isTextList) && optional(line.added, (added) => isText(added, 10)) && optional(line.updated, (updated) => isText(updated, 10)) && optional(line.direct, (direct) => typeof direct === "boolean");
@@ -49,8 +51,13 @@ import { stateDir } from './state-dir.js';
     }
     return true;
   }
-  // The update kept by the last launch, for this version only.
+  // Whether the lists are made already, whether the server answered in this launch, and whether an
+  // update came too late for those lists: the app then offers to reopen (ui/DownloadToast.jsx).
+  var loaded = false, busy = false, reached = false, waiting = false;
+  var listeners = /* @__PURE__ */ new Set();
+  // The update kept by this launch or an earlier one, for this version only.
   function loadUpdate() {
+    loaded = true;
     const update = readJSON(FileSystem, FILE, null, valid, log);
     if (!update) return null;
     if (update.version !== VERSION) {
@@ -74,12 +81,14 @@ import { stateDir } from './state-dir.js';
     log(`applied the update of ${update.generated}: ${update.games.length} entries (${added} dated), ${update.removed.length} removed, ${files.size} files`);
     return files;
   }
-  // Once a launch, after the start: the update for the next one. Unchanged (the same ETag) it is not
+  // Once a launch. Unchanged (the same ETag) it is not
   // read again; one that fails a check is not kept, nor one for another version.
   async function fetchUpdate() {
+    busy = true;
     try {
       const etag = FileSystem.exists(FILE) && FileSystem.exists(TAG) ? FileSystem.readFile(TAG).trim() : "";
       const response = await Http.request(URL2, { headers: { Accept: "application/json", "User-Agent": "Overdrive", ...etag ? { "If-None-Match": etag } : {} }, maxBytes: MAX_BYTES });
+      reached = response.ok || response.status === 304 || response.status === 404;
       if (response.status === 304) {
         log("no change since the kept update");
         return;
@@ -100,10 +109,26 @@ import { stateDir } from './state-dir.js';
       FileSystem.writeFile(`${FILE}.tmp`, body);
       FileSystem.rename(`${FILE}.tmp`, FILE);
       if (response.headers.etag) FileSystem.writeFile(TAG, response.headers.etag);
-      log(`kept the update of ${update.generated} (${update.games.length} entries) for the next launch`);
+      log(`kept the update of ${update.generated} (${update.games.length} entries)${loaded ? " for the next launch" : ""}`);
+      if (loaded) {
+        waiting = true;
+        for (const listener of listeners) listener();
+      }
     } catch (error2) {
       log(`not read: ${error2.message}`);
+    } finally {
+      busy = false;
     }
   }
+  /** Asks again later in a launch whose first request did not reach the server. */
+  function retryUpdate() {
+    return busy || reached ? Promise.resolve() : fetchUpdate();
+  }
+  /** Calls back once an update is kept that this launch cannot show; at once if it already is. */
+  function onUpdateWaiting(listener) {
+    listeners.add(listener);
+    if (waiting) listener();
+    return () => listeners.delete(listener);
+  }
 
-export { applyUpdate, fetchUpdate, loadUpdate, valid };
+export { applyUpdate, fetchUpdate, loadUpdate, onUpdateWaiting, retryUpdate, valid };

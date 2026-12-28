@@ -14,7 +14,7 @@ import { px } from './scale.js';
     triangle: ["M12 6 18.5 17H5.5Z"],
     square: ["M6.5 6.5h11v11h-11Z"]
   };
-  var CAPS = { l1: ["L1"], r1: ["R1"], l2: ["L2"], r2: ["R2"], l1r1: ["L1", "R1"], l2r2: ["L2", "R2"] };
+  var CAPS = { l1: ["L1"], r1: ["R1"], l2: ["L2"], r2: ["R2"], l1r1: ["L1", "R1"], l2r2: ["L2", "R2"], ls: ["L"], rs: ["R"] };
   function Face({ name, size }) {
     return /* @__PURE__ */ (0, jsxs)(Svg, { width: px(size), height: px(size), viewBox: "0 0 24 24", children: [
       /* @__PURE__ */ (0, jsx)(Path, { d: "M23 12a11 11 0 1 1-22 0a11 11 0 1 1 22 0", fill: colors.surface2 }),

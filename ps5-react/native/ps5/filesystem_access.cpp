@@ -4,6 +4,7 @@
 #include "filesystem_access.hpp"
 #include "crash_log.hpp"
 #include "title_folder.hpp"
+#include "web_browser.hpp"
 #include "app_config.hpp"
 #include "host_platform.hpp"
 #include "platform/ps5/system.hpp"
@@ -236,6 +237,8 @@ void initialize_filesystem_access() {
     // An already-initialized library can return an error from sceNetInit;
     // successful pool creation establishes that sockets can be attempted.
     if (network.pool < 0) return elevation::Status::transport_error;
+    // System modules load only while the title is still in its sandbox (video::preload_platform_decoder).
+    web_browser::prepare();
     return elevation::request(elevation::Capability::filesystem);
   }();
   hui::sys::log("[PS5-REACT] filesystem access status=%u path=%s",

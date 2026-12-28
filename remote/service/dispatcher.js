@@ -3,15 +3,23 @@ import {createDiagnostics} from '../diagnostics.js';
 import {cataloguePage,catalogueHome,gameDetail} from '../catalogue.js';
 import {catalogueListing,catalogueDigest} from '../catalogue-manifest.js';
 
+// No debrid service linked: nothing is asked and nothing goes through one.
+const NO_DEBRID={linked:()=>'',mode:()=>'ask',setMode(){},supports:()=>false,serviceFor:async()=>''};
 // The engine is injected; the TV app and the standalone host use the same queue implementation.
-export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game],storageRoots,freeBytes,driveName,diskUsage=()=>null,formatsOf=game=>game.formats||[],availableReleases=game=>game.releases||[],recommended=()=>-1,version,mode='service',journal,diagnostics=createDiagnostics('elf.dispatch')}) {
+const linkOf=job=>{
+  if(job.state!=='installed'||!job.streamed||!job.proxy)return '';
+  if(job.reconnecting)return 'reconnecting';
+  if(job.proxy.expired)return job.proxy.refusal||'expired';
+  return job.proxy.halted?'reconnected':'';
+};
+export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game],storageRoots,freeBytes,driveName,diskUsage=()=>null,formatsOf=game=>game.formats||[],availableReleases=game=>game.releases||[],recommended=()=>-1,asksWhere=()=>false,pkgMode=()=>'ask',setPkgMode=()=>{},debrid=NO_DEBRID,debridMode=()=>'ask',version,mode='service',journal,diagnostics=createDiagnostics('elf.dispatch')}) {
   const snapshot=()=>publicSnapshot({protocol:PROTOCOL,version,name:'My PS5',mode,capabilities:typeof queue.remove==='function'?['downloads.remove']:[],
     drives:storageRoots().map(root=>{let total=0;try{total=diskUsage(root)?.total||0;}catch{}return {root,name:driveName(root),free:freeBytes(root),total};}),
     jobs:queue.snapshot().map(j=>({id:j.id,title:j.title,state:j.state,gameId:j.gameId,
       cover:getGame(j.gameId)?.art?.cover,format:j.artifact?.format||j.release?.format,provider:j.release?.provider,root:j.root,
       written:j.written||j.progress?.written||0,total:j.total||j.progress?.total||0,
       speed:j.bytesPerSecond||j.progress?.bytesPerSecond||0,
-      needsBrowser:j.state==='awaiting-browser',captureState:j.captureState,
+      needsBrowser:j.state==='awaiting-browser',captureState:j.captureState,streamed:j.state==='installed'&&j.streamed===true,link:linkOf(j),
       needsConfirmation:j.captureState==='confirm',capturedFile:j.captureFile}))});
   async function execute(value) {
     const {method,args:a}=command(value);
@@ -22,7 +30,17 @@ export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game
     if(method==='catalog.game') {
       const game=getGame(a.id);if(!game)throw new Error('Game unavailable.');
       const releases=availableReleases(game);
-      return gameDetail(game,{editions:editionsOf(game),releases,recommended:recommended(releases),related:listGames().filter(g=>g.id!==game.id&&g.genres?.some(genre=>game.genres?.includes(genre))).slice(0,8)});
+      // Asked as in the app: not once an answer was remembered for every PKG.
+      const ask=pkgMode()==='ask';
+      const service=!game.homebrew&&debrid.linked(),through=service&&debrid.mode()!=='off';
+      return gameDetail(game,{asksWhere:release=>ask&&asksWhere(release),asksDebrid:release=>Boolean(through&&debrid.supports(release)),editions:editionsOf(game),releases,recommended:recommended(releases),related:listGames().filter(g=>g.id!==game.id&&g.genres?.some(genre=>game.genres?.includes(genre))).slice(0,8)});
+    }
+    if(method==='downloads.debrid') {
+      // "ask" puts the question, a service's name is the remembered answer, "off" is the normal download:
+      // also for a source the service cannot fetch, which is never explained (DownloadButton.jsx).
+      const game=getGame(a.gameId),release=game&&availableReleases(game).find(r=>r.id===a.releaseId);
+      if(!game||!release)throw new Error('Source unavailable. Refresh this game.');
+      return {mode:await debrid.serviceFor(release)?debrid.mode():'off'};
     }
     if(method==='downloads.enqueue') {
       const game=getGame(a.gameId),release=game&&availableReleases(game).find(r=>r.id===a.releaseId);
@@ -36,7 +54,15 @@ export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game
       const finished=['installed','downloaded','file-downloaded','extracted','installer-required','extraction-required','cancelled'];
       const existing=queue.snapshot().find(job=>job.gameId===game.id&&!finished.includes(job.state));
       if(existing)return {id:existing.id};
-      return {id:queue.enqueue(game,release,a.root)};
+      const streamMode=a.mode||{overdrive:'here',console:'console'}[pkgMode()];
+      if(a.debrid==='torbox'&&debrid.linked()!=='torbox')throw new Error('TorBox is not linked to this console any more.');
+      // Only a PKG can go to the PS5's Downloads, and only when that was answered: a page from before the
+      // question came after TorBox's too sends no answer, and meant Overdrive.
+      const options=a.debrid==='torbox'?{streamMode:asksWhere(release)&&streamMode||'here',debrid:'torbox'}:{streamMode,...(a.debrid==='none'||debridMode()==='off'?{debrid:'none'}:{})};
+      const id=queue.enqueue(game,release,a.root,options);
+      if(a.rememberDebrid)debrid.setMode(a.debrid==='none'?'off':a.debrid);
+      if(a.remember)setPkgMode(a.mode==='here'?'overdrive':'console');
+      return {id};
     }
     if(method==='downloads.remove') {
       const job=queue.snapshot().find(j=>j.id===a.id);
@@ -51,7 +77,7 @@ export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game
     }
     if(!queue.snapshot().some(j=>j.id===a.id))throw new Error('Download unavailable.');
     const methods={'downloads.pause':'pause','downloads.resume':'resume','downloads.cancel':'cancel',
-      'downloads.openBrowser':'openBrowser','downloads.confirmCapturedFile':'confirmCapturedFile',
+      'downloads.openBrowser':'openBrowser','downloads.reconnect':'reconnect','downloads.confirmCapturedFile':'confirmCapturedFile',
       'downloads.continueWithURL':'continueWithURL'};
     const fn=methods[method];
     if(!fn||typeof queue[fn]!=='function')throw new Error('Unsupported action.');

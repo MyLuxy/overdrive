@@ -205,4 +205,4 @@ import { webURL } from './download-sources.js';
     return { url: finalUrl, expectedBytes: bytes, filename, unbound: !bound && !metadata.sizeBytes, ...(headers ? { headers } : {}) };
   }
 
-export { LINK_PREFIX, captureAnchor, linkForLog, matchingLink, otherSourceLink, validateCapturedLink };
+export { LINK_PREFIX, captureAnchor, hostFamily, knownFileHost, linkForLog, matchingLink, otherSourceLink, validateCapturedLink };

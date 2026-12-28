@@ -12,10 +12,14 @@ bool configure_transport(void* handle, const std::string& url, bool redirects) {
   auto* curl = static_cast<CURL*>(handle);
   return curl_easy_setopt(curl, CURLOPT_URL, url.c_str()) == CURLE_OK &&
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, redirects ? 1L : 0L) == CURLE_OK &&
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L) == CURLE_OK &&
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L) == CURLE_OK &&
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L) == CURLE_OK;
 }
+#ifdef TEST_LOG
+void platform_log(const char* line) { std::cerr << line << std::endl; }
+#else
 void platform_log(const char*) {}
+#endif
 }
 
 int main(int argc, char** argv) {

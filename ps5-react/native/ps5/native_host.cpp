@@ -9,6 +9,7 @@
 #include "pkg_proxy.hpp"
 #include "removals.hpp"
 #include "browser_capture.hpp"
+#include "web_browser.hpp"
 #include "lan.hpp"
 #include "render_workers.hpp"
 #include "thread_name.hpp"
@@ -580,10 +581,14 @@ bool run_proof() {
       }
       ps5_react_set_gamepad(state);
       if (!ok) break;
+      // A held stick is input too: it moves the browser's pointer without any action.
+      gc_scheduler.pointer(web_browser::showing());
+      if (state.left_x || state.left_y || state.right_x || state.right_y) gc_scheduler.input(now);
       stats.lap(FrameStats::input, hui::sys::monotonic_us());
       er_perf_phase_begin(ER_PERF_PHASE_JS);
       beat("js");
       er_runtime_pump();
+      web_browser::tick();
       // The display shows a new frame every vblank, so motion advances by whole vblanks, not by the
       // loop's jittery wall-clock interval.
       const std::int64_t vblank_us = 1000000 / refresh_hz;
@@ -641,6 +646,8 @@ bool run_proof() {
         first_present = hui::sys::monotonic_us();
         hui::sys::hide_splash_screen();
         async_log::write("[PS5-REACT] first frame presented at %lldms", since_launch_ms());
+        // Without the console's files the app cannot work: the next start then goes without the engine.
+        if (console_filesystem_accessible()) web_browser::started();
       }
       beat("embedded");
       const bool first_at_mode = !mode_known;
@@ -683,6 +690,7 @@ bool run_proof() {
     }
   }
   if (!ok && runtime) async_log::write("[PS5-REACT] error=%s", er_runtime_last_error());
+  web_browser::stop();
   video_layers::stop();
   ps5_react_stop_images();
   archives::stop();

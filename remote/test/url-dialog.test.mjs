@@ -11,7 +11,7 @@ function dialog(submit){
     useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],value=>{slots[i]=value;}];},
     useRef(initial){const i=cursor++;return slots[i]??={current:initial};},
     jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),
-    FocusScope:'scope',View:'view',Text:'text',Keyboard:'keyboard',Button2:'button'});
+    FocusScope:'scope',View:'view',Text:'text',Keyboard:'keyboard',PhoneText:'phone',usePhoneText:()=>({code:null,status:'starting'}),Button2:'button'});
   vm.runInContext(source,context);
   const render=()=>{cursor=0;return context.Dialog({title:'Link',submit,onClose:()=>{closed++;}});};
   const find=(node,predicate)=>{

@@ -52,6 +52,7 @@
 //   pad.state()                    {connected, leftX, leftY, rightX, rightY, l2, r2, buttons}
 //   power.keepAwake(enabled)       ABI v4; while true, the console does not enter rest mode
 //                                  for inactivity (the desktop display does not sleep)
+//   power.turnOff()                boolean; turns the console off, in the background service only
 //   display.refreshRate()          ABI v11; the rate in Hz the display presents at; on the PS5 the mode
 //                                  the TV accepted, known after the first frame at that rate
 //   display.setRefreshRate(hz)     ABI v11; 60 or 120, listed in app.json "refreshRates"; the host
@@ -61,7 +62,8 @@
 //              sha256, connections, adaptive, rangeBytes, resume, recoverCompleted, headers, rejectHtml,
 //              unlimited (ABI v17; exempt from setRateLimit)
 //   network.request(url, options)  task ID; queues bounded HTTP text I/O
-//     options: method, body, maxBytes, headers, followRedirects (default true)
+//     options: method, body, maxBytes, headers, followRedirects (default true),
+//              compressed (accept a gzipped answer; maxBytes counts it unpacked)
 //     terminal snapshots: status, body, effective url, allowlisted lowercase headers
 //   network.cancel(id)             requests cancellation
 //   network.poll()                 progress/results; consumes terminal snapshots
@@ -79,6 +81,13 @@
 //   browser.capture(prefix, suffix, timeoutSeconds, rejected, resume) ABI v7; Vikingfile capture task bound to a filename, or to any file when suffix is "/"; rejected: up to six refused links
 //   browser.cancel(id)            stops the read-only payload by closing its connection
 //   browser.poll()                state/error/url; consumes terminal results
+//   webBrowser.status()            {state: 'ready' | 'off' | 'guard' | 'failed' | 'unsupported', detail}: the page
+//                                  drawn inside the app by the console's WebKit ("webBrowser" in app.json);
+//                                  its engine loads only when the app starts (web_browser.hpp)
+//   webBrowser.open(url) / navigate(url) / close() / back() / reload() one page at a time
+//   webBrowser.move(x, y) / press(down, x, y) / scroll(x, y, dx, dy) in the page's width x height pixels
+//   webBrowser.poll()              [{type, url, links, filename, mime, image, error}] since the last call; type
+//                                  'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed'
 //   lan.broadcast(port, message, timeoutMs, maxReplies) ABI v9; task ID; one UDP datagram to
 //                                  255.255.255.255:port, replies gathered off-thread for 100..10000 ms
 //                                  (at most 64, 4 KiB each); four queries at a time; needs networking
@@ -97,8 +106,9 @@
 //                                  proxyFiles=true: a `url` starting with "/" is a .pkg or .fpkg under /data, /mnt/usb or
 //                                  /mnt/ext (as `install` takes) served from the file, whose size must be `total`
 //                                  Credentials disable automatic redirects; each range is validated before use.
-//   packages.proxyStats()          [{token, total, delivered, unique, requests, idleMs, gets, asked}];
-//                                  unique counts the union of delivered byte ranges, delivered includes retries
+//   packages.proxyStats()          [{token, total, delivered, unique, requests, idleMs, gets, asked, refused}];
+//                                  unique counts the union of delivered byte ranges, delivered includes retries;
+//                                  refused is the HTTP status of an origin that stopped giving the file, or 0
 //   packages.proxyRemove(token)    forgets one link
 //   packages.startHelper(port, secret, log) ABI v21; task ID: sends pkg-helper.elf, the same server as a
 //                                  payload that outlives the app, to the loader on 9021 (PS5 only)
@@ -255,6 +265,8 @@ void vibrate(float strength, float seconds);
 void set_trigger_effect(unsigned mask, int mode, const std::uint8_t* params, std::size_t count);
 // While enabled, keeps the system from sleeping for inactivity; the app's last call wins.
 void keep_awake(bool enabled);
+// Turns the console off; false where the host does not do it (everywhere but the background service).
+bool turn_off();
 
 // Renders the mixer on an audio thread (PS5: sceAudioOut, desktop: SDL); false leaves the app silent.
 bool start_audio(hui::audio::Mixer& mixer);
@@ -299,3 +311,4 @@ JSValue ps5_react_lan_api(JSContext* ctx);
 JSValue ps5_react_video_api(JSContext* ctx);
 // ABI v13: the connected sink's audio capabilities (audio_output_api.cpp).
 JSValue ps5_react_audio_output_api(JSContext* ctx);
+JSValue ps5_react_web_browser_api(JSContext* ctx);

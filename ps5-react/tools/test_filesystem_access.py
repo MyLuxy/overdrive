@@ -31,6 +31,8 @@ def main():
     (headers / "app_config.hpp").write_text('#define PS5_REACT_CONSOLE_FILESYSTEM 1\n#define PS5_REACT_TITLE "PPSA99058"\n')
     (headers / "platform/ps5/system.hpp").write_text(
         '#pragma once\nnamespace hui::sys { template<class... T> void log(const char*, T...) {} }\n')
+    # The built-in browser loads its modules before the app leaves the sandbox; nothing to load here.
+    (headers / "web_browser.hpp").write_text('#pragma once\nnamespace web_browser { inline void prepare() {} }\n')
     root_test = build / "test-filesystem-roots"
     run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", headers,
          "-I", client / "examples/sandbox-elevation", ROOT / "tools/test_filesystem_roots.cpp", "-o", root_test])

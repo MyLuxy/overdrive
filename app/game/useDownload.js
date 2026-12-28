@@ -3,10 +3,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { fractionOf } from '../downloads/useQueue.js';
+import { builtInBrowser } from '../state/browser-mode.js';
 import { BUSY } from '../state/download-queue.js';
 import { downloadQueue } from '../state/downloads.js';
 import { sameRelease } from '../state/release-sets.js';
 
+  // A check opens in the browser chosen in Settings.
+  var browserCall = (id) => builtInBrowser() ? [id, { builtIn: true }] : [id];
   function useDownload(game, release, root2) {
     const matching = (jobs) => jobs.find((item) => item.gameId === game.id && release && ((item.requestedId ?? item.release.id) === release.id || sameRelease(item.release, release))) || null;
     const [job2, setJob] = (0, useState)(() => {
@@ -34,21 +37,24 @@ import { sameRelease } from '../state/release-sets.js';
       }
     }, [job2?.id]);
     // `streamMode` for a new download: "console" or "here" (pkg-mode.js), none to try the console first.
-    const advance = (streamMode, { reinstall = false } = {}) => {
+    const advance = (streamMode, { reinstall = false, debrid } = {}) => {
       try {
         setError("");
         const queue = downloadQueue();
         if (!job2) {
           if (release) {
             started.current = true;
-            queue.enqueue(game, release, root2, { streamMode, reinstall });
+            queue.enqueue(game, release, root2, { streamMode, reinstall, debrid });
           }
         } else if (BUSY.includes(job2.state) && job2.state !== "pausing" && job2.state !== "installing") queue.pause(job2.id);
-        else if (job2.state === "installer-required") queue.install(job2.id);
+        else if (job2.state === "installed" && job2.proxy?.expired) {
+          started.current = true;
+          queue.reconnect(job2.id);
+        } else if (job2.state === "installer-required") queue.install(job2.id);
         else if (job2.state === "paused" || job2.state === "failed") {
           started.current = true;
           queue.resume(job2.id);
-        } else if (job2.state === "awaiting-browser") queue.openBrowser(job2.id);
+        } else if (job2.state === "awaiting-browser") queue.openBrowser(...browserCall(job2.id));
         else if (job2.state === "downloaded") void queue.register(job2.id).catch((failure) => setError(failure.message));
       } catch (failure) {
         setError(failure.message);
@@ -59,7 +65,7 @@ import { sameRelease } from '../state/release-sets.js';
       if (job2.state === "awaiting-browser") {
         started.current = false;
         try {
-          downloadQueue().openBrowser(job2.id);
+          downloadQueue().openBrowser(...browserCall(job2.id));
         } catch (failure) {
           setError(failure.message);
         }
@@ -90,4 +96,4 @@ import { sameRelease } from '../state/release-sets.js';
     };
   }
 
-export { useDownload };
+export { browserCall, useDownload };

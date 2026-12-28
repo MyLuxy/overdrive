@@ -10,34 +10,39 @@ import { formatPercent2 } from '../i18n/core.js';
 import { LOCALES, isRTL } from '../i18n/locales.js';
 import { driveName } from '../state/drive-names.js';
 import { LIMITS } from '../state/speed-limit.js';
+import { CONNECTIONS } from '../state/connection-limit.js';
+import { DEBRID, DEBRID_NAMES } from '../state/debrid-hosts.js';
 import { MODES } from '../state/pkg-mode.js';
+import { MODES as BROWSERS } from '../state/browser-mode.js';
 import { formatBytes } from '../state/size.js';
 import { LEVELS } from './haptics.js';
 
   var GROUPS = [
     { key: "general", title: "settings.group.general", items: ["vibration", "language"] },
-    { key: "downloads", title: "settings.group.downloads", items: ["speed", "disk", "pkg", "cleanup"] },
-    { key: "services", title: "settings.group.services", items: ["torbox", "realdebrid", "premiumize", "qbittorrent"] }
+    { key: "downloads", title: "settings.group.downloads", items: ["speed", "disk", "pkg", "cleanup", "browser", "poweroff"] },
+    { key: "services", title: "settings.group.services", items: ["torbox", "qbittorrent", "archive", "viking"] }
   ];
 
   // `brand` draws the service's own logo, the same mark the Downloads page puts on its cards.
   var ITEMS = {
     vibration: { icon: "controller", title: "settings.vibration", lead: "settings.vibrationDetail" },
     language: { icon: "languages", title: "language.title", lead: "language.subtitle" },
-    speed: { icon: "gauge", title: "settings.speedLimit", lead: "settings.speedLimitDetail" },
+    speed: { icon: "gauge", title: "settings.speedPage", lead: "settings.speedLimitDetail" },
     disk: { icon: "hardDrive", title: "settings.disk", lead: "settings.diskDetail" },
     pkg: { icon: "package", title: "settings.pkgMode", lead: "settings.pkgModeDetail" },
     cleanup: { icon: "trash", title: "settings.deletePackages", lead: "settings.deletePackagesDetail" },
+    browser: { icon: "globe", title: "settings.browser", lead: "settings.browserDetail" },
+    poweroff: { icon: "power", title: "settings.powerOff", lead: "settings.powerOffDetail" },
     torbox: { brand: "torbox", title: "add.torboxName", lead: "settings.torboxLead" },
-    realdebrid: { brand: "realdebrid", title: "add.realdebridName", lead: "settings.realdebridLead" },
-    premiumize: { brand: "premiumize", title: "add.premiumizeName", lead: "settings.premiumizeLead" },
-    qbittorrent: { brand: "qbittorrent", title: "add.qbittorrentName", lead: "settings.qbittorrentLead" }
+    qbittorrent: { brand: "qbittorrent", title: "add.qbittorrentName", lead: "settings.qbittorrentLead" },
+    archive: { brand: "archive", title: "settings.archive", lead: "settings.archiveDetail" },
+    viking: { brand: "viking", title: "add.viking", lead: "add.vikingBody" }
   };
 
-  // The services a page opens, and the two whose account is linked from the phone with a QR code
+  // The services a page opens, and the one whose account is linked from the phone with a QR code
   // (device-login.js); the typed key stays beside it, as on the Downloads page.
-  var SERVICES = ["torbox", "realdebrid", "premiumize", "qbittorrent"];
-  var PHONE = ["torbox", "realdebrid"];
+  var SERVICES = ["torbox", "qbittorrent"];
+  var PHONE = ["torbox"];
   var MODE_DETAIL = { ask: "settings.pkgAskDetail", console: "settings.pkgConsoleDetail", overdrive: "settings.pkgOverdriveDetail" };
 
   function mask(key) {
@@ -54,15 +59,63 @@ import { LEVELS } from './haptics.js';
     return level ? formatPercent2(level) : t2("settings.vibrationOff");
   }
 
+  function debridLabel(mode, t2) {
+    return mode === "ask" ? t2("settings.pkgMode.ask") : mode === "off" ? t2("debrid.none.title") : DEBRID_NAMES[mode];
+  }
+
+  function debridDetail(mode, t2) {
+    return mode === "ask" ? t2("settings.pkgAskDetail") : mode === "off" ? t2("settings.debridOffDetail") : t2("settings.debridServiceDetail", { service: DEBRID_NAMES[mode] });
+  }
+
+  // The two accounts of the Downloads page's link card: what each says of its sign-in, and its rows.
+  // `account` opens a field of Archive.org's, `run` names what SettingsScreen.jsx does on a press.
+  function archiveStatus(archive, t2) {
+    if (archive.busy) return t2("settings.archiveSigningIn");
+    if (archive.signedIn) return t2("settings.archiveSignedIn", { name: archive.screenname });
+    return archive.user && archive.passwordSet ? t2("settings.archiveReady") : t2("add.notSet");
+  }
+
+  function vikingStatus(viking, t2) {
+    if (viking.failed) return t2("add.vikingFailed");
+    if (viking.busy) return t2("add.vikingChecking");
+    if (!viking.linked) return t2("add.vikingOut");
+    return t2(viking.state === "in" ? "add.vikingIn" : viking.state === "unknown" ? "add.vikingUnknown" : "add.vikingOut");
+  }
+
+  function archiveRows(archive, t2) {
+    const { user, passwordSet } = archive;
+    const rows = [
+      { key: "user", action: "globe", label: t2("settings.archiveUser"), valueText: user || t2("add.notSet"), account: "user", initial: user },
+      { key: "password", action: "controller", label: t2("settings.archivePassword"), valueText: passwordSet ? "••••••••" : t2("add.notSet"), account: "password" }
+    ];
+    // It stays once signed in: a row leaving under the focus would put it on "sign out".
+    if (user && passwordSet) rows.push({ key: "signin", action: "check", label: t2("settings.archiveSignIn"), run: "archiveSignIn" });
+    if (user || passwordSet) rows.push({ key: "signout", action: "x", label: t2("settings.archiveSignOut"), run: "archiveSignOut" });
+    return rows;
+  }
+
+  function vikingRows(viking, t2) {
+    const rows = [{ key: "open", action: "globe", label: t2("add.vikingOpen"), run: "vikingSignIn" }];
+    if (viking.linked) rows.push(
+      { key: "check", action: "check", label: t2("add.vikingCheck"), run: "vikingCheck" },
+      { key: "stop", action: "x", label: t2("add.vikingStop"), run: "vikingStop" }
+    );
+    return rows;
+  }
+
   /** The value a page's radio list marks as chosen. */
   function currentOf(id, values) {
     switch (id) {
       case "vibration": return values.vibration;
       case "language": return values.choice ?? "system";
       case "speed": return values.limit;
+      case "connections": return values.connections;
+      case "poweroff": return values.powerOff;
+      case "browser": return values.browser;
       case "disk": return values.root ?? "auto";
       case "pkg": return values.mode;
       case "cleanup": return values.cleanup;
+      case "debrid": return values.debrid;
       default: return null;
     }
   }
@@ -72,14 +125,19 @@ import { LEVELS } from './haptics.js';
     const values = ctx.values;
     if (id === "vibration") return levelText(t2, values.vibration);
     if (id === "language") return values.choice ? localeName(values.choice) : `${t2("language.system")} · ${localeName(ctx.system)}`;
-    if (id === "speed") return values.limit ? `${values.limit} MB/s` : t2("settings.speedUnlimited");
+    if (id === "speed") return `${values.limit ? `${values.limit} MB/s` : t2("settings.speedUnlimited")} · ${t2("downloads.panel.connections")}: ${values.connections}`;
+    if (id === "poweroff") return t2(values.powerOff ? "settings.on" : "settings.off");
+    if (id === "browser") return t2(`settings.browser.${values.browser}`);
     if (id === "disk") return values.root ? driveName(values.root) : t2("settings.diskAuto");
     if (id === "pkg") return t2(`settings.pkgMode.${values.mode}`);
     if (id === "cleanup") return t2(values.cleanup ? "settings.on" : "settings.off");
     if (id === "qbittorrent") return values.services.address || t2("add.notSet");
+    if (id === "archive") return archiveStatus(values.archive, t2);
+    if (id === "viking") return t2(values.viking.linked ? "add.vikingLinked" : "add.vikingOut");
     if (SERVICES.includes(id)) {
       const key = values.services[id];
-      return key ? mask(key) : t2("add.serviceNeeds");
+      if (!key) return t2("add.serviceNeeds");
+      return DEBRID.includes(id) ? `${mask(key)} · ${debridLabel(values.debrid, t2)}` : mask(key);
     }
     return "";
   }
@@ -100,6 +158,14 @@ import { LEVELS } from './haptics.js';
     if (PHONE.includes(service)) rows.push({ key: "phone", action: "link", label: t2("add.serviceLink"), phone: service });
     rows.push({ key: "key", action: "file", label: t2(`add.field.${service}`), valueText: saved ? mask(saved) : t2("add.notSet"), field: service, initial: saved });
     if (saved) rows.push({ key: "unlink", action: "x", label: t2("settings.unlink"), unlink: service });
+    // What the service's downloads do, once it is linked: a setting of its own on the same page.
+    if (saved && DEBRID.includes(service)) {
+      rows[0].heading = t2("settings.account");
+      rows.push(...["ask", "off", service].map((mode, index) => ({
+        key: `debrid:${mode}`, value: mode, of: "debrid", heading: index ? "" : t2("settings.debridMode"),
+        label: debridLabel(mode, t2), detail: debridDetail(mode, t2)
+      })));
+    }
     return rows;
   }
 
@@ -111,11 +177,28 @@ import { LEVELS } from './haptics.js';
       { key: "system", label: t2("language.system"), detail: localeName(ctx.system), value: "system" },
       ...LOCALES.map(({ code }) => ({ key: code, label: localeName(code), detail: t2(`language.name.${code}`), value: code }))
     ];
-    if (id === "speed") return LIMITS.map((limit) => ({
-      key: `limit:${limit}`, value: limit,
-      label: limit ? `${limit} MB/s` : t2("settings.speedUnlimited"),
-      detail: limit ? "" : t2("settings.speedUnlimitedDetail")
+    // Two settings on one page (issue #180): `of` names the one a row belongs to when it is not the page's.
+    if (id === "speed") return [
+      ...LIMITS.map((limit, index) => ({
+        key: `limit:${limit}`, value: limit,
+        heading: index ? "" : t2("settings.speedLimit"),
+        label: limit ? `${limit} MB/s` : t2("settings.speedUnlimited"),
+        detail: limit ? "" : t2("settings.speedUnlimitedDetail")
+      })),
+      ...CONNECTIONS.map((count, index) => ({
+        key: `connections:${count}`, value: count, of: "connections",
+        heading: index ? "" : t2("downloads.panel.connections"),
+        label: String(count),
+        detail: index ? "" : t2("settings.connectionsMax")
+      }))
+    ];
+    if (id === "browser") return BROWSERS.map((mode) => ({
+      key: `browser:${mode}`, value: mode, label: t2(`settings.browser.${mode}`), detail: t2(`settings.browser.${mode}Detail`)
     }));
+    if (id === "poweroff") return [
+      { key: "on", label: t2("settings.on"), value: true },
+      { key: "off", label: t2("settings.off"), value: false }
+    ];
     if (id === "disk") return [
       { key: "auto", label: t2("settings.diskAuto"), detail: t2("settings.diskAutoDetail"), value: "auto" },
       ...ctx.drives.map((drive) => ({
@@ -134,6 +217,8 @@ import { LEVELS } from './haptics.js';
       { key: "off", label: t2("settings.off"), detail: t2("settings.cleanupOffDetail"), value: false }
     ];
     if (SERVICES.includes(id)) return serviceRows(id, values, t2);
+    if (id === "archive") return archiveRows(values.archive, t2);
+    if (id === "viking") return vikingRows(values.viking, t2);
     return [];
   }
 
@@ -141,7 +226,7 @@ import { LEVELS } from './haptics.js';
   function selectedIndex(id, ctx, t2) {
     const rows = optionsOf(id, ctx, t2);
     const current = currentOf(id, ctx.values);
-    const found = rows.findIndex((row) => row.value !== void 0 && row.value === current);
+    const found = rows.findIndex((row) => row.value !== void 0 && !row.of && row.value === current);
     return found < 0 ? 0 : found;
   }
 
@@ -159,6 +244,8 @@ import { LEVELS } from './haptics.js';
    */
   function sideOf(id, ctx, row, t2) {
     const values = ctx.values;
+    if (row?.of === "connections") return { eyebrow: t2("downloads.panel.connections"), big: String(row.value), small: t2("settings.connectionsNote") };
+    if (row?.of === "debrid") return { eyebrow: t2("settings.debridMode"), big: row.label, small: row.detail };
     const chosen = row && row.value !== void 0 ? row.value : currentOf(id, values);
     if (id === "vibration") return {
       eyebrow: t2("settings.vibrationSide"),
@@ -200,6 +287,29 @@ import { LEVELS } from './haptics.js';
       big: t2(chosen ? "settings.on" : "settings.off"),
       small: t2(chosen ? "settings.cleanupSideOn" : "settings.cleanupSideOff")
     };
+    if (id === "browser") {
+      const { state, detail } = values.builtIn ?? {};
+      return {
+        eyebrow: t2("settings.browser"),
+        big: t2(`settings.browser.${chosen}`),
+        small: chosen === "console" ? t2("settings.browser.consoleDetail")
+          : state === "ready" ? t2("settings.browserReady")
+            : state === "failed" ? t2("settings.browserFailed", { step: detail }) : t2("settings.browserRestart")
+      };
+    }
+    if (id === "poweroff") return {
+      eyebrow: t2("settings.powerOff"),
+      big: t2(chosen ? "settings.on" : "settings.off"),
+      small: t2(chosen ? "settings.powerOffSideOn" : "settings.powerOffSideOff")
+    };
+    if (id === "archive") {
+      const { user, passwordSet, error } = values.archive;
+      return {
+        eyebrow: t2("settings.account"), big: archiveStatus(values.archive, t2),
+        small: error || t2(user && passwordSet ? "settings.archiveFieldBody.password" : "settings.archiveHint")
+      };
+    }
+    if (id === "viking") return { eyebrow: t2("settings.account"), big: vikingStatus(values.viking, t2) };
     if (id === "qbittorrent") {
       const { address, user } = values.services;
       return address

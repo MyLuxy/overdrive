@@ -502,6 +502,10 @@ JSValue power_keep_awake(JSContext* ctx, JSValueConst, int, JSValueConst* argv) 
   return JS_UNDEFINED;
 }
 
+JSValue power_turn_off(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  return JS_NewBool(ctx, host::turn_off());
+}
+
 JSValue display_refresh_rate(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   return JS_NewInt32(ctx, refresh_rate);
 }
@@ -609,7 +613,7 @@ constexpr Function kPad[] = {
   {"vibrate", pad_vibrate, 2}, {"setTriggerEffect", pad_set_trigger_effect, 5},
   {"state", pad_state, 0},
 };
-constexpr Function kPower[] = {{"keepAwake", power_keep_awake, 1}};
+constexpr Function kPower[] = {{"keepAwake", power_keep_awake, 1}, {"turnOff", power_turn_off, 0}};
 constexpr Function kDisplay[] = {{"refreshRate", display_refresh_rate, 0}, {"setRefreshRate", display_set_refresh_rate, 1}};
 constexpr Function kText[] = {{"setLanguage", text_set_language, 1}};
 constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {"exit", request_exit, 1}};
@@ -648,6 +652,7 @@ void ps5_react_install_host_api(JSContext* ctx) {
   JS_SetPropertyStr(ctx, api, "image", ps5_react_image_api(ctx));
   JS_SetPropertyStr(ctx, api, "sound", ps5_react_sound_api(ctx));
   JS_SetPropertyStr(ctx, api, "audioOutput", ps5_react_audio_output_api(ctx));
+  JS_SetPropertyStr(ctx, api, "webBrowser", ps5_react_web_browser_api(ctx));
 #endif
   JSValue global = JS_GetGlobalObject(ctx);
   JS_SetPropertyStr(ctx, global, "__ps5ReactNative", api);

@@ -3,12 +3,15 @@
 
 import { getGame } from './catalog.js';
 import { archiveAccount } from './archive-account.js';
+import { vikingAccount, withVikingAccount } from './viking-account.js';
 import { driveName, driveShortName } from './drive-names.js';
 import { createDownloadQueue } from './download-queue.js';
 import { createSourceResolver } from './download-sources.js';
 import { createCatalogTorboxResolver } from './catalog-torbox.js';
-import { createCatalogRealDebridResolver } from './catalog-realdebrid.js';
-import { torbox, services, setServices } from './download-services.js';
+import { createCatalogDebridResolver } from './catalog-debrid.js';
+import { createDebridHosts } from './debrid-hosts.js';
+import { connectionLimit } from './connection-limit.js';
+import { torbox, services } from './download-services.js';
 import { createMockDownloadQueue } from './mock-download-queue.js';
 import { consoleRoots } from './roots.js';
 import { createShadowMountProbe } from './shadowmount.js';
@@ -20,6 +23,11 @@ import { serviceAvailable,serviceClient,createServiceQueue } from './remote-serv
   var instance;
   var mocked = () => Platform.OS !== "ps5" && FileSystem.exists(`${FileSystem.dataDir}/overdrive/mock-downloads`);
   var stateDir = Platform.OS === "ps5" ? `${titleDir()}/queue` : void 0;
+  // The way the player chose for each download, over the automatic conversion of a job with no choice.
+  var debridSources = (direct) => createCatalogDebridResolver({
+    http: Http, getSettings: services, hosts: createDebridHosts({ http: Http }), direct,
+    automatic: createCatalogTorboxResolver({ http: Http, getKey: torbox, fallback: direct })
+  });
   var downloadQueue = () => instance ?? (instance = serviceAvailable() ? createServiceQueue(serviceClient()) : mocked() ? createMockDownloadQueue() : createDownloadQueue({
     fs: FileSystem,
     archives: Archives,
@@ -33,15 +41,15 @@ import { serviceAvailable,serviceClient,createServiceQueue } from './remote-serv
     notifications: Notifications,
     power: Power,
     linking: Linking,
-    sources: createCatalogRealDebridResolver({ http: Http, getSettings: services,
-      saveSettings: setServices, fallback: createCatalogTorboxResolver({ http: Http,
-        getKey: torbox, fallback: createSourceResolver({ http: Http }) }) }),
+    sources: debridSources(withVikingAccount(createSourceResolver({ http: Http }), vikingAccount)),
     packages: Packages,
     // On the PS5 the console's Downloads take a package from the helper payload, which outlives the app.
     helper: Platform.OS === "ps5" && typeof Packages.startHelper === "function" ? createPkgHelper({ packages: Packages, http: Http, fs: FileSystem, dir: "/data/ps5-react/PPSA99058/queue", log: "/data/ps5-react/PPSA99058/pkg-helper.log" }) : null,
     browserCapture: BrowserCapture,
     releasesOf: (id) => getGame(id)?.releases || [],
-    archiveAuth: archiveAccount
+    archiveAuth: archiveAccount,
+    vikingAuth: vikingAccount,
+    maxConnections: connectionLimit
   }));
   var shadowMountUp = Platform.OS === "ps5" ? createShadowMountProbe({ http: Http, now: Date.now }) : async () => true;
   function freeBytes(root2) {

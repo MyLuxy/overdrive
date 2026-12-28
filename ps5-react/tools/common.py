@@ -197,6 +197,10 @@ def app_config(app, config=None):
         raise ValueError("networking must be a boolean")
     if type(config.get("video", False)) is not bool:
         raise ValueError("video must be a boolean")
+    if type(config.get("webBrowser", False)) is not bool:
+        raise ValueError("webBrowser must be a boolean")
+    if config.get("webBrowser") and config.get("filesystemAccess", "sandbox") != "console":
+        raise ValueError('webBrowser requires filesystemAccess: "console"')
     if config.get("networking") and config.get("filesystemAccess", "sandbox") != "console":
         raise ValueError('networking requires filesystemAccess: "console" for the PS5 native transport')
     resource_files(app, config)
@@ -241,6 +245,7 @@ def generated_config(config, directory):
                    "CONSOLE_FILESYSTEM": int(config.get("filesystemAccess", "sandbox") == "console"),
                    "NETWORKING": int(config.get("networking", False)),
                    "VIDEO": int(config.get("video", False)),
+                   "WEB_BROWSER": int(config.get("webBrowser", False)),
                    # A bare framework name and version is what Cloudflare's bot rules answer with
                    # 403 "Attention Required!", FileKeeper among them (checked 2026-11-30), so the
                    # app names itself: "Overdrive/01.003.000".

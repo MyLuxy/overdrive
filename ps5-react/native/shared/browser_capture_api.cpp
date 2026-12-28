@@ -3,8 +3,11 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "host_api.hpp"
 #include "browser_capture.hpp"
+#include "browser_cookies.hpp"
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <ctime>
 namespace {
 bool text(JSContext* ctx, JSValueConst value, std::string& out) {
   if (!JS_IsString(value)) return false;
@@ -83,11 +86,54 @@ JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   }
   return out;
 }
+// Where the console keeps the browser's cookies of a user; elsewhere there is no such browser.
+std::vector<std::string> jars(std::uint32_t user) {
+#if defined(PROSPERO) || defined(__PROSPERO__) || defined(PS5_REACT_COOKIE_ROOT)
+#ifndef PS5_REACT_COOKIE_ROOT
+#define PS5_REACT_COOKIE_ROOT "/user/home"
+#endif
+  char home[16];
+  std::snprintf(home, sizeof home, "/%08x", static_cast<unsigned>(user));
+  const std::string webkit = std::string(PS5_REACT_COOKIE_ROOT) + home + "/webkit/";
+  return {webkit + "shell/NKCookie.jar.db", webkit + "common_dialog/webbrowser/NKCookie.jar.db"};
+#else
+  (void)user;
+  return {};
+#endif
+}
+JSValue cookies(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double user = 0;
+  if (!argc || JS_ToFloat64(ctx, &user, argv[0]) || !(user > 0 && user <= 0x7fffffff) || std::floor(user) != user)
+    return JS_ThrowTypeError(ctx, "browser.vikingCookies: expected a user id");
+  JSValue out = JS_NewArray(ctx);
+  std::uint32_t count = 0;
+  for (const auto& path : jars(static_cast<std::uint32_t>(user))) {
+    std::vector<browser_cookies::Cookie> found;
+    std::string error;
+    browser_cookies::read_jar(path, std::time(nullptr), found, error);
+    JSValue jar = JS_NewObject(ctx), list = JS_NewArray(ctx);
+    std::uint32_t index = 0;
+    for (const auto& cookie : found) {
+      JSValue item = JS_NewObject(ctx);
+      JS_SetPropertyStr(ctx, item, "name", JS_NewString(ctx, cookie.name.c_str()));
+      JS_SetPropertyStr(ctx, item, "value", JS_NewString(ctx, cookie.value.c_str()));
+      JS_SetPropertyStr(ctx, item, "domain", JS_NewString(ctx, cookie.domain.c_str()));
+      JS_SetPropertyStr(ctx, item, "path", JS_NewString(ctx, cookie.path.c_str()));
+      JS_SetPropertyStr(ctx, item, "secure", JS_NewBool(ctx, cookie.secure));
+      JS_SetPropertyUint32(ctx, list, index++, item);
+    }
+    JS_SetPropertyStr(ctx, jar, "error", JS_NewString(ctx, error.c_str()));
+    JS_SetPropertyStr(ctx, jar, "cookies", list);
+    JS_SetPropertyUint32(ctx, out, count++, jar);
+  }
+  return out;
+}
 }
 JSValue ps5_react_browser_capture_api(JSContext* ctx) {
   JSValue api = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, api, "capture", JS_NewCFunction(ctx, capture, "capture", 5));
   JS_SetPropertyStr(ctx, api, "cancel", JS_NewCFunction(ctx, cancel, "cancel", 1));
   JS_SetPropertyStr(ctx, api, "poll", JS_NewCFunction(ctx, poll, "poll", 0));
+  JS_SetPropertyStr(ctx, api, "vikingCookies", JS_NewCFunction(ctx, cookies, "vikingCookies", 1));
   return api;
 }

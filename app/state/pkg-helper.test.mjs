@@ -6,7 +6,7 @@ register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.me
 const {createPkgHelper} = await import('./pkg-helper.js');
 
 // A helper payload behind 127.0.0.1: `up` says whether it answers; it keeps the links it is given.
-function world({up = false, savedConfig = null} = {}) {
+function world({up = false, savedConfig = null, version = 'headers-v1 ring-v3', fails = false} = {}) {
   const files = new Map();
   if (savedConfig) files.set('/q/pkg-helper.json', JSON.stringify(savedConfig));
   const fs = {readFile: path => files.get(path) ?? '', writeFile: (path, data) => files.set(path, data), mkdir() {}};
@@ -14,6 +14,7 @@ function world({up = false, savedConfig = null} = {}) {
   const packages = {
     async startHelper(request) {
       state.starts.push(request);
+      if (fails) throw new Error('no loader');
       state.up = true;
       return {port: request.port || 42000};
     },
@@ -24,7 +25,7 @@ function world({up = false, savedConfig = null} = {}) {
       if (!state.up) throw new Error('Http.request: Could not connect to server');
       const command = url.split('/').pop();
       const answer = text => ({status: 200, text: async () => text});
-      if (command === 'ping') return answer('ok 42000\n');
+      if (command === 'ping') return answer(`ok 42000 ${version}\n`);
       if (command === 'stats') return answer([...state.links].map(([token, link]) => `${token} ${link.total} 1000 3 50 2 2048`).join('\n') + '\n');
       if (command === 'add' || command === 'add2') {
         const [token, total, link, file] = options.body.split('\n');
@@ -60,6 +61,28 @@ test('a helper still running from before is used as it is, and one that is gone 
   const gone = world({up: false, savedConfig: {port: 42000, secret: 's'.repeat(20)}});
   await gone.helper.ensure();
   assert.deepEqual(gone.state.starts, [{port: 42000, secret: 's'.repeat(20), log: '/data/pkg-helper.log'}]);
+});
+
+test('a helper of an older version is replaced once the console has fetched its links, and kept otherwise', async () => {
+  const saved = {up: true, savedConfig: {port: 42000, secret: 's'.repeat(20)}, version: 'headers-v1'};
+  const idle = world(saved);
+  await idle.helper.ensure();
+  assert.equal(idle.state.starts.length, 1);
+  assert.equal(idle.state.starts[0].port, 0);
+  assert.notEqual(idle.state.starts[0].secret, 's'.repeat(20));
+  const busy = world(saved);
+  busy.state.links.set('b'.repeat(64), {total: 9000});
+  await busy.helper.ensure();
+  assert.equal(busy.state.starts.length, 0);
+  const stuck = world({...saved, fails: true});
+  await stuck.helper.add({url: 'https://cdn.example/a.pkg', total: 5, file: 'a.pkg'});
+  assert.equal(stuck.state.links.size, 1);
+});
+
+test('the number of connections follows the link to the helper', async () => {
+  const {helper, state} = world();
+  await helper.add({url: 'https://cdn.example/a.pkg', total: 5000, file: 'a.pkg', connections: 16});
+  assert.equal(state.calls.find(call => call.url.endsWith('/limit')).body, `${'a'.repeat(64)}\n16`);
 });
 
 test('the progress of each link is read back from the helper', async () => {

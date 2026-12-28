@@ -11,6 +11,7 @@ import { useJobs } from './useQueue.js';
 import { formatNumber2, t } from '../i18n/core.js';
 import { SPAN_MAX, fitBytes } from '../i18n/fit.js';
 import { useT } from '../i18n/index.js';
+import { browserCall } from '../game/useDownload.js';
 import { getGame } from '../state/catalog.js';
 import { BUSY, COMPLETE } from '../state/download-queue.js';
 import { downloadQueue } from '../state/downloads.js';
@@ -92,9 +93,12 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
       const next = latest2.current[index + 1] ?? latest2.current[index - 1];
       return next ? primaryKey(next.id) : EMPTY_KEY;
     };
+    // A new link may need the source's check: the page opens as soon as the queue asks for it.
+    const reconnecting = (0, useRef)(null);
     const [handlers] = (0, useState)(() => ({
       run(job2, name) {
         setFailure("");
+        reconnecting.current = name === "reconnect" ? job2.id : null;
         const target = ["remove", "cancel"].includes(name) ? neighbor(job2) : null;
         try {
           void Promise.resolve(downloadQueue()[name](job2.id)).catch((caught) => setFailure(caught.message));
@@ -110,6 +114,19 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
         focused.current = job2;
       }
     }));
+    const waiting = jobs.find((job2) => job2.id === reconnecting.current);
+    (0, useEffect)(() => {
+      if (waiting?.state !== "awaiting-browser") return;
+      reconnecting.current = null;
+      try {
+        // The check's own window lives on the game's page; a download without one uses the PS5's browser.
+        const game = getGame(waiting.gameId);
+        void Promise.resolve(downloadQueue().openBrowser(...game ? browserCall(waiting.id) : [waiting.id])).catch((caught) => setFailure(caught.message));
+        if (game) handlers.openGame(waiting);
+      } catch (caught) {
+        setFailure(caught.message);
+      }
+    }, [waiting?.state]);
     const back2 = () => {
       onBack();
       return true;

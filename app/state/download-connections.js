@@ -16,8 +16,15 @@ function onDomain(options, domains) {
   }
 }
 
+// TorBox's CDN refuses a client that asks too much of it: eight is a cautious choice, not a known limit.
 function downloadConnections(options, viaTorbox = false) {
-  return viaTorbox || onDomain(options, TORBOX) ? 16 : 64;
+  return viaTorbox || onDomain(options, TORBOX) ? 8 : 64;
+}
+
+// What the package server opens for the console's own download: a host that counts requests is read as
+// one long request (pkg_proxy.cpp, stream_loop).
+function countsRequests(options, viaTorbox = false) {
+  return viaTorbox || onDomain(options, TORBOX);
 }
 
 // 1.1.5 keeps the foreground provider policy while the service runs in the background.
@@ -29,4 +36,4 @@ function freshRangeBytes(options, viaTorbox = false) {
   return viaTorbox || onDomain(options, TORBOX) ? TORBOX_RANGE_BYTES : RANGE_BYTES;
 }
 
-export { backgroundConnections, downloadConnections, freshRangeBytes };
+export { backgroundConnections, countsRequests, downloadConnections, freshRangeBytes };

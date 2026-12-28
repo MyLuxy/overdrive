@@ -57,6 +57,10 @@ constexpr unsigned kLoggedRequests = 6;
 // A served file is read and sent in pieces of this size, so one range never holds more in memory.
 constexpr std::size_t kFileChunk = 1u << 20;
 
+// The origin connections of one link, as many as a download inside Overdrive opens; the app asks for
+// fewer where the host or the player's own setting wants it.
+constexpr unsigned kMostJobs = 64;
+
 struct Link {
   std::string url;
   std::string path;  // a local file served in place of `url`
@@ -73,13 +77,21 @@ struct Link {
   // Read-ahead (see the ring below); everything here is reachable only through `ring_mutex`.
   std::mutex ring_mutex;
   std::condition_variable ring_cv;
-  std::unique_ptr<char[]> ring;  // kRingBytes, or nothing while the ring is asleep
-  std::uint64_t base = 0;    // the file offset ring[0] is
+  std::unique_ptr<char[]> ring;  // `ring_bytes`, or nothing while the ring is asleep
+  std::uint64_t ring_bytes = 0;  // the byte at file offset `n` sits at n % ring_bytes
+  std::uint64_t base = 0;    // the file offset the window starts at
   std::uint64_t have = 0;    // bytes valid from base, contiguous
   std::uint64_t filled = 0;  // bytes from base claimed by chunks, always >= have
   unsigned generation = 0;   // bumped when the window starts again: older chunks are dropped
   bool filling = false;      // a ring thread is running
-  bool broken = false;       // a chunk failed: every request goes to the origin from now on
+  bool stream = false;       // filled by one long request (stream_loop), chosen when the ring starts
+  unsigned strays = 0;       // ranges in a row far from the window of a streamed link
+  bool broken = false;       // reading ahead failed: requests go to the origin until `retry_at`
+  std::int64_t retry_at = 0;
+  unsigned waiting = 0;      // requests waiting for their range: the console is not quiet
+  std::atomic<unsigned> connections{kMostJobs};  // the most origin connections for this link
+  std::atomic<unsigned> refused{0};  // the status of an origin that no longer gives the file (an expired link)
+  std::string notice;  // what the helper tells the player then; under `mutex`
 };
 struct Connection {
   int fd = -1;
@@ -98,6 +110,7 @@ std::atomic<bool> stopping{false};
 std::mutex rings_mutex;
 std::condition_variable rings_cv;
 unsigned rings_running = 0;
+std::uint64_t ring_size = 32u << 20;  // the window of each link; the helper takes more (start)
 std::string control;  // the control commands' secret; empty in the app, where nothing else asks
 std::atomic<std::int64_t> touched{0};
 
@@ -206,164 +219,189 @@ bool parse_range(const std::string& value, std::uint64_t total, std::uint64_t& f
 // ---- Read-ahead ------------------------------------------------------------
 // The console's queue asks ~5 MiB ranges one after another on a single connection, so a
 // pass-through carries one origin stream: the console crawled at 1.4 MB/s where the app's own
-// sixteen connections reach 11 MB/s (2026-10-25). A range is now fetched ahead by several origin
-// connections into a fixed ring and handed over only once it is whole, so its Content-Length can
-// never be short. Anything that goes wrong — no memory, a range too wide for the ring, an origin
-// error, a wait that runs too long — falls back to the pass-through below, which is what the
-// console had before.
-constexpr std::size_t kRingBytes = 32u << 20;  // the window, whatever the package's size
-constexpr std::size_t kChunkBytes = 2u << 20;  // one origin request
-constexpr unsigned kChunkJobs = 8;             // origin connections filling the ring
+// connections reach 11 MB/s (2026-10-25). A range is fetched ahead by many origin connections into a
+// fixed ring and handed over only once it is whole, so its Content-Length can never be short. A chunk
+// that fails is asked again, for what it still misses, on fewer connections; until 1.2.0 the first
+// failure of a download sent all the rest of it through that single stream. What cannot be helped (no
+// memory, a refused link, a range too wide for the ring, a wait that runs too long) still falls back
+// to the pass-through below, and reading ahead is tried again later.
+constexpr std::uint64_t kHelperRing = 96u << 20;     // the helper has its own memory; the app's heap is small
+constexpr std::uint64_t kLeastRing = 16u << 20;      // no smaller window is worth its connections
+constexpr std::uint64_t kWidestRange = 8u << 20;     // a wider range is not what the console's queue asks
+constexpr std::uint64_t kLeastChunk = 512u << 10, kMostChunk = 4u << 20;  // one origin request
+constexpr unsigned kFirstJobs = 8;             // connections a window starts with; each quick chunk adds one
+constexpr unsigned kLeastJobs = 4;             // ... and what a struggling origin is brought down to
 constexpr unsigned kChunkQuiet = 2;            // ... while the console has gone quiet
+constexpr unsigned kChunkTries = 12;           // failures of one chunk before the ring gives up
 constexpr std::int64_t kQuietMs = 5000;        // silence that means a slow console, not a gap
+constexpr std::int64_t kStallMs = 6000;        // a chunk with no byte in this long takes a new connection
 constexpr int kRingWaitMs = 20000;             // a range not whole in this long is passed through
 constexpr std::int64_t kRingIdleMs = 60000;    // the ring is freed after this much silence
+// A link given one connection is read as one long request, which waits while the window is full: some
+// hosts count requests, not bytes (TorBox's CDN answers 429 for five minutes after 550 to 780 of them),
+// and the console's 5 to 10 MiB ranges alone would pass that within a few gigabytes.
+constexpr std::uint64_t kStreamRange = 32u << 20;    // the widest range such a window answers
+constexpr std::uint64_t kStreamAhead = 32u << 20;    // a range this far past the window is worth waiting for
+constexpr std::int64_t kStreamStallMs = 20000;       // no byte in this long: ask again from there
+constexpr std::int64_t kRestMs = 30000, kRefusedRestMs = 300000;  // before reading ahead is tried again
+
+std::int64_t ms_since(std::int64_t then) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration(ticks() - then)).count();
+}
+std::int64_t in_ms(std::int64_t ms) {
+  return ticks() + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(ms)).count();
+}
+
+// Counts a request that waits for its range; made and ended under `ring_mutex`.
+struct Waiting {
+  Link& link;
+  explicit Waiting(Link& to) : link(to) { ++link.waiting; }
+  ~Waiting() { --link.waiting; }
+};
+
+// Names and TLS sessions only: a multi handle keeps its own connections, and libcurl does not support
+// sharing those between threads that run at the same time.
+CURLSH* ring_pool() {
+  static std::mutex locks[CURL_LOCK_DATA_LAST];
+  static CURLSH* pool = [] {
+    CURLSH* made = curl_share_init();
+    if (!made) return made;
+    curl_share_setopt(made, CURLSHOPT_LOCKFUNC, +[](CURL*, curl_lock_data data, curl_lock_access, void*) { locks[data].lock(); });
+    curl_share_setopt(made, CURLSHOPT_UNLOCKFUNC, +[](CURL*, curl_lock_data data, void*) { locks[data].unlock(); });
+    curl_share_setopt(made, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+    curl_share_setopt(made, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+    return made;
+  }();
+  return pool;
+}
 
 struct RingJob {
-  CURL* easy = nullptr;
+  CURL* easy = nullptr;             // nothing while it waits for `not_before`
   curl_slist* headers = nullptr;
   pkg_http::Response response;
   ~RingJob() { curl_slist_free_all(headers); }
   Link* link = nullptr;
   std::uint64_t file_offset = 0;    // where in the file this chunk starts
   std::size_t length = 0, got = 0;  // `got` is written under the link's ring_mutex
+  std::size_t from = 0;             // where in the chunk the present request starts
   unsigned generation = 0;          // the window it was asked for
+  unsigned tries = 0;
+  std::int64_t not_before = 0, began = 0, moved = 0;  // Clock ticks
   bool done = false;
+  bool stream = false, paused = false;  // one long request (stream_loop), and whether it waits for room
+  bool matches() const { return response.matches(file_offset + from, file_offset + length - 1, link->total); }
 };
 
-// Writes one origin chunk into the ring at the place the window puts it now: a slide moves the ring
-// under a running chunk without touching what the chunk asked the origin for.
+// Writes one origin chunk at its place in the ring, which wraps around.
 std::size_t ring_body(char* data, std::size_t size, std::size_t count, void* user) {
   auto& job = *static_cast<RingJob*>(user);
   Link& link = *job.link;
   const std::size_t length = size * count;
-  if (!job.response.matches(job.file_offset, job.file_offset + job.length - 1, link.total)) return 0;
+  if (!job.matches()) return 0;
   std::lock_guard lock(link.ring_mutex);
   if (job.generation != link.generation || job.got + length > job.length) return 0;
-  const std::int64_t at = static_cast<std::int64_t>(job.file_offset + job.got) - static_cast<std::int64_t>(link.base);
-  if (at < 0 || static_cast<std::size_t>(at) + length > kRingBytes) return 0;
-  std::memcpy(link.ring.get() + at, data, length);
+  const std::uint64_t at = job.file_offset + job.got;
+  if (at < link.base || at + length > link.base + link.ring_bytes) return 0;
+  const std::size_t start = static_cast<std::size_t>(at % link.ring_bytes);
+  const std::size_t head = std::min(length, static_cast<std::size_t>(link.ring_bytes) - start);
+  std::memcpy(link.ring.get() + start, data, head);
+  std::memcpy(link.ring.get(), data + head, length - head);
   job.got += length;
+  job.moved = ticks();
   return length;
 }
 
+// Writes the one long request of a streamed link after what the window holds; without room for this
+// piece the request waits, and libcurl brings the piece again once stream_loop lets it go on.
+std::size_t stream_body(char* data, std::size_t size, std::size_t count, void* user) {
+  auto& job = *static_cast<RingJob*>(user);
+  Link& link = *job.link;
+  const std::size_t length = size * count;
+  if (!job.matches()) return 0;
+  std::lock_guard lock(link.ring_mutex);
+  if (job.generation != link.generation || job.got + length > job.length) return 0;
+  if (link.have + length > link.ring_bytes) { job.paused = true; return CURL_WRITEFUNC_PAUSE; }
+  const std::size_t start = static_cast<std::size_t>((job.file_offset + job.got) % link.ring_bytes);
+  const std::size_t head = std::min(length, static_cast<std::size_t>(link.ring_bytes) - start);
+  std::memcpy(link.ring.get() + start, data, head);
+  std::memcpy(link.ring.get(), data + head, length - head);
+  job.got += length;
+  job.moved = ticks();
+  link.have += length;
+  link.filled = link.have;
+  link.ring_cv.notify_all();
+  return length;
+}
+
+void end_request(CURLM* multi, RingJob& job) {
+  if (!job.easy) return;
+  curl_multi_remove_handle(multi, job.easy);
+  curl_easy_cleanup(job.easy);
+  job.easy = nullptr;
+  curl_slist_free_all(job.headers);
+  job.headers = nullptr;
+}
+
 void drop_jobs(CURLM* multi, std::deque<std::unique_ptr<RingJob>>& jobs) {
-  for (auto& job : jobs) {
-    if (!job->easy) continue;
-    curl_multi_remove_handle(multi, job->easy);
-    curl_easy_cleanup(job->easy);
-    job->easy = nullptr;
-  }
+  for (auto& job : jobs) end_request(multi, *job);
   jobs.clear();
 }
 
-// Fills the ring in `kChunkJobs` origin connections until it is full, sleeps between slides, and
-// frees the ring once the console has been quiet long enough. One `have` advances only across whole
-// chunks, so what the ring calls valid is always what the origin really sent.
-void ring_loop(std::shared_ptr<Link> link) {
-  name_thread("pkg-ring");
-  CURLM* multi = curl_multi_init();
-  std::deque<std::unique_ptr<RingJob>> jobs;
-  unsigned gen = 0;
-  while (multi && !stopping) {
-    bool idle = false;
-    {
-      std::unique_lock lock(link->ring_mutex);
-      if (gen != link->generation) { drop_jobs(multi, jobs); gen = link->generation; }
-      const auto silent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration(ticks() - link->last)).count();
-      const unsigned quota = silent > kQuietMs ? kChunkQuiet : kChunkJobs;
-      while (!link->broken && jobs.size() < quota) {
-        const std::uint64_t room = kRingBytes - link->filled;
-        const std::uint64_t left = link->total > link->base + link->filled ? link->total - link->base - link->filled : 0;
-        if (!room || !left) break;
-        auto job = std::make_unique<RingJob>();
-        job->link = link.get();
-        job->file_offset = link->base + link->filled;
-        job->length = static_cast<std::size_t>(std::min({std::uint64_t(kChunkBytes), room, left}));
-        job->generation = link->generation;
-        job->easy = curl_easy_init();
-        bool ok = job->easy && network::configure_transport(job->easy, link->url, link->headers.empty());
-        for (const auto& header : link->headers) {
-          auto* appended = curl_slist_append(job->headers, header.c_str());
-          if (!appended) { ok = false; break; }
-          job->headers = appended;
-        }
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HTTPHEADER, job->headers) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HEADERFUNCTION, +[](char* data, std::size_t size, std::size_t count, void* user) -> std::size_t {
-          static_cast<RingJob*>(user)->response.header(std::string_view(data, size * count)); return size * count;
-        }) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_HEADERDATA, job.get()) == CURLE_OK;
-        if (CURLSH* pool = origin_pool()) ok = ok && curl_easy_setopt(job->easy, CURLOPT_SHARE, pool) == CURLE_OK;
-        char span[64];
-        std::snprintf(span, sizeof span, "%llu-%llu", static_cast<unsigned long long>(job->file_offset),
-                      static_cast<unsigned long long>(job->file_offset + job->length - 1));
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_RANGE, span) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_WRITEFUNCTION, ring_body) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_WRITEDATA, job.get()) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_NOPROGRESS, 0L) == CURLE_OK;
-        ok = ok && curl_easy_setopt(job->easy, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return stopping ? 1 : 0; }) == CURLE_OK;
-        if (!ok || curl_multi_add_handle(multi, job->easy) != CURLM_OK) {
-          if (job->easy) curl_easy_cleanup(job->easy);
-          link->broken = true;
-          link->ring_cv.notify_all();
-          break;
-        }
-        link->filled += job->length;
-        jobs.push_back(std::move(job));
-      }
-      if (jobs.empty()) {
-        if (link->broken || silent > kRingIdleMs) idle = true;
-        else link->ring_cv.wait_for(lock, std::chrono::milliseconds(200));
-      }
-    }
-    if (idle) break;
-    int running = 0;
-    curl_multi_perform(multi, &running);
-    int wait = 0;
-    curl_multi_wait(multi, nullptr, 0, 200, &wait);
-    int queued = 0;
-    while (CURLMsg* message = curl_multi_info_read(multi, &queued)) {
-      if (message->msg != CURLMSG_DONE) continue;
-      CURL* easy = message->easy_handle;
-      const CURLcode result = message->data.result;
-      bool failed = false;
-      {
-        std::lock_guard lock(link->ring_mutex);
-        // A seek intentionally aborts requests from the old window. It is not
-        // an origin failure and must not permanently disable read-ahead.
-        if (gen != link->generation) {
-          drop_jobs(multi, jobs);gen = link->generation;link->ring_cv.notify_all();continue;
-        }
-        for (auto& job : jobs) {
-          if (job->easy != easy) continue;
-          curl_multi_remove_handle(multi, easy);
-          curl_easy_cleanup(easy);
-          job->easy = nullptr;
-          // One chunk short or refused: the console is never left waiting on a range that will not
-          // be whole; from here on every request goes to the origin as before.
-          if (result != CURLE_OK || job->got != job->length ||
-              !job->response.matches(job->file_offset, job->file_offset + job->length - 1, link->total)) {
-            log(link->tag + " read-ahead failed (" + curl_easy_strerror(result) + "); ranges go to the origin");
-            link->broken = true;
-            failed = true;
-            break;
-          }
-          job->done = true;
-          while (!jobs.empty() && jobs.front()->done) {
-            link->have += jobs.front()->length;
-            jobs.pop_front();
-          }
-          link->ring_cv.notify_all();
-          break;
-        }
-        if (failed) { drop_jobs(multi, jobs); link->ring_cv.notify_all(); }
-      }
-    }
+// Asks the origin for what a chunk still misses.
+bool begin_request(CURLM* multi, RingJob& job) {
+  Link& link = *job.link;
+  job.response = {};
+  job.from = job.got;
+  job.began = job.moved = ticks();
+  job.easy = curl_easy_init();
+  bool ok = job.easy && network::configure_transport(job.easy, link.url, link.headers.empty());
+  for (const auto& header : link.headers) {
+    auto* appended = ok ? curl_slist_append(job.headers, header.c_str()) : nullptr;
+    if (!appended) { ok = false; break; }
+    job.headers = appended;
   }
-  if (multi) {
-    drop_jobs(multi, jobs);
-    curl_multi_cleanup(multi);
+  const auto set = [&](CURLoption option, auto value) { ok = ok && curl_easy_setopt(job.easy, option, value) == CURLE_OK; };
+  set(CURLOPT_HTTPHEADER, job.headers);
+  set(CURLOPT_HEADERFUNCTION, +[](char* data, std::size_t size, std::size_t count, void* user) -> std::size_t {
+    static_cast<RingJob*>(user)->response.header(std::string_view(data, size * count)); return size * count;
+  });
+  set(CURLOPT_HEADERDATA, &job);
+  if (CURLSH* pool = ring_pool()) set(CURLOPT_SHARE, pool);
+  char span[64];
+  std::snprintf(span, sizeof span, "%llu-%llu", static_cast<unsigned long long>(job.file_offset + job.from),
+                static_cast<unsigned long long>(job.file_offset + job.length - 1));
+  set(CURLOPT_RANGE, span);
+  set(CURLOPT_WRITEFUNCTION, job.stream ? stream_body : ring_body);
+  if (job.stream) {
+    // It lasts as long as the package, and alone it has to fill the line: a wider window than the many
+    // connections of the other links get. A system that refuses it keeps its own.
+    set(CURLOPT_TIMEOUT, 0L);
+    set(CURLOPT_SOCKOPTFUNCTION, +[](void*, curl_socket_t fd, curlsocktype) -> int {
+      int window = 2 * 1024 * 1024;
+      setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &window, sizeof window);
+      return CURL_SOCKOPT_OK;
+    });
   }
+  set(CURLOPT_WRITEDATA, &job);
+  set(CURLOPT_NOPROGRESS, 0L);
+  set(CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return stopping ? 1 : 0; });
+  if (ok && curl_multi_add_handle(multi, job.easy) == CURLM_OK) return true;
+  if (job.easy) curl_easy_cleanup(job.easy);
+  job.easy = nullptr;
+  curl_slist_free_all(job.headers);
+  job.headers = nullptr;
+  return false;
+}
+
+// Expired, gone, or the wrong bytes: asking again would answer the same.
+bool hopeless(const RingJob& job) {
+  const int status = job.response.status;
+  return status == 200 || (status >= 300 && status < 500 && status != 408 && status != 425 && status != 429) ||
+    (status == 206 && !job.matches());
+}
+
+// Frees the window; its thread is about to end.
+void end_ring(const std::shared_ptr<Link>& link) {
   {
     std::lock_guard lock(link->ring_mutex);
     link->ring.reset();
@@ -372,27 +410,257 @@ void ring_loop(std::shared_ptr<Link> link) {
     link->filling = false;
     link->ring_cv.notify_all();
   }
-  {
-    std::lock_guard lock(rings_mutex);
-    --rings_running;
+  std::lock_guard lock(rings_mutex);
+  --rings_running;
+  rings_cv.notify_all();  // under the lock: stop() may be the last thing this process does
+}
+
+// Keeps the window of a streamed link full with one request for all the rest of the package. A request
+// that ends early goes on from its last byte; only a jump of the console starts another one elsewhere.
+void stream_loop(std::shared_ptr<Link> link) {
+  name_thread("pkg-stream");
+  CURLM* multi = curl_multi_init();
+  std::unique_ptr<RingJob> job;
+  unsigned gen = 0, tries = 0, asked = 0;
+  std::int64_t not_before = 0;
+  // The caller holds `ring_mutex`.
+  const auto give_up = [&](const std::string& why, std::int64_t rest) {
+    log(link->tag + " read-ahead stopped (" + why + "); request by request for the next " + std::to_string(rest / 1000) + " s");
+    link->broken = true;
+    link->retry_at = in_ms(rest);
+    link->ring_cv.notify_all();
+  };
+  const auto again = [&](const std::string& why, std::int64_t after) {
+    if (job->got > job->from) tries = 0;  // it brought something: not the same failure over and over
+    end_request(multi, *job);
+    job.reset();
+    if (after > kRingWaitMs) { give_up(why, std::min<std::int64_t>(after, 3600000)); return; }
+    if (++tries >= kChunkTries) { give_up(why, kRestMs); return; }
+    not_before = in_ms(std::max(after, std::min<std::int64_t>(500LL << (tries - 1), 4000)));
+    if (asked <= 5 || asked % 20 == 0) log(link->tag + " asking for the rest again (" + why + "), " + std::to_string(asked) + " requests so far");
+  };
+  while (multi && !stopping) {
+    bool idle = false, go_on = false;
+    {
+      std::unique_lock lock(link->ring_mutex);
+      if (gen != link->generation) {
+        if (job) end_request(multi, *job);
+        job.reset();
+        gen = link->generation;
+        tries = 0;
+      }
+      const std::uint64_t room = link->ring_bytes - link->have;
+      const std::uint64_t next = link->base + link->have;
+      if (job && job->paused) {
+        // Not for every range the console takes: a quarter of the window at a time.
+        if (room >= link->ring_bytes / 4) { job->paused = false; job->moved = ticks(); go_on = true; }
+      } else if (job && ms_since(job->moved) > kStreamStallMs) again("no data", 0);
+      if (!job && !link->broken && next < link->total && room >= link->ring_bytes / 4 && ticks() >= not_before) {
+        job = std::make_unique<RingJob>();
+        job->link = link.get();
+        job->stream = true;
+        job->file_offset = next;
+        job->length = static_cast<std::size_t>(link->total - next);
+        job->generation = gen;
+        ++asked;
+        if (!begin_request(multi, *job)) { job.reset(); give_up("no memory for a request", kRestMs); }
+      }
+      const auto silent = link->waiting ? 0 : ms_since(link->last);
+      if (link->broken || silent > kRingIdleMs) idle = true;
+      else if (!job) link->ring_cv.wait_for(lock, std::chrono::milliseconds(50));
+    }
+    if (idle) break;
+    if (!job) continue;
+    // Outside the lock: it may bring the piece that was waiting, and stream_body takes the lock.
+    if (go_on) curl_easy_pause(job->easy, CURLPAUSE_CONT);
+    int active = 0;
+    curl_multi_perform(multi, &active);
+    curl_multi_poll(multi, nullptr, 0, 50, nullptr);
+    int queued = 0;
+    while (CURLMsg* message = curl_multi_info_read(multi, &queued)) {
+      if (message->msg != CURLMSG_DONE || !job || message->easy_handle != job->easy) continue;
+      const CURLcode result = message->data.result;
+      std::lock_guard lock(link->ring_mutex);
+      if (gen != link->generation) break;  // the console jumped: not an origin failure
+      const int status = job->response.status;
+      curl_off_t after = 0;
+      curl_easy_getinfo(job->easy, CURLINFO_RETRY_AFTER, &after);
+      if (job->got == job->length && job->matches()) {
+        link->refused = 0;
+        end_request(multi, *job);
+        job.reset();
+      } else if (hopeless(*job)) give_up("HTTP " + std::to_string(status), kRefusedRestMs);
+      else again(status >= 400 ? "HTTP " + std::to_string(status) : curl_easy_strerror(result), std::min<std::int64_t>(after, 3600) * 1000);
+      break;
+    }
   }
-  rings_cv.notify_all();
+  if (multi) {
+    if (job) end_request(multi, *job);
+    curl_multi_cleanup(multi);
+  }
+  end_ring(link);
+}
+
+// Keeps the window full, sleeps between slides, and frees the ring once the console has been quiet
+// long enough. `have` advances only across whole chunks, so what the ring calls valid is always what
+// the origin really sent.
+void ring_loop(std::shared_ptr<Link> link) {
+  name_thread("pkg-ring");
+  CURLM* multi = curl_multi_init();
+  if (multi) curl_multi_setopt(multi, CURLMOPT_MAXCONNECTS, static_cast<long>(kMostJobs + 8));
+  std::deque<std::unique_ptr<RingJob>> jobs;
+  unsigned gen = 0, quota = kFirstJobs, retries = 0, peak = 0;
+  unsigned good = 0, bad = 0, credit = 0;  // answers since the connections were last lowered
+  bool careful = false;                    // lowered once: they grow back slowly
+  // The caller holds `ring_mutex`.
+  const auto give_up = [&](const std::string& why, std::int64_t rest) {
+    log(link->tag + " read-ahead stopped (" + why + "); one connection for the next " + std::to_string(rest / 1000) + " s");
+    link->broken = true;
+    link->retry_at = in_ms(rest);
+    drop_jobs(multi, jobs);
+    link->ring_cv.notify_all();
+  };
+  const auto again = [&](RingJob& job, const std::string& why, bool refused, std::int64_t after) {
+    end_request(multi, job);
+    ++retries;
+    // A host that names a wait longer than the console's patience is left alone that long.
+    if (after > kRingWaitMs) { give_up(why, std::min<std::int64_t>(after, 3600000)); return; }
+    if (++job.tries >= kChunkTries) { give_up(why, kRestMs); return; }
+    job.not_before = in_ms(std::max(after, std::min<std::int64_t>((refused ? 500LL : 100LL) << (job.tries - 1), 2000)));
+    // One lost connection says nothing; more than one refusal in five says there are too many.
+    if (refused && ++bad >= 3 && bad * 5 > good + bad) {
+      quota = std::max(kLeastJobs, std::min(quota, link->connections.load()) * 3 / 4);
+      good = bad = credit = 0;
+      careful = true;
+    }
+    if (retries <= 5 || retries % 100 == 0)
+      log(link->tag + " asking a piece again (" + why + "), " + std::to_string(retries) + " so far, " + std::to_string(quota) + " connections");
+  };
+  while (multi && !stopping) {
+    bool idle = false;
+    {
+      std::unique_lock lock(link->ring_mutex);
+      if (gen != link->generation) { drop_jobs(multi, jobs); gen = link->generation; }
+      const auto silent = link->waiting ? 0 : ms_since(link->last);
+      const unsigned most = std::clamp(link->connections.load(), 1u, kMostJobs);
+      const unsigned wanted = std::min(silent > kQuietMs ? kChunkQuiet : quota, most);
+      unsigned running = 0;
+      // Room for half as many chunks again as there are connections, so one slow chunk at the front
+      // does not stop the others.
+      const std::uint64_t widest = std::clamp(link->ring_bytes / (most + most / 2 + 1) / 65536 * 65536, kLeastChunk, kMostChunk);
+      for (std::size_t i = 0; i < jobs.size() && !link->broken; ++i) {
+        RingJob& job = *jobs[i];
+        if (job.done) continue;
+        if (job.easy && ms_since(job.moved) > (job.got == job.from ? 2 * kStallMs : kStallMs)) again(job, "no data", false, 0);
+        if (link->broken) break;
+        if (!job.easy && ticks() >= job.not_before && !begin_request(multi, job)) { give_up("no memory for a request", kRestMs); break; }
+        ++running;
+      }
+      while (!link->broken && running < wanted) {
+        const std::uint64_t room = link->ring_bytes - link->filled;
+        // Small while the window is nearly empty: the console is waiting for its first range.
+        const std::uint64_t chunk = std::clamp(link->filled / 8 / 65536 * 65536, kLeastChunk, widest);
+        const std::uint64_t left = link->total > link->base + link->filled ? link->total - link->base - link->filled : 0;
+        // A sliver of room is left to grow: small requests would only add round trips.
+        if (!left || room < std::min(chunk, left)) break;
+        auto job = std::make_unique<RingJob>();
+        job->link = link.get();
+        job->file_offset = link->base + link->filled;
+        job->length = static_cast<std::size_t>(std::min(chunk, left));
+        job->generation = link->generation;
+        if (!begin_request(multi, *job)) { give_up("no memory for a request", kRestMs); break; }
+        link->filled += job->length;
+        jobs.push_back(std::move(job));
+        ++running;
+      }
+      if (running > peak) {
+        if (running / 16 > peak / 16) log(link->tag + " fetching ahead on " + std::to_string(running) + " connections");
+        peak = running;
+      }
+      if (!running) {
+        if (link->broken || silent > kRingIdleMs) idle = true;
+        else link->ring_cv.wait_for(lock, std::chrono::milliseconds(50));
+      }
+    }
+    if (idle) break;
+    int active = 0;
+    curl_multi_perform(multi, &active);
+    // Also sleeps with no socket to wait on, while every chunk is waiting for its next try.
+    if (!jobs.empty()) curl_multi_poll(multi, nullptr, 0, 50, nullptr);
+    int queued = 0;
+    while (CURLMsg* message = curl_multi_info_read(multi, &queued)) {
+      if (message->msg != CURLMSG_DONE) continue;
+      CURL* easy = message->easy_handle;
+      const CURLcode result = message->data.result;
+      std::lock_guard lock(link->ring_mutex);
+      // A seek intentionally aborts requests from the old window. It is not an origin failure.
+      if (gen != link->generation) {
+        drop_jobs(multi, jobs);
+        gen = link->generation;
+        link->ring_cv.notify_all();
+        break;
+      }
+      const auto found = std::find_if(jobs.begin(), jobs.end(), [&](const auto& job) { return job->easy == easy; });
+      if (found == jobs.end()) continue;
+      RingJob& job = **found;
+      const int status = job.response.status;
+      curl_off_t after = 0;
+      curl_easy_getinfo(easy, CURLINFO_RETRY_AFTER, &after);
+      if (job.got == job.length && job.matches()) {
+        end_request(multi, job);
+        job.done = true;
+        link->refused = 0;
+        // Quick chunks open the next connection; ones that crawl share the line among too many.
+        const auto took = ms_since(job.began);
+        ++good;
+        if (took < 6000 && quota < kMostJobs) { if (!careful || ++credit >= quota) { ++quota; credit = 0; } }
+        else if (took > 12000 && quota > kLeastJobs) --quota;
+        while (!jobs.empty() && jobs.front()->done) {
+          link->have += jobs.front()->length;
+          jobs.pop_front();
+        }
+        link->ring_cv.notify_all();
+        continue;
+      }
+      if (hopeless(job)) {
+        give_up("HTTP " + std::to_string(status), kRefusedRestMs);
+        break;
+      }
+      again(job, status >= 400 ? "HTTP " + std::to_string(status) : curl_easy_strerror(result),
+            status >= 400 || result == CURLE_COULDNT_CONNECT, std::min<std::int64_t>(after, 3600) * 1000);
+      if (link->broken) break;
+    }
+  }
+  if (multi) {
+    drop_jobs(multi, jobs);
+    curl_multi_cleanup(multi);
+  }
+  end_ring(link);
 }
 
 // Allocates the ring and starts its thread; the caller holds `ring_mutex`.
 bool start_ring(const std::shared_ptr<Link>& link) {
-  if (link->broken) return false;
+  if (link->broken) {
+    if (link->filling || ticks() < link->retry_at) return false;
+    link->broken = false;
+  }
   // Nothrow new: the build has no exceptions, and a ring that cannot be allocated is a range served
   // the old way, not a crash.
   if (!link->ring) {
-    link->ring.reset(new (std::nothrow) char[kRingBytes]);
-    if (!link->ring) { link->broken = true; return false; }
+    for (link->ring_bytes = ring_size; !link->ring && link->ring_bytes >= kLeastRing; ) {
+      link->ring.reset(new (std::nothrow) char[static_cast<std::size_t>(link->ring_bytes)]);
+      if (!link->ring) link->ring_bytes /= 2;
+    }
+    if (!link->ring) { link->broken = true; link->retry_at = in_ms(kRestMs); return false; }
   }
   if (!link->filling) {
     link->filling = true;
+    link->stream = link->connections.load() == 1;
+    link->strays = 0;
     { std::lock_guard lock(rings_mutex); ++rings_running; }
-    log(link->tag + " fetching ahead in " + std::to_string(kChunkJobs) + " origin connections");
-    std::thread(ring_loop, link).detach();
+    log(link->tag + " fetching ahead, " + (link->stream ? "as one long request, " : "up to " + std::to_string(link->connections.load()) + " origin connections, ") +
+        std::to_string(link->ring_bytes >> 20) + " MiB");
+    std::thread(link->stream ? stream_loop : ring_loop, link).detach();
   }
   return true;
 }
@@ -402,47 +670,60 @@ bool start_ring(const std::shared_ptr<Link>& link) {
 int serve_from_ring(const std::shared_ptr<Link>& link, int fd, const char* head, std::size_t head_size,
                     std::uint64_t first, std::uint64_t last) {
   const std::uint64_t length = last - first + 1;
-  // AppInst probes the first and last 64 KiB repeatedly. Prefetching 32 MiB for
-  // these probes churns connections and cancels useful requests on every seek.
-  if (length <= 64 * 1024) return 0;
-  if (length > kChunkBytes * 4) return 0;  // a range that wide is not what the console's queue asks
+  // AppInst probes the first and last 64 KiB repeatedly. Prefetching for these
+  // probes churns connections and cancels useful requests on every seek.
+  if (length <= 64 * 1024 || length > kStreamRange) return 0;
   std::unique_lock lock(link->ring_mutex);
   for (int attempt = 0; attempt < 8; ++attempt) {
-    if (link->broken || !start_ring(link)) return 0;
-    if (first < link->base || first - link->base > link->have) {
+    if (!start_ring(link)) return 0;
+    if (length > (link->stream ? std::min(kStreamRange, link->ring_bytes / 3) : kWidestRange)) return 0;
+    // A streamed window keeps a quarter of itself behind the console, whose connections do not ask in
+    // order, and waits for what comes soon: starting again elsewhere costs one of the counted requests.
+    const std::uint64_t behind = link->stream ? link->ring_bytes / 4 : 0;
+    const bool near = link->stream && first >= link->base && first <= link->base + link->have + kStreamAhead &&
+      (first <= link->base + link->have || first - link->base + length <= link->ring_bytes);
+    if (link->stream && !near && link->have && (link->waiting || ++link->strays < 2)) return 0;
+    if (link->stream ? !near : first < link->base || first - link->base > link->filled) {
       // A jump (the queue's first probes, or a seek): the window starts again where it asked.
       link->base = first;
       link->have = link->filled = 0;
       ++link->generation;
       link->ring_cv.notify_all();
-      continue;
-    }
-    if (const std::uint64_t delta = first - link->base) {
+    } else if (link->stream || first - link->base <= link->have) {
       // The console has read past this: drop it, so the window keeps room ahead of what it asks.
-      const std::uint64_t kept = link->have - delta;
-      std::memmove(link->ring.get(), link->ring.get() + delta, static_cast<std::size_t>(kept));
-      link->base = first;
-      link->have = kept;
+      // One that waits at the front of a streamed window still lets go of what lies well behind it.
+      const std::uint64_t delta = std::min(first - link->base > behind ? first - link->base - behind : 0, link->have);
+      link->base += delta;
+      link->have -= delta;
       link->filled -= delta;
-      link->ring_cv.notify_all();
+      if (delta) link->ring_cv.notify_all();
     }
-    const std::uint64_t at = first - link->base;
-    if (at + length > kRingBytes) return 0;
+    if (near) link->strays = 0;
+    // Otherwise the range starts among the chunks still on their way: waited for like the rest.
     const unsigned gen = link->generation;
     const auto deadline = Clock::now() + std::chrono::milliseconds(kRingWaitMs);
-    while (link->have < at + length) {
-      if (link->broken || !link->ring) break;
-      if (link->generation != gen) break;
-      if (link->ring_cv.wait_until(lock, deadline) == std::cv_status::timeout) return 0;
+    const auto whole = [&] { return first >= link->base && link->base + link->have >= last + 1; };
+    // The window has to reach past the range, the part of a chunk it may leave empty included.
+    if (first - link->base + length + (link->stream ? 0 : kMostChunk) > link->ring_bytes) return 0;
+    {
+      const Waiting waiting(*link);
+      while (!whole()) {
+        if (link->broken || !link->ring || link->generation != gen || first < link->base) break;
+        if (link->ring_cv.wait_until(lock, deadline) == std::cv_status::timeout) return 0;
+      }
     }
     if (link->broken) return 0;
-    if (link->generation != gen || !link->ring) continue;
+    if (link->generation != gen || !link->ring || !whole()) continue;
     // A whole range, from memory: the answer cannot be short, and the connection stays open for the
     // console's next range.
-    std::vector<char> body(link->ring.get() + static_cast<std::ptrdiff_t>(at),
-                           link->ring.get() + static_cast<std::ptrdiff_t>(at + length));
+    const std::size_t start = static_cast<std::size_t>(first % link->ring_bytes), size = static_cast<std::size_t>(length);
+    const std::size_t part = std::min(size, static_cast<std::size_t>(link->ring_bytes) - start);
+    std::unique_ptr<char[]> body(new (std::nothrow) char[size]);
+    if (!body) return 0;
+    std::memcpy(body.get(), link->ring.get() + start, part);
+    std::memcpy(body.get() + part, link->ring.get(), size - part);
     lock.unlock();
-    const bool sent = send_all(fd, head, head_size) && send_all(fd, body.data(), body.size());
+    const bool sent = send_all(fd, head, head_size) && send_all(fd, body.get(), size);
     if (sent) {
       link->delivered += length;
       std::lock_guard covered(link->coverage_mutex);
@@ -474,7 +755,7 @@ std::size_t forward_body(char* data, std::size_t size, std::size_t count, void* 
     // the console asked for, and anything else would hand it the wrong bytes.
     if (!f.response.matches(f.first, f.last, f.link->total)) { f.refused = true; return 0; }
     if (!send_all(f.fd, f.head.data(), f.head.size())) return 0;
-    f.started = true;
+    f.started = true; f.link->refused = 0;
   }
   if (size * count > f.last - f.first + 1 - f.sent || stopping || !send_all(f.fd, data, size * count)) return 0;
   {
@@ -581,8 +862,10 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
       link->unique = link->coverage.bytes;
       link->delivered = previous.delivered.load();
       link->requests = previous.requests.load();
+      link->connections = previous.connections.load();
       link->gets = previous.gets.load();
       link->asked = previous.asked.load();
+      link->notice = previous.notice;
     }
     link->url = request.url;
     link->path = request.path;
@@ -605,13 +888,13 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
 void serve_control(Connection& connection, const std::string& method, const std::string& command, const std::string& request) {
   const int fd = connection.fd;
   if (!connection.loopback) { reply(fd, 403, "Forbidden"); return; }
-  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + " headers-v1\n"); return; }
+  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + " headers-v1 ring-v3\n"); return; }
   if (command == "stats") {
     std::string body;
     for (const auto& item : stats())
       body += item.token + " " + std::to_string(item.total) + " " + std::to_string(item.delivered) + " " +
               std::to_string(item.requests) + " " + std::to_string(item.idle_ms) + " " + std::to_string(item.gets) + " " +
-              std::to_string(item.asked) + " " + std::to_string(item.unique) + "\n";
+              std::to_string(item.asked) + " " + std::to_string(item.unique) + " " + std::to_string(item.refused) + "\n";
     reply_text(fd, 200, "OK", body);
     return;
   }
@@ -620,6 +903,27 @@ void serve_control(Connection& connection, const std::string& method, const std:
   if (command == "remove") {
     while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) body.pop_back();
     remove(body);
+    reply_text(fd, 200, "OK", "ok\n");
+    return;
+  }
+  if (command == "notice") {
+    const auto line = body.find('\n');
+    if (line == std::string::npos || body.size() > 1024) { reply(fd, 400, "Bad Request"); return; }
+    {
+      std::lock_guard lock(mutex);
+      const auto found = links.find(body.substr(0, line));
+      if (found != links.end()) found->second->notice = body.substr(line + 1);
+    }
+    reply_text(fd, 200, "OK", "ok\n");
+    return;
+  }
+  if (command == "limit") {
+    const auto line = body.find('\n');
+    std::uint64_t count = 0;
+    if (line == std::string::npos || !pkg_http::number(pkg_http::trim(std::string_view(body).substr(line + 1)), count) || !count || count > kMostJobs) {
+      reply(fd, 400, "Bad Request"); return;
+    }
+    limit(body.substr(0, line), static_cast<unsigned>(count));
     reply_text(fd, 200, "OK", "ok\n");
     return;
   }
@@ -769,6 +1073,12 @@ bool serve_request(Connection& connection, std::string& pending, CURL*& curl, bo
   if (forward.refused || forward.status >= 400) {
     if (forward.refused && forward.status < 400) log(name + " origin returned an invalid package byte range");
     log(name + " request " + std::to_string(seen) + ": the origin answered HTTP " + std::to_string(forward.status));
+    // The link is over, as opposed to a host that is busy: the app says so and asks for a new one. The
+    // console, already downloading, is told of a bad gateway, which its queue can resume from.
+    if (forward.status == 200 || forward.status == 401 || forward.status == 403 || forward.status == 404 || forward.status == 410) {
+      link->refused = static_cast<unsigned>(forward.status);
+      if (link->delivered) { reply(fd, 502, "Bad Gateway"); return false; }
+    }
     if (forward.status == 403) reply(fd, 403, "Forbidden");
     else if (forward.status == 404 || forward.status == 410) reply(fd, 404, "Not Found");
     else reply(fd, 502, "Bad Gateway");
@@ -927,6 +1237,7 @@ bool serve(const Request& request, Served& out, std::string& error) {
 bool start(std::uint16_t wanted, const std::string& secret, std::uint16_t& bound, std::string& error) {
   std::lock_guard lock(mutex);
   control = secret;
+  ring_size = kHelperRing;
   if (!listen_on(wanted, error)) return false;
   bound = port;
   return true;
@@ -949,6 +1260,8 @@ std::vector<Stats> stats() {
     item.gets = link->gets;
     item.asked = link->asked;
     item.unique = link->unique;
+    item.refused = link->refused;
+    item.notice = link->notice;
     item.idle_ms = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration(now - link->last)).count());
     out.push_back(std::move(item));
   }
@@ -958,6 +1271,12 @@ std::vector<Stats> stats() {
 void remove(const std::string& token) {
   std::lock_guard lock(mutex);
   links.erase(token);
+}
+
+void limit(const std::string& token, unsigned connections) {
+  std::lock_guard lock(mutex);
+  const auto found = links.find(token);
+  if (found != links.end()) found->second->connections = std::clamp(connections, 1u, kMostJobs);
 }
 
 void stop() {

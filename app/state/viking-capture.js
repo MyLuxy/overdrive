@@ -58,14 +58,16 @@ import { sourceKind, webURL } from './download-sources.js';
     const power = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4 }[unit];
     return (unit.includes("I") ? [1024] : [1e3, 1024]).some((base) => Math.abs(bytes / base ** power - value) <= 0.5 * 10 ** -precision);
   }
+  // VikingFile rents storage wherever it likes and changes it without notice, so the server is not
+  // chosen from a list: its own link, already matched by name, says where the file is. What is asked
+  // of the server is a public HTTPS address; the file itself is checked by size, type and name.
+  var publicHost = (host) => /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host) && !/\.(?:local|localhost|internal|lan|home|arpa)$/.test(host);
   function transferURL(url) {
     const parsed = webURL(url);
-    // Vikingfile hands each file to one of its own servers (ar., am., zo. ... .vikingfile.com, seen
-    // 2026-10-18): any of its subdomains is its own.
-    const own = ["vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"].some((domain) => parsed.host === domain || parsed.host.endsWith(`.${domain}`));
-    if (!url.startsWith("https://") || parsed.origin !== `https://${parsed.host}` || parsed.path.includes("#") || !(own || parsed.host.endsWith(".s3.bhs.io.cloud.ovh.net") || parsed.host.endsWith(".s3.sbg.io.cloud.ovh.net") || parsed.host.endsWith(".r2.cloudflarestorage.com"))) {
+    if (!url.startsWith("https://") || parsed.origin.toLowerCase() !== `https://${parsed.host}` || parsed.path.includes("#") || !publicHost(parsed.host)) {
       // The host only, never the path or query: those carry the file's signed token.
-      console.log("[browser-capture] download host refused:", parsed.origin);
+      // Without "https://": the log hides whole addresses, and the host is what is needed here.
+      console.log("[browser-capture] download host refused:", parsed.host);
       throw new Error("Captured file redirected to an unsupported download host.");
     }
     return url;
@@ -83,6 +85,7 @@ import { sourceKind, webURL } from './download-sources.js';
       const location2 = response.headers?.location;
       if (!location2 || redirects === 5) throw new Error("Captured file exceeded its redirect limit.");
       url = location2.startsWith("/") && !location2.startsWith("//") ? webURL(url).origin + location2 : location2;
+      console.log("[browser-capture] the file is served by", webURL(url).host);
     }
   }
   async function validateVikingCapture(http, url, metadata, signal) {
@@ -128,7 +131,8 @@ import { sourceKind, webURL } from './download-sources.js';
     const page2 = webURL(url);
     if (!["vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"].includes(page2.host) || !/^\/f\/[a-z0-9]{10}$/i.test(page2.path))
       throw new Error("Unsupported Vikingfile page. Enter the final file link.");
-    const response = await http.request(url, { signal, maxBytes: 1024 * 1024 });
+    // Two thirds of a megabyte with the name and the size at the very end; a third of that gzipped.
+    const response = await http.request(url, { signal, maxBytes: 1024 * 1024, compressed: true });
     if (!response.ok) throw new Error(`Vikingfile metadata HTTP ${response.status}. Enter the final file link.`);
     return vikingMetadata(await response.text(), release.sizeBytes);
   }
@@ -151,4 +155,4 @@ import { sourceKind, webURL } from './download-sources.js';
       throw new Error(`Captured file is not part ${part}. Reopen the page and download that part.`);
   }
 
-export { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, requirePart, validateVikingCapture, vikingLinkPage };
+export { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, matchingVikingURL, requirePart, validateVikingCapture, publicHost, vikingLinkPage };

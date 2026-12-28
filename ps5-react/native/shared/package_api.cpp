@@ -112,6 +112,7 @@ JSValue proxy_stats(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JS_SetPropertyStr(ctx, entry, "gets", JS_NewFloat64(ctx, static_cast<double>(item.gets)));
     JS_SetPropertyStr(ctx, entry, "asked", JS_NewFloat64(ctx, static_cast<double>(item.asked)));
     JS_SetPropertyStr(ctx, entry, "unique", JS_NewFloat64(ctx, static_cast<double>(item.unique)));
+    JS_SetPropertyStr(ctx, entry, "refused", JS_NewUint32(ctx, item.refused));
     JS_SetPropertyUint32(ctx, out, index++, entry);
   }
   return out;
@@ -139,6 +140,13 @@ JSValue poll_helper(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JS_SetPropertyUint32(ctx, out, index++, entry);
   }
   return out;
+}
+JSValue proxy_limit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  std::uint32_t count = 0;
+  if (argc < 2 || JS_ToUint32(ctx, &count, argv[1]) || !count || count > 64)
+    return JS_ThrowTypeError(ctx, "packages.proxyLimit: expected a token and 1..64 connections");
+  pkg_proxy::limit(string_argument(ctx, argc, argv, 0), count);
+  return JS_UNDEFINED;
 }
 JSValue proxy_remove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   pkg_proxy::remove(string_argument(ctx, argc, argv, 0));
@@ -183,6 +191,7 @@ JSValue ps5_react_package_api(JSContext* ctx) {
   JS_SetPropertyStr(ctx, api, "proxyHeaders", JS_TRUE);
   JS_SetPropertyStr(ctx, api, "proxyFiles", JS_TRUE);
   JS_SetPropertyStr(ctx, api, "proxyStats", JS_NewCFunction(ctx, proxy_stats, "proxyStats", 0));
+  JS_SetPropertyStr(ctx, api, "proxyLimit", JS_NewCFunction(ctx, proxy_limit, "proxyLimit", 2));
   JS_SetPropertyStr(ctx, api, "proxyRemove", JS_NewCFunction(ctx, proxy_remove, "proxyRemove", 1));
   JS_SetPropertyStr(ctx, api, "startHelper", JS_NewCFunction(ctx, start_helper, "startHelper", 3));
   JS_SetPropertyStr(ctx, api, "startService", JS_NewCFunction(ctx, start_service, "startService", 0));

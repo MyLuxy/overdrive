@@ -38,16 +38,20 @@ struct Stats {
   unsigned requests = 0;
   std::uint64_t gets = 0, asked = 0;  // GET requests, and the bytes they asked for together
   std::uint64_t unique = 0;  // union of byte ranges actually delivered
+  unsigned refused = 0;      // the HTTP status of an origin that stopped giving the file: 0 while it does
+  std::string notice;        // what to tell the player then (the helper payload shows it)
 };
 // Starts the server on first use and adds the link; false with `error` set when it cannot listen.
 bool serve(const Request& request, Served& out, std::string& error);
 // Starts the server on `port` (0: any) with control commands under /control/<secret>/, answered to
 // 127.0.0.1 only: the helper payload is started this way, and the app adds links to it, reads their
 // progress and removes them over HTTP, also from a session that started after the helper did.
-//   GET  /control/<secret>/ping    "ok <port> headers-v1"
-//   GET  /control/<secret>/stats   "<token> <total> <delivered> <requests> <idle ms> <gets> <asked> <unique>"
+//   GET  /control/<secret>/ping    "ok <port> headers-v1 ring-v2"
+//   GET  /control/<secret>/stats   "<token> <total> <delivered> <requests> <idle ms> <gets> <asked> <unique> <refused>"
 //   POST /control/<secret>/add     body "<token or ->\n<total>\n<url>\n<file>": "token=…\nurl=…\nlocal=…\nport=…"
 //   POST /control/<secret>/remove  body "<token>"
+//   POST /control/<secret>/limit   body "<token>\n<connections>": the most origin connections, 1..64
+//   POST /control/<secret>/notice  body "<token>\n<text>": shown by the helper when the origin refuses the link
 //   POST /control/<secret>/add2    same four lines as add, then LF-separated origin headers (16 KiB max)
 bool start(std::uint16_t port, const std::string& secret, std::uint16_t& bound, std::string& error);
 // Milliseconds since any link was last asked for, or since the server started.
@@ -56,6 +60,8 @@ std::uint64_t idle_ms();
 std::vector<Stats> stats();
 // Forgets one link; the console's next request for it is answered 404.
 void remove(const std::string& token);
+// The most connections one link opens to its origin (64 until told otherwise).
+void limit(const std::string& token, unsigned connections);
 // Closes the server and every connection it holds.
 void stop();
 }

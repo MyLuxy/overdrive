@@ -390,6 +390,10 @@ homebrew use). The desktop preview disables or enables the SDL screen saver and
 prints `[power] keep awake on|off`. **Not yet validated on hardware**: no test
 has shown a console staying awake through its rest-mode timeout.
 
+`Power.turnOff()` turns the console off and returns whether it accepted. Only the
+background service does it (`sceSystemStateMgrTurnOff`); the app and the desktop
+preview return `false`. **Not yet validated on hardware.**
+
 ## Video (ABI v10)
 
 `<Video>` ([VIDEO.md](VIDEO.md)) is built on `video.open(source, options)`, which returns the
@@ -595,7 +599,11 @@ runs. A later session passes the `token` and `port` it got back to serve the sam
 URL again, which the console's queue reconnects to; a taken port is logged and
 replaced. `Packages.proxyStats()` returns `{token, total, delivered, requests,
 idleMs, unique, gets, asked}` for each link (`delivered` counts body bytes sent, a range asked twice
-twice) and `Packages.proxyRemove(token)` forgets one. Its first requests and any
+twice) and `Packages.proxyRemove(token)` forgets one.
+`connections` on `Packages.proxy` is the most the server opens to the origin (1..64, 64 when
+absent); the helper takes the same number with `POST limit` (token, then the number). A failed
+piece is asked again on fewer connections before the server falls back to a single one.
+ Its first requests and any
 origin error are logged as `pkg-proxy:` lines.
 
 `Packages.proxy({path, total, file, token, port})` serves a local package file in
@@ -621,8 +629,9 @@ size, length and encoding before delivering body bytes. `unique` counts the unio
 of delivered ranges, so retries cannot falsely complete the transfer.
 
 Small AppInst metadata probes (up to 64 KiB) bypass read-ahead. Larger cached
-ranges use two origin connections; changing the read window cancels old requests
-without marking the origin broken. Background service native pools are capped at
+ranges are read ahead on up to 64 origin connections (`connections` lowers it), two
+while the console is quiet; changing the read window cancels old requests without
+marking the origin broken. Background service native pools are capped at
 eight handles and use 256 KiB receive windows; the foreground title retains its
 existing limits. These budgets reduce network pressure while a game runs and
 are not evidence of a particular console-wide failure cause.
@@ -800,6 +809,39 @@ returned. Provenance: `native/ps5/payloads/browser/README.md` (Orbit Store 1.0.1
 A captured URL may already be stale; the app must validate host, decoded
 filename, HTTP status, content type and length before starting immediately.
 Local tests and compilation do not establish console/firmware support.
+
+`BrowserCapture.vikingCookies(userId)` reads the Vikingfile session the user opened in the console's
+browser (`/user/home/<id>/webkit/.../NKCookie.jar.db`, a SQLite file in WAL mode, read without locks
+or writes). It returns one `{error, cookies}` per jar with the unexpired cookies of `vikingfile.com`
+and nothing of any other site; on the desktop the list is empty. The values are credentials: send
+them only to Vikingfile over HTTPS, and never log or save them.
+
+### WebBrowser
+
+One web page drawn inside the app by the console's own WebKit, for a site a person has to pass
+themselves. `"webBrowser": true` in `app.json` builds it in (console filesystem access needed). PS5 only.
+
+```js
+import {WebBrowser} from '@ps5-react/core';
+if (WebBrowser.status().state === 'ready') {
+  const page = WebBrowser.open('https://example.com/', event => {
+    if (event.type === 'frame') setImage(event.image);     // <Image layer imageName={image} />
+    if (event.type === 'download') start(event.url);       // the engine's own transfer is already stopped
+  });
+}
+```
+
+The engine loads only while the app starts, before it leaves its sandbox, and only when the file
+`/data/ps5-react/<TITLE>/browser/enabled` exists; `status()` then says `ready`, or why not: `off`, `guard`
+(the start before this one never reached its first frame, so the file was removed), or `failed` with the
+step in `detail`. `browser-map.elf`, sent to the payload loader on port 9021, makes the system's
+libraries visible to the app until it closes.
+
+A page is 1280x720. `move`, `press(down, x, y)`, `scroll(x, y, dx, dy)`, `back`, `reload`, `navigate` and
+`close` drive it. A `download` event names the final address and, in `links`, the ones the click went
+through; a `page` event lists the same for a page that opened. A window the page asks for never opens: `popup` carries its address. Certificates that fail are
+refused, and cookies last until the app closes. How the engine is driven follows Pegasus DL+
+(GPL-3.0-or-later).
 
 Native shape: `browser.capture(prefix, suffix, timeoutSeconds, rejected, resume)` returns a task
 ID; `browser.cancel(id)` requests cancellation; `browser.poll()` consumes

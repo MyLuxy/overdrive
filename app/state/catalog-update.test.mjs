@@ -97,3 +97,38 @@ test('a published update is fetched within the native limit, kept, and applied t
   applyUpdate(loadUpdate(), games, []);
   assert.deepEqual(games.map((game) => game.id), ['CUSA00001']);
 });
+
+test('an update kept after the lists were made asks to reopen, and a lost network is asked again once', async () => {
+  const fresh = await import('./catalog-update.js?late');
+  const files = new Map();
+  Object.assign(FileSystem, {
+    exists: (path) => files.has(path), readFile: (path) => files.get(path), mkdir: () => {},
+    writeFile: (path, text) => { files.set(path, text); },
+    rename: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
+  });
+  let calls = 0, told = 0;
+  Http.request = async () => {
+    if (!calls++) throw new Error('no network');
+    return {status: 200, ok: true, headers: {}, text: async () => JSON.stringify(update())};
+  };
+  const stop = fresh.onUpdateWaiting(() => { told++; });
+  await fresh.fetchUpdate();
+  assert.equal(fresh.loadUpdate(), null);
+  assert.equal(told, 0);
+  await fresh.retryUpdate();
+  assert.equal(told, 1);
+  await fresh.retryUpdate();
+  assert.equal(calls, 2);
+  stop();
+  fresh.onUpdateWaiting(() => { told++; });
+  assert.equal(told, 2);
+});
+
+test('an update that arrives before the lists are made is theirs, with nothing to reopen', async () => {
+  const fresh = await import('./catalog-update.js?early');
+  let told = 0;
+  fresh.onUpdateWaiting(() => { told++; });
+  await fresh.fetchUpdate();
+  assert.equal(fresh.loadUpdate().generated, update().generated);
+  assert.equal(told, 0);
+});

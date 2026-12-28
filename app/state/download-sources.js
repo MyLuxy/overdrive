@@ -145,7 +145,9 @@ import {createFreeHostResolver} from './free-host-download.js';
       if (kind === "akirabox") return akiraBox(url, signal);
       // Buzzheavier's pages sit behind a Cloudflare check only a browser passes (403 to the app,
       // 2026-10-17): its file link is captured from the console's browser.
-      if (kind === "browser" || kind === "buzzheavier") throw new BrowserRequired(url);
+      // VikingFile's check is Cloudflare's too: reading its page here never gave a file, and only made
+      // the browser wait.
+      if (kind === "browser" || kind === "buzzheavier" || kind === "vikingfile") throw new BrowserRequired(url);
       if (kind === "filekeeper" || kind === "datanodes") return freeHost(url, signal, kind);
       const response = await request(url, { signal });
       const base = response.url || url;
@@ -153,7 +155,6 @@ import {createFreeHostResolver} from './free-host-download.js';
       const html = await response.text();
       let candidate;
       if (kind === "mediafire") candidate = anchor(html, "downloadButton");
-      if (kind === "vikingfile") candidate = anchor(html, "download-link");
       if (!candidate) throw new BrowserRequired(url);
       return direct(absolute(candidate, base), signal);
     }

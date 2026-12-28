@@ -47,10 +47,22 @@
       if (response.status !== 200) throw new Error(`the helper answered HTTP ${response.status} to ${command}: ${text.trim().slice(0, 120)}`);
       return text;
     };
-    const alive = async () => {
-      if (!config) return false;
+    const ping = async () => {
+      if (!config) return "";
       try {
-        return (await call("ping")).startsWith("ok");
+        return await call("ping");
+      } catch {
+        return "";
+      }
+    };
+    const alive = async () => (await ping()).startsWith("ok");
+    // A helper of an older version outlives an update of the app, until the console restarts, and reads
+    // ahead on fewer connections. It keeps the links the console is still fetching; with none left, a
+    // new one takes over on another port, and the old one ends by itself.
+    const outdated = async (answer) => {
+      if (/\bring-v3\b/.test(answer)) return false;
+      try {
+        return (await stats()).every((item) => (item.unique ?? item.delivered) >= item.total);
       } catch {
         return false;
       }
@@ -58,10 +70,20 @@
 
     /** Makes sure the helper runs: the one already there, or a new one on the same port. */
     async function ensure() {
-      if (await alive()) return;
+      const answer = await ping();
+      const running = answer.startsWith("ok");
+      if (running && !await outdated(answer)) return;
       starting ?? (starting = (async () => {
-        const wanted = config ?? { port: 0, secret: randomSecret() };
-        const { port } = await packages.startHelper({ port: wanted.port, secret: wanted.secret, log });
+        const wanted = config && !running ? config : { port: 0, secret: randomSecret() };
+        let started;
+        try {
+          started = await packages.startHelper({ port: wanted.port, secret: wanted.secret, log });
+        } catch (error) {
+          if (!running) throw error;
+          console.log(`[pkg-helper] the older helper stays: ${error.message}`);
+          return;
+        }
+        const { port } = started;
         if (wanted.port && port !== wanted.port) console.log(`[pkg-helper] port ${wanted.port} was taken; the helper listens on ${port}`);
         config = { port, secret: wanted.secret };
         keep();
@@ -73,7 +95,7 @@
     }
 
     /** Serves a link: { url, localUrl, token, port }; a token of before asks for that same link. */
-    async function add({ url, total, file, token = "", headers = {} }) {
+    async function add({ url, total, file, token = "", headers = {}, connections = 0 }) {
       const entries = Object.entries(headers);
       const block = entries.map(([name, value]) => {
         if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(String(value)))
@@ -86,6 +108,8 @@
       // Older running helpers reject add2 rather than silently dropping cookies.
       const served = fields(await call(entries.length ? "add2" : "add", `${token || "-"}\n${total}\n${url}\n${file || "package"}\n${block}`));
       if (!served.token) throw new Error("the helper named no link");
+      // A helper from before this command keeps its own number.
+      if (connections) await call("limit", `${served.token}\n${connections}`).catch(() => {});
       return { url: served.url || "", localUrl: served.local || "", token: served.token, port: Number(served.port) || config.port, background: true };
     }
 
@@ -94,9 +118,18 @@
       if (!config) return [];
       const text = await call("stats");
       return text.split("\n").filter(Boolean).map((line) => {
-        const [token, total, delivered, requests, idleMs, gets = "0", asked = "0", unique] = line.split(" ");
-        return { token, total: Number(total), delivered: Number(delivered), requests: Number(requests), idleMs: Number(idleMs), gets: Number(gets), asked: Number(asked), ...(unique === undefined ? {} : {unique: Number(unique)}) };
+        const [token, total, delivered, requests, idleMs, gets = "0", asked = "0", unique, refused] = line.split(" ");
+        return { token, total: Number(total), delivered: Number(delivered), requests: Number(requests), idleMs: Number(idleMs), gets: Number(gets), asked: Number(asked), ...(unique === undefined ? {} : {unique: Number(unique)}), ...(Number(refused) ? {refused: Number(refused)} : {}) };
       });
+    }
+
+    /** What the helper tells the player if this link expires, which may be with Overdrive closed. */
+    async function notice(token, text) {
+      if (!config) return;
+      try {
+        await call("notice", `${token}\n${text}`);
+      } catch {
+      }
     }
 
     async function remove(token) {
@@ -107,7 +140,7 @@
       }
     }
 
-    return { ensure, add, stats, remove, alive };
+    return { ensure, add, stats, notice, remove, alive };
   }
 
 export { createPkgHelper, fields };

@@ -3,8 +3,38 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {acquireImage, Archives, BrowserCapture, Controller, Downloads, FileSystem, Http, LocalNetwork, Power, Sound} from './native.js';
+import {acquireImage, Archives, BrowserCapture, Controller, Downloads, FileSystem, Http, LocalNetwork, Power, Sound, WebBrowser} from './native.js';
 import {setFrameBatcher} from './frame.js';
+
+test('a web page reports its events until it closes, and no later page is driven by the first', async () => {
+  const calls = [];
+  let events = [];
+  const record = name => (...values) => calls.push([name, ...values]);
+  globalThis.__ps5ReactNative = {webBrowser: {
+    width: 1280, height: 720, status: () => ({state: 'ready', detail: ''}), poll: () => events.splice(0),
+    ...Object.fromEntries(['open', 'navigate', 'close', 'back', 'reload', 'move', 'press', 'scroll'].map(name => [name, record(name)])),
+  }};
+  try {
+    assert.equal(WebBrowser.status().state, 'ready');
+    const seen = [];
+    const page = WebBrowser.open('https://example.com/', event => { seen.push(event.type); if (event.type === 'crashed') page.close(); });
+    events = [{type: 'frame', image: '@web:1'}, {type: 'crashed'}, {type: 'frame', image: '@web:2'}];
+    globalThis.__ps5ReactFrame(16);
+    assert.deepEqual(seen, ['frame', 'crashed']);
+    page.press(true, 1, 2);
+    const next = WebBrowser.open('https://example.org/', () => {});
+    page.close();
+    next.scroll(1, 2, 0, 40);
+    assert.deepEqual(calls, [['open', 'https://example.com/'], ['close'], ['open', 'https://example.org/'], ['scroll', 1, 2, 0, 40]]);
+    next.close();
+  } finally {
+    delete globalThis.__ps5ReactNative;
+  }
+  globalThis.__ps5ReactNative = {};
+  assert.equal(WebBrowser.status().state, 'unsupported');
+  assert.throws(() => WebBrowser.open('https://example.com/', () => {}), /no web browser/);
+  delete globalThis.__ps5ReactNative;
+});
 
 test('native network tasks deliver progress, release listeners and stop polling', async () => {
   let tick;

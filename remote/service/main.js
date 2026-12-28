@@ -7,10 +7,18 @@ import {serviceLocalization} from './localization.js';
 import {reloadServices} from '../../app/state/download-services.js';
 import {loadList} from '../../app/state/saved.js';
 import {archiveAccount} from '../../app/state/archive-account.js';
+import {vikingAccount} from '../../app/state/viking-account.js';
 import {VERSION} from '../../app/version.js';
 import {formats as formatIndex} from '../../app/data/formats.js';
 import {pausedSource} from '../../app/state/paused-hosts.js';
-import {preferredRelease} from '../../app/game/sources.js';
+import {asksWhere,preferredRelease} from '../../app/game/sources.js';
+import {pkgMode,setPkgMode} from '../../app/state/pkg-mode.js';
+import {setDebridMode} from '../../app/state/debrid-mode.js';
+import {activeMode,debridFor,linkedDebrid} from '../../app/state/debrid.js';
+import {debridURL} from '../../app/state/debrid-hosts.js';
+import {powersOff,setPowerOff} from '../../app/state/power-off.js';
+import {t} from '../../app/i18n/core.js';
+import {createPowerOff} from './power-off.js';
 import {createDispatcher} from './dispatcher.js';
 import {createStore,createJournal} from './store.js';
 import {createMailbox} from './mailbox.js';
@@ -32,9 +40,12 @@ queue.subscribe(()=>{if(packageMover.awake)Power.keepAwake(true);});
 diagnostics.emit('engine.ready',{protocol:1,jobs:queue.snapshot().length});
 const journal=createJournal(store);
 const localJournal=createJournal(store,'local-commands');
+// The app's own rules for a linked debrid service (DownloadButton.jsx).
+const debrid={linked:()=>linkedDebrid()[0]||'',mode:()=>activeMode(),setMode:setDebridMode,supports:release=>Boolean(debridURL(release)),
+  serviceFor:debridFor};
 const dispatcher=createDispatcher({queue,listGames:()=>filterGames({filters:NO_FILTERS,query:'',wishlist:[]}),getGame,editionsOf,
   storageRoots,freeBytes,driveName,diskUsage:root=>FileSystem.diskUsage(root),formatsOf:game=>formatIndex[game.id]||[],
-  availableReleases:game=>game.releases.filter(release=>!pausedSource(release)),recommended:preferredRelease,version:VERSION,journal});
+  availableReleases:game=>game.releases.filter(release=>!pausedSource(release)),recommended:preferredRelease,asksWhere,pkgMode,setPkgMode,debrid,debridMode:()=>activeMode(),version:VERSION,journal});
 const settings=store.get('settings')||{enabled:false,origin:'https://overdriveps5.dev'};
 if(globalThis.__overdriveStandalone===true){settings.enabled=true;store.set('settings',settings);}
 const bridge=createBridge({http:Http,store,dispatcher,origin:settings.origin});
@@ -86,7 +97,7 @@ async function local(request) {
   if(request.method==='files.cancelMove'){packageMover.cancel(a.id);return {ok:true};}
   // TV requests use the full existing queue contract, never this broader path on the relay.
   const localMethods=['enqueue','pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser',
-    'confirmCapturedFile','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives'];
+    'confirmCapturedFile','browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives'];
   if(request.method.startsWith('queue.')&&localMethods.includes(request.method.slice(6))) {
     return await queue[request.method.slice(6)](...a.values);
   }
@@ -112,9 +123,13 @@ setInterval(()=>{
   refreshLocale();
   reloadServices();
   archiveAccount.reload();
+  vikingAccount.reload();
   const limit=loadList('settings.json','settings').speedLimit;
   Downloads.setRateLimit([5,10,25].includes(limit)?limit*1024*1024:0);
 },2000);
+const powerOff=createPowerOff({busy:()=>queue.awake||packageMover.awake,enabled:powersOff,disable:()=>setPowerOff(false),
+  turnOff:()=>Power.turnOff(),warn:()=>Notifications.show('Overdrive',t('settings.powerOffNotice')),log:message=>console.log('[power-off] '+message)});
+setInterval(()=>{if(!shuttingDown)powerOff(queue.snapshot());},2000);
 let lastJobs=new Map();
 setInterval(()=>{
   const next=new Map();

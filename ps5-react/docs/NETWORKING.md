@@ -104,9 +104,11 @@ the wrong span is retried up to three attempts, and so is a validator difference
 a range that a fresh redirect sent to another node. A server without range
 support uses a single sequential connection; its partial files cannot resume.
 
-Resume requires the same validator, hash, size, range size and storage root, not
-the same URL: a signed link that expired can be resolved again and the partial
-continues. Without a strong ETag, a resume first downloads the last 64 KiB of the
+Resume requires the same hash, size, range size and storage root, not the same URL:
+a signed link that expired can be resolved again and the partial continues. When the
+validator differs too (the same file on another of the host's servers), sixteen
+64 KiB pieces spread over the saved bytes are compared with the new link's: all equal,
+the partial continues; one different, or nothing but zeros, and it starts over. Without a strong ETag, a resume first downloads the last 64 KiB of the
 last completed range again and compares it with the partial file; a difference
 fails with "the server's file changed since this partial download". Only
 completed, synced ranges survive resume; unfinished ranges download again. With
@@ -218,6 +220,7 @@ const catalog = await response.json();
 
 `method` supports uppercase GET, HEAD, POST, PUT, PATCH and DELETE. `body` is a
 UTF-8 string up to 1 MiB. `maxBytes` defaults to 1 MiB and accepts 1 byte–4 MiB.
+`compressed: true` lets the server gzip the answer; `maxBytes` counts it unpacked. Up to three requests run at once.
 Requests have a 30-second total timeout. The result exposes `status`, `ok`,
 the effective `url`, a frozen `headers` object with lowercase names, async
 `text()` and async `json()`. Non-2xx responses resolve normally;
@@ -261,10 +264,9 @@ Content-Range, Content-Length, ETag, encoding and final URL.
 The default concurrency is a starting point, not a measured PS5 optimum.
 
 TorBox CDN targets (`tb-cdn.io`, `tb-cdn.st`, `tb-cdn.cx`, `tb-cdn.earth` and `torbox.app`,
-including subdomains) start at sixteen connections when requested by Overdrive.
-Other recognized debrid CDNs keep their eight-connection
+including subdomains) and the other recognized debrid CDNs have an eight-connection
 cap. Debrid retries honour numeric `Retry-After` up to 300 seconds. Overdrive also
-targets sixteen connections for converted TorBox jobs when enqueueing, including resumed
+targets eight connections for converted TorBox jobs when enqueueing, including resumed
 jobs and multipart sources. Validate this policy with `python3 tools/test_network_policy.py`.
 
 The FIFO queue accepts eight unconsumed tasks, with **one task active at a time**;

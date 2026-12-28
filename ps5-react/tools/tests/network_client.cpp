@@ -64,12 +64,20 @@ int main(int argc, char** argv) {
     request.expected_bytes = offset;
   }
   std::string error;
+  request.compressed = std::getenv("NETWORK_TEST_COMPRESSED") != nullptr;
+  // A long poll already waiting for its answer: the request measured must not queue behind it.
+  if (const char* waiting = std::getenv("NETWORK_TEST_BEHIND")) {
+    network::Request poll;
+    poll.url = waiting;
+    if (!network::enqueue(std::move(poll), error)) { std::cerr << error << '\n'; network::stop(); return 4; }
+  }
   const auto id = network::enqueue(std::move(request), error);
   if (!id) { std::cerr << error << '\n'; network::stop(); return 4; }
   const char* deadline = std::getenv("NETWORK_TEST_DEADLINE_MS");
   const long long deadline_ms = deadline ? std::atoll(deadline) : 15000;
   const auto started = std::chrono::steady_clock::now();
-  std::uint64_t peak_buffer = 0;
+  // The most the resumable progress ever fell by while the task ran: what a player sees go backwards.
+  std::uint64_t peak_buffer = 0, best = 0, regressed = 0;
   unsigned peak_connections = 0;
   for (;;) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
@@ -80,7 +88,10 @@ int main(int argc, char** argv) {
     }
     if ((cancel_ms && elapsed >= cancel_ms) || elapsed > deadline_ms) network::cancel(id);
     for (const auto& result : network::poll()) {
+      if (result.id != id) continue;
       peak_buffer = std::max(peak_buffer, result.buffered);
+      best = std::max(best, result.completed_bytes);
+      regressed = std::max(regressed, best-result.completed_bytes);
       peak_connections = std::max(peak_connections, result.connections);
       if (result.state == "completed" || result.state == "failed" || result.state == "cancelled") {
         std::cout << "{\"state\":" << escaped(result.state) << ",\"error\":" << escaped(result.error)
@@ -92,6 +103,7 @@ int main(int argc, char** argv) {
           first = false; std::cout << escaped(name) << ":" << escaped(value);
         }
         std::cout << "},\"retries\":" << result.retries
+          << ",\"completedBytes\":" << result.completed_bytes << ",\"regressed\":" << regressed
           << ",\"received\":" << result.received << ",\"status\":" << result.status
           << ",\"peakBuffer\":" << peak_buffer << ",\"peakConnections\":" << peak_connections
           << ",\"milliseconds\":" << elapsed << "}" << '\n';

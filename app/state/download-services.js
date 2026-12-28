@@ -1,5 +1,5 @@
-// The services a pasted link or magnet can be handed to (issues #20 and #89): TorBox's, Real-Debrid's
-// and Premiumize's debrid APIs, and a qBittorrent WebUI on the home network. Each needs the user's
+// The services a pasted link or magnet can be handed to (issues #20 and #89): TorBox's API,
+// and a qBittorrent WebUI on the home network. Each needs the user's
 // own credentials, entered once on the console and kept in settings.json beside the speed limit.
 // Nothing here has a default: an empty field means the service is not set up, and the Downloads page
 // offers the setup instead. settings.json sits in the app's data folder, outside the app image, so a
@@ -10,14 +10,9 @@ import { loadList, saveList } from './saved.js';
 
   var SETTINGS = "settings.json";
   var FIELDS = {
-    torbox: "torboxKey", realdebrid: "realdebridToken", premiumize: "premiumizeKey",
-    address: "qbittorrentAddress", user: "qbittorrentUser", password: "qbittorrentPassword",
-    // A Real-Debrid phone login (device-login.js): its token lasts hours, these renew it.
-    realdebridRefresh: "realdebridRefresh", realdebridClient: "realdebridClient", realdebridSecret: "realdebridSecret",
-    realdebridExpires: "realdebridExpires"
+    torbox: "torboxKey",
+    address: "qbittorrentAddress", user: "qbittorrentUser", password: "qbittorrentPassword"
   };
-  // What a typed Real-Debrid token replaces: a private API token never expires and needs none of it.
-  var REALDEBRID_LOGIN = ["realdebridRefresh", "realdebridClient", "realdebridSecret", "realdebridExpires"];
 
   // "192.168.1.10:8080", "http://192.168.1.10:8080/" and "https://host/qbittorrent" are all an
   // address; what is not one (no host, a space) is refused before it is saved.
@@ -35,9 +30,8 @@ import { loadList, saveList } from './saved.js';
     const settings = loadList(SETTINGS, "settings");
     const text = (key) => typeof settings[key] === "string" ? settings[key] : "";
     return {
-      torbox: text(FIELDS.torbox).trim(), realdebrid: text(FIELDS.realdebrid).trim(), premiumize: text(FIELDS.premiumize).trim(),
-      address: text(FIELDS.address).trim(), user: text(FIELDS.user).trim(), password: text(FIELDS.password),
-      ...Object.fromEntries(REALDEBRID_LOGIN.map((field) => [field, text(FIELDS[field]).trim()]))
+      torbox: text(FIELDS.torbox).trim(),
+      address: text(FIELDS.address).trim(), user: text(FIELDS.user).trim(), password: text(FIELDS.password)
     };
   }
 
@@ -76,8 +70,6 @@ import { loadList, saveList } from './saved.js';
   /** Saves one service field ("torbox", "address", "user", "password"); null or "" clears it. */
   function setService(field, value) {
     if (!(field in FIELDS)) throw new Error("Unknown download service field.");
-    // A token typed by hand is the account's own, which never expires: a phone login's renewal goes.
-    if (field === "realdebrid") return setServices({ realdebrid: value, ...Object.fromEntries(REALDEBRID_LOGIN.map((name) => [name, ""])) });
     setServices({ [field]: value });
   }
 
@@ -89,14 +81,6 @@ import { loadList, saveList } from './saved.js';
 
   function torbox() {
     return current.torbox || null;
-  }
-
-  function realdebrid() {
-    return current.realdebrid || null;
-  }
-
-  function premiumize() {
-    return current.premiumize || null;
   }
 
   function useServices() {
@@ -112,4 +96,4 @@ import { loadList, saveList } from './saved.js';
     return state;
   }
 
-export { premiumize, qbittorrent, realdebrid, serviceAddress, services, setService, setServices, torbox, useServices, reloadServices };
+export { qbittorrent, serviceAddress, services, setService, setServices, torbox, useServices, reloadServices };

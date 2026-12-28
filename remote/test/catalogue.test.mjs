@@ -50,3 +50,10 @@ test('filter inputs are validated and mounted drives remain selectable even when
   const snapshot=publicSnapshot({protocol:1,drives:[{root:'/data',free:0,total:825e9},{root:'/mnt/usb0',free:0,total:2e12},{root:'/system',free:1e6}],jobs:[]});
   assert.equal(snapshot.drives.length,2);assert.equal(snapshot.drives[1].free,0);
 });
+
+test('the front page shows the chosen genres, in their order',()=>{
+  const names=['Indie','Fitness','RPG','Racing','Horror','Fighting','Educational','Casual','Arcade','Adventure','Action'];
+  const home=catalogueHome(names.map(name=>({id:name,title:name,genres:[name]})));
+  assert.deepEqual(home.genreTiles.map(tile=>tile.genre),['Action','Adventure','Arcade','Casual','Racing','Fighting','Horror','Indie']);
+  assert.equal(home.genres.length,names.length,'the filters keep them all');
+});

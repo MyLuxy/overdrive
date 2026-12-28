@@ -15,7 +15,7 @@ const SIGNED_LINK = 'https://asia-upload.04b3d96d52475741e6b10f97f0a84a16.r2.clo
   '&X-Amz-Date=20261025T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=' + 'a'.repeat(64);
 
 // The console's answer to a link: 'accepted' reports bytes, 'refused' fails, 'silent' says nothing.
-function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false, originHeaders = {}, archiveAuth = null, streamWatchMs = 30000, unique, background = false, part = false} = {}) {
+function harness({maxConnections, head = PS4_HEAD, status = 206, console: answer = 'accepted', platform = 'ps5', format = 'binary', redirect = false, size = 100e9, url = 'https://cdn.example/file.pkg', proxy = true, lan = '192.168.1.20', saved = null, delivered = () => 0, helper = null, streamMode, endless = false, originHeaders = {}, archiveAuth = null, streamWatchMs = 30000, unique, background = false, part = false} = {}) {
   const files = new Map();
   if (part) files.set('/data/downloads/files/game.binary.part', 'part');
   const dirs = new Set(['/data']);
@@ -91,6 +91,7 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
         const verdict = typeof answer === 'function' ? answer(request.url) : answer;
         if (verdict === 'refused') return fail(new Error(`Packages.install ${SIGNED_LINK}: The console refused the package. (0x80990085)`));
         task.snapshot = {state: 'installing', written: 0};
+        if (verdict === 'late') setTimeout(() => { task.snapshot = {state: 'installing', written: 0, contentId: 'UP0001-CUSA04013_00-TITANFALL2000000'}; }, 90);
         if (verdict === 'registered') task.snapshot.contentId = 'UP0001-CUSA04013_00-TITANFALL2000000';
         if (verdict === 'accepted') {
           task.snapshot = {state: 'installing', written: 1 << 20, total: 1 << 30};
@@ -106,7 +107,7 @@ function harness({head = PS4_HEAD, status = 206, console: answer = 'accepted', p
     nextAction: release.format === 'pkg' ? 'installer-required' : 'downloaded',
   })};
   const queue = createDownloadQueue({
-    fs, http, downloads, packages, formats,
+    fs, http, downloads, packages, formats, ...maxConnections ? {maxConnections} : {},
     dataDir: '/data', platform,
     archives: {streams: true, supportsAsyncInspection: false, inspect: () => ({kind: null})},
     notifications: {show() {}}, power: {keepAwake() {}},
@@ -185,7 +186,7 @@ test('a refused link is offered again through the app on the LAN, and taken ther
     ['https://cdn.example/file.pkg', PS4_ID],
     ['http://192.168.1.20:41000/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/game.pkg', PS4_ID],
   ]);
-  assert.deepEqual(fixture.proxied, [{url: 'https://cdn.example/file.pkg', total: 100e9, file: 'game.pkg'}]);
+  assert.deepEqual(fixture.proxied, [{url: 'https://cdn.example/file.pkg', total: 100e9, file: 'game.pkg', connections: 64}]);
   assert.equal(job.proxy.token, 'a'.repeat(64));
   assert.equal(job.proxy.port, 41000);
   assert.equal(job.proxy.origin, 'https://cdn.example/file.pkg');
@@ -273,7 +274,7 @@ test('after a restart the package is served again on its own token and port, wit
   let sent = 1e9;
   const fixture = harness({saved: servedJob(proxy), delivered: () => sent});
   for (let until = Date.now() + 2000; !fixture.proxied.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual(fixture.proxied, [{url: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', token: 'b'.repeat(64), port: 41234}]);
+  assert.deepEqual(fixture.proxied, [{url: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', token: 'b'.repeat(64), port: 41234, connections: 64}]);
   // The production watcher is unref'ed: poll with a bounded, referenced timer
   // so Node can wait for it without depending on another test's event loop.
   let progress;
@@ -375,7 +376,7 @@ test('outside the PS5 nothing is probed', async () => {
 
 // The helper payload (pkg-helper.js) serves the package once Overdrive has closed: the console's
 // download goes on while the player uses the console for anything else.
-function fakeHelper({fails = false, running = false, delivered = () => 0} = {}) {
+function fakeHelper({fails = false, running = false, delivered = () => 0, requests = () => 4} = {}) {
   const added = [], removed = [];
   return {
     added, removed,
@@ -387,7 +388,7 @@ function fakeHelper({fails = false, running = false, delivered = () => 0} = {}) 
       const token = request.token || 'e'.repeat(64);
       return {url: `http://192.168.1.20:42000/${token}/${request.file}`, localUrl: `http://127.0.0.1:42000/${token}/${request.file}`, token, port: 42000, background: true};
     },
-    stats: async () => added.map(request => ({token: request.token || 'e'.repeat(64), total: request.total, delivered: delivered(), requests: 4, idleMs: 0})),
+    stats: async () => added.map(request => ({token: request.token || 'e'.repeat(64), total: request.total, delivered: delivered(), requests: requests(), idleMs: 0})),
     remove: async token => { removed.push(token); },
   };
 }
@@ -407,7 +408,7 @@ test('removing a sent PKG history row leaves the independent helper serving it',
 });
 
 test('headless downloads retain foreground throughput and provider connection caps',async()=>{
-  for (const [url,connections] of [['https://cdn.example/file.bin',64],['https://node.tb-cdn.io/file.bin',16]]) {
+  for (const [url,connections] of [['https://cdn.example/file.bin',64],['https://node.tb-cdn.io/file.bin',8]]) {
     for (const background of [false,true]) {
       const fixture=harness({url,format:'binary',streamMode:'here',background});
       await settled(fixture);
@@ -416,10 +417,18 @@ test('headless downloads retain foreground throughput and provider connection ca
   }
 });
 
-test('headless downloads from the TorBox CDN take sixteen connections', async () => {
+test('the connections chosen in Settings lower what a source gets and never raise it (issue #180)',async()=>{
+  for (const [url,chosen,connections] of [['https://cdn.example/file.bin',8,8],['https://node.tb-cdn.io/file.bin',32,8],['https://node.tb-cdn.io/file.bin',8,8]]) {
+    const fixture=harness({url,format:'binary',streamMode:'here',maxConnections:()=>chosen});
+    await settled(fixture);
+    assert.equal(fixture.enqueued[0].connections,connections);
+  }
+});
+
+test('headless downloads from the TorBox CDN take eight connections', async () => {
   const fixture = harness({format: 'binary', streamMode: 'here', background: true, url: 'https://download.tb-cdn.io/file.pkg'});
   await settled(fixture);
-  assert.equal(fixture.enqueued[0].connections, 16);
+  assert.equal(fixture.enqueued[0].connections, 8);
 });
 
 test('new TorBox CDN downloads request 128 MiB ranges, other hosts 4 MiB', async () => {
@@ -518,6 +527,45 @@ test('silence without native registration is not accepted as a successful handof
   assert.equal(fixture.enqueued.length, 1);
 });
 
+test('a console still reading the package is waited for, and not offered it again', async () => {
+  let asked = 0;
+  const since = Date.now();
+  const helper = fakeHelper({requests: () => ++asked});
+  const fixture = harness({format: 'pkg', helper, url: SIGNED_LINK, streamWatchMs: 40, console: () => 'late'});
+  const job = await settled(fixture);
+  assert.equal(job.streamed, true);
+  assert.equal(fixture.enqueued.length, 0);
+  assert.equal(fixture.installs.length, 1);
+  assert.ok(asked >= 2 && Date.now() - since >= 100);
+});
+
+test('a console that stopped reading, or reads without end, is given up on', async () => {
+  for (const requests of [() => 4, (() => { let count = 0; return () => ++count; })()]) {
+    const fixture = harness({format: 'binary', helper: fakeHelper({requests}), url: SIGNED_LINK, streamWatchMs: 20, console: 'silent'});
+    const job = await settled(fixture);
+    assert.notEqual(job.streamed, true);
+    assert.equal(fixture.enqueued.length, 1);
+  }
+});
+
+test('a console reading the package in one long request has taken it, confirmation or not', async () => {
+  let read = 0;
+  const helper = fakeHelper({requests: () => 6, delivered: () => (read += 40 * 1024 * 1024)});
+  const fixture = harness({format: 'pkg', helper, url: SIGNED_LINK, streamWatchMs: 20, console: 'silent'});
+  const job = await settled(fixture);
+  assert.equal(job.streamed, true);
+  assert.equal(job.proxy.background, true);
+  assert.equal(fixture.enqueued.length, 0);
+  assert.equal(fixture.installs.length, 1);
+});
+
+test('what a link had already sent before this offer does not count as the console taking it', async () => {
+  const fixture = harness({format: 'binary', helper: fakeHelper({delivered: () => 5e9}), url: SIGNED_LINK, streamWatchMs: 20, console: 'silent'});
+  const job = await settled(fixture);
+  assert.notEqual(job.streamed, true);
+  assert.equal(fixture.enqueued.length, 1);
+});
+
 test('native registration can wait in the system queue before its first byte', async () => {
   const fixture = harness({console: 'registered', streamWatchMs: 20});
   const job = await settled(fixture);
@@ -534,16 +582,41 @@ test('repeated byte ranges do not finish an incompletely served package', async 
   assert.equal(job.message, 'downloads.proxyProgress');
 });
 
-test('a refused link goes to the helper, so Overdrive can close while the console downloads it', async () => {
+test('a link goes to the helper first, so it comes on many connections and Overdrive can close', async () => {
   const helper = fakeHelper();
   const fixture = harness({console: url => url.includes(':42000/') ? 'accepted' : 'refused', format: 'pkg', helper});
   const job = await settled(fixture);
   assert.equal(job.state, 'installed', job.error);
   assert.equal(job.proxy.background, true);
   assert.equal(job.message, 'downloads.streamedBackground');
-  assert.deepEqual(fixture.installs.map(item => item.url), ['https://cdn.example/file.pkg', HELPER_LAN]);
+  assert.deepEqual(fixture.installs.map(item => item.url), [HELPER_LAN]);
   assert.equal(fixture.proxied.length, 0, 'the app serves nothing itself');
-  assert.deepEqual(helper.added, [{url: 'https://cdn.example/file.pkg', total: 100e9, file: 'game.pkg'}]);
+  assert.deepEqual(helper.added, [{url: 'https://cdn.example/file.pkg', total: 100e9, file: 'game.pkg', connections: 64}]);
+});
+
+test('a console that refuses the helper is offered the link itself, and the helper forgets it', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({console: url => url.includes(':42000/') ? 'refused' : 'accepted', format: 'pkg', helper});
+  const job = await settled(fixture);
+  assert.equal(job.state, 'installed', job.error);
+  assert.equal(fixture.installs.at(-1).url, 'https://cdn.example/file.pkg');
+  assert.equal(helper.removed.length, 1);
+});
+
+test('a TorBox PKG reaches the console only through the helper, on one connection: its CDN counts requests', async () => {
+  const helper = fakeHelper();
+  const fixture = harness({format: 'pkg', helper, url: 'https://store.tb-cdn.io/file.pkg'});
+  await settled(fixture);
+  assert.equal(helper.added.length, 1);
+  assert.equal(helper.added[0].connections, 1);
+  assert.equal(fixture.installs.length, 1);
+  assert.ok(!fixture.installs[0].url.includes('tb-cdn.io'), fixture.installs[0].url);
+});
+
+test('a TorBox PKG the console refuses is never offered as the bare link', async () => {
+  const fixture = harness({format: 'pkg', console: 'refused', helper: fakeHelper(), url: 'https://store.tb-cdn.io/file.pkg'});
+  await settled(fixture);
+  assert.ok(fixture.installs.filter(item => item.url).every(item => !item.url.includes('tb-cdn.io')));
 });
 
 test('a helper that does not start leaves the app serving it, which has to stay open', async () => {
@@ -578,7 +651,7 @@ test('reopened, the app finds the helper still serving and shows its progress', 
   const proxy = {token: 'f'.repeat(64), port: 42000, origin: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', since: Date.now(), background: true};
   const fixture = harness({saved: servedJob(proxy), helper});
   for (const until = Date.now() + 2000; !helper.added.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.deepEqual(helper.added, [{url: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', token: 'f'.repeat(64)}]);
+  assert.deepEqual(helper.added, [{url: 'https://cdn.example/file.pkg', total: 4e9, file: 'game.pkg', token: 'f'.repeat(64), connections: 64}]);
   assert.equal(fixture.proxied.length, 0);
   for (const until = Date.now() + 8000; Date.now() < until;) {
     const job = fixture.queue.snapshot().find(item => item.id === fixture.id);

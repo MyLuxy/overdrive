@@ -296,6 +296,8 @@ export const Power = {
    * @param {boolean} enabled
    */
   keepAwake: enabled => host().power.keepAwake(Boolean(enabled)),
+  /** Turns the console off, from the background service only; false when it was not done. */
+  turnOff: () => typeof host().power.turnOff === 'function' && host().power.turnOff() === true,
 };
 
 export const Display = {
@@ -561,7 +563,8 @@ export const Packages = Object.freeze({
   get proxyFiles() {
     return host().packages.proxyFiles === true;
   },
-  proxy({url, path, total, file = '', token = '', port = 0, headers = {}}) {
+  /** `connections`: the most the server opens to `url` for this link, 64 when not given. */
+  proxy({url, path, total, file = '', token = '', port = 0, headers = {}, connections}) {
     const block = Object.entries(headers).map(([name, value]) => {
       if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(String(value)))
         throw new Error('Packages.proxy: invalid origin header');
@@ -569,7 +572,9 @@ export const Packages = Object.freeze({
     }).join('');
     if (block && host().packages.proxyHeaders !== true) throw new Error('Packages.proxy: this host cannot forward origin headers');
     if (path !== undefined && host().packages.proxyFiles !== true) throw new Error('Packages.proxy: this host cannot serve files');
-    return host().packages.proxy(path ?? url, total, file, token, port, block);
+    const served = host().packages.proxy(path ?? url, total, file, token, port, block);
+    if (connections && typeof host().packages.proxyLimit === 'function') host().packages.proxyLimit(served.token, connections);
+    return served;
   },
   proxyStats() {
     return host().packages.proxyStats();
@@ -649,6 +654,63 @@ export const BrowserCapture = Object.freeze({
   capture({prefix = 'https://vikingfile.com/d/', suffix, timeoutSeconds = 180, rejected = [], resume = false}) {
     const id = host().browser.capture(prefix, suffix, timeoutSeconds, rejected, Boolean(resume));
     return networkTask(id, 'BrowserCapture.capture', '', 'browser');
+  },
+  /**
+   * Vikingfile's cookies in the console browser of this user, one entry per jar: never another
+   * site's. Empty where there is no such browser, and on a host older than this call.
+   * @returns {{error: string, cookies: {name: string, value: string, domain: string, path: string, secure: boolean}[]}[]}
+   */
+  vikingCookies: user => typeof host().browser.vikingCookies === 'function' ? host().browser.vikingCookies(user) : [],
+});
+
+let webPage = null;
+let stopWebPolling = null;
+
+function pollWebPage() {
+  for (const event of host().webBrowser.poll()) {
+    if (!webPage) return;
+    webPage(event);
+  }
+}
+
+/**
+ * One web page drawn inside the app by the console's own WebKit ("webBrowser" in app.json, PS5 only).
+ * Its downloads are not saved: the app hears where each one is. See docs/NATIVE-API.md.
+ */
+export const WebBrowser = Object.freeze({
+  /** @returns {{state: 'ready' | 'off' | 'guard' | 'failed' | 'unsupported', detail: string}} */
+  status: () => host().webBrowser?.status() ?? {state: 'unsupported', detail: ''},
+  /**
+   * Opens the page; throws when the engine is not ready or another page is open. `listener` receives
+   * its events, a `frame` with the image name to draw among them.
+   * @param {string} url
+   * @param {(event: {type: 'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed',
+   *   url: string, links: string[], filename: string, mime: string, image: string, error: string}) => void} listener
+   */
+  open(url, listener) {
+    if (typeof listener !== 'function') throw new TypeError('WebBrowser.open: expected a function');
+    const browser = host().webBrowser;
+    if (!browser) throw new Error('WebBrowser.open: this host has no web browser');
+    browser.open(url);
+    webPage = listener;
+    stopWebPolling ??= onFrameUnbatched(pollWebPage);
+    const own = action => (...values) => { if (webPage === listener) action(...values); };
+    return {
+      width: browser.width,
+      height: browser.height,
+      navigate: own(next => browser.navigate(next)),
+      back: own(() => browser.back()),
+      reload: own(() => browser.reload()),
+      move: own((x, y) => browser.move(x, y)),
+      press: own((down, x, y) => browser.press(down, x, y)),
+      scroll: own((x, y, dx, dy) => browser.scroll(x, y, dx, dy)),
+      close: own(() => {
+        webPage = null;
+        stopWebPolling?.();
+        stopWebPolling = null;
+        browser.close();
+      }),
+    };
   },
 });
 

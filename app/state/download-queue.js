@@ -10,9 +10,11 @@
 import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
 import { archivePassword } from './archive-password.js';
-import { backgroundConnections, downloadConnections, freshRangeBytes } from './download-connections.js';
+import { backgroundConnections, countsRequests, downloadConnections, freshRangeBytes } from './download-connections.js';
 import { BrowserRequired, archiveRefusal, cancellation, createSourceResolver, sourceKind, webURL } from './download-sources.js';
 import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCapturedLink } from './browser-links.js';
+import { cloudFile } from './torbox-cloud.js';
+import { createPageCapture } from './page-capture.js';
 import { readJSON } from './read-json.js';
 import { finishedHeaders, inspectHeaders, optionalHeaders } from './archive-headers.js';
 import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
@@ -158,6 +160,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
   var PASSWORD_FAILURE = /archive password|RAR5 password|passphrase/i;
   // Browser captures get a longer window for providers with extra verification steps.
   var LINK_CAPTURE_SECONDS = 300;
+  // A page inside Overdrive is on screen the whole time, with nothing else to come back from.
+  var PAGE_CAPTURE_SECONDS = 900;
   // Datanodes' dlproxy.uk gateway (FileKeeper's files too) can answer every range HTTP 503 with
   // Retry-After: 60 for a while. The engine honours it, with its connections down to a few, and the
   // download sits at 0 MB/s for minutes; a new transfer of the same link, which Pause and Resume
@@ -223,7 +227,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }).map((job2) => {
       delete job2.captureState;
       delete job2.captureError;
+      delete job2.captureBuiltIn;
       delete job2.captureFile;
+      delete job2.reconnecting;
       delete job2.fallbacks;
       // A new launch may sign in again once, whatever the last one left behind (archive-account.js).
       delete job2.reauthTried;
@@ -264,6 +270,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     releasesOf,
     browserCapture,
     archiveAuth,
+    vikingAuth,
+    // The player's own ceiling (connection-limit.js), over what each source allows.
+    maxConnections = () => 64,
     stallMs = STALL_MS,
     // The package helper (pkg-helper.js), whose links keep working once the app has closed; without
     // one, a package the console takes from the app is served by the app itself.
@@ -284,7 +293,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     const serving = /* @__PURE__ */ new Set();
     // Preserve the tested 1.1.5 throughput policy for both single and multipart downloads.
     const connectionsFor = (options, viaTorbox) =>
-      background ? backgroundConnections(options, viaTorbox) : downloadConnections(options, viaTorbox);
+      Math.min(maxConnections(), background ? backgroundConnections(options, viaTorbox) : downloadConnections(options, viaTorbox));
+    // A PKG served to the console's own downloads: what the same download would open inside Overdrive.
+    const servedConnections = (job2, url) => countsRequests({ url }, job2.viaTorbox) ? 1 : job2.options?.archive ? Math.min(maxConnections(), 4) : connectionsFor({ url }, job2.viaTorbox);
     const torboxSkipNoticed = /* @__PURE__ */ new Set();
     /** Tells the user once per download why TorBox was passed over, since the host's own speed is far slower. */
     function announceTorboxSkip(job2, skip) {
@@ -392,6 +403,32 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
       return { byToken, answered };
     };
+    // A link that expires stops the console's download half way. The job says so and offers Reconnect;
+    // after it, the row keeps saying what to do in the PS5's Downloads until bytes move again. True when
+    // the row is not to show progress, "changed" when that has just begun.
+    const linkState = (job2, entry, where) => {
+      const proxy = job2.proxy;
+      const mark = proxy.halted;
+      if (mark) {
+        // A new helper counts from zero.
+        if (entry.delivered < mark.delivered || entry.requests < mark.requests) proxy.halted = { delivered: entry.delivered, requests: entry.requests };
+        else if (entry.delivered > mark.delivered && !entry.refused) {
+          delete proxy.halted;
+          delete proxy.expired;
+          return false;
+        }
+      }
+      if (proxy.expired || job2.reconnecting) return true;
+      if (!entry.refused || mark && entry.requests <= proxy.halted.requests) return Boolean(mark);
+      proxy.expired = true;
+      proxy.halted = { delivered: entry.delivered, requests: entry.requests };
+      job2.message = t("downloads.linkExpired");
+      console.log(`[download-queue] ${job2.id}: the host answers ${entry.refused} to the link the console was downloading from; it needs a new one`);
+      // The helper says it by itself, with Overdrive closed too.
+      if (where === "app") notifications.show(t("downloads.notice.linkExpired"), job2.title);
+      return "changed";
+    };
+    const tellExpiry = (job2, token) => void helper?.notice?.(token, `${t("downloads.notice.linkExpired")}\n${job2.title}`);
     const look = async () => {
       const { byToken, answered } = await readStats();
       looks++;
@@ -422,6 +459,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.message = t("downloads.proxyDone");
           console.log(`[download-queue] ${id}: the console has fetched every byte (${entry.requests} requests); it installs the rest by itself`);
           settled = true;
+          continue;
+        }
+        const held = linkState(job2, entry, where);
+        if (held) {
+          if (held === "changed") settled = true;
           continue;
         }
         const values = { done: formatBytes(fetched), total: formatBytes(entry.total), percent: String(Math.floor(fetched / entry.total * 100)) };
@@ -467,17 +509,18 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const originHeaders = Object.keys(headers).length ? {headers} : {};
           if (proxy.background && helper) {
             const running = await helper.alive();
-            const again = await helper.add({ url: proxy.origin, total: proxy.total, file: proxy.file, token: proxy.token, ...originHeaders });
+            const again = await helper.add({ url: proxy.origin, total: proxy.total, file: proxy.file, token: proxy.token, connections: servedConnections(job2, proxy.origin), ...originHeaders });
             if (again.port !== proxy.port) console.log(`[download-queue] ${job2.id}: served again on port ${again.port}, not ${proxy.port}: the console's download cannot reconnect, so Retry it in the PS5's Downloads or download it again`);
             else console.log(`[download-queue] ${job2.id}: ${running ? "the helper is still serving it to the console" : "the helper serves it to the console again after a restart"} (${formatBytes(proxy.total)})`);
+            tellExpiry(job2, again.token);
             watch(job2.id, "helper");
-            job2.message = t("downloads.streamedBackground");
+            if (!proxy.halted) job2.message = t("downloads.streamedBackground");
           } else if (!proxy.background && typeof packages?.proxy === "function") {
-            const again = packages.proxy({ url: proxy.origin, total: proxy.total, file: proxy.file, token: proxy.token, port: proxy.port, ...originHeaders });
+            const again = packages.proxy({ url: proxy.origin, total: proxy.total, file: proxy.file, token: proxy.token, port: proxy.port, connections: servedConnections(job2, proxy.origin), ...originHeaders });
             if (again.port !== proxy.port) console.log(`[download-queue] ${job2.id}: served again on port ${again.port}, not ${proxy.port}: the console's download cannot reconnect, so Retry it in the PS5's Downloads or download it again`);
             else console.log(`[download-queue] ${job2.id}: served to the console again after a restart (${formatBytes(proxy.total)})`);
             watch(job2.id, "app");
-            job2.message = t("downloads.streamedProxy");
+            if (!proxy.halted) job2.message = t("downloads.streamedProxy");
           }
         } catch (error2) {
           console.log(`[download-queue] ${job2.id}: not served again: ${error2.message}`);
@@ -569,6 +612,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       return {
         signal, directURL: job2.directURL,
         catalog: job2.gameId !== "link" && !job2.release.link && !authenticatedArchive,
+        debrid: job2.debrid,
         onTorboxSkip: (skip) => announceTorboxSkip(job2, skip),
         onProgress(report) {
           const percent = report && Number.isFinite(report.progress)
@@ -677,7 +721,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     function reresolve(job2) {
       const source2 = job2.parts ? job2.currentSource : job2.release;
       const sourceJob = job2.parts ? job2.parts[job2.partIndex] : job2;
-      const converted = sourceJob?.viaTorbox || sourceJob?.viaRealDebrid;
+      const converted = sourceJob?.viaTorbox;
       if ((job2.reresolved || 0) >= 2 || !converted && ["direct", "browser", "datanodes", "buzzheavier", "manifest", "unavailable"].includes(sourceKind(source2))) return false;
       job2.reresolved = (job2.reresolved || 0) + 1;
       delete job2.options;
@@ -831,6 +875,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     };
     // How long the console has to start fetching the link before the app leaves it to the console.
     var STREAM_WATCH_MS = streamWatchMs;
+    // ... and for how many such waits in all, while it keeps asking for more of it.
+    var STREAM_ROUNDS = 6;
+    var STREAM_TAKEN_BYTES = 64 * 1024 * 1024;
     // How big the package is, from the range the host answered with: next to the internal drive's free
     // space, it is the one line that says whether the console had room to take the link at all.
     var packageSize = (headers) => Number(String(headers?.["content-range"] || "").split("/")[1]) || 0;
@@ -842,8 +889,15 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete headers[key];
       if (job2.options?.archive && archiveAuth)
         Object.assign(headers, await archiveAuth.headersFor(url));
+      if (job2.options?.vikingSession && vikingAuth) Object.assign(headers, vikingAuth.headersFor(url));
       return headers;
     }
+    // Tells one package from another by its first bytes (FNV-1a).
+    var fingerprint = (text) => {
+      let hash = 2166136261;
+      for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+      return (hash >>> 0).toString(16);
+    };
     async function pkgLink(job2, signal) {
       let url = job2.options.url;
       for (let hop = 0; hop < 5; hop++) {
@@ -877,7 +931,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           console.log(`[download-queue] ${job2.id}: not streamed, its PS4 header names no content ID`);
           return null;
         }
-        return { url, contentId: identity.contentId, kind: identity.ps4 ? "PS4" : "PS5", total: packageSize(response.headers), headers: response.headers,
+        return { url, contentId: identity.contentId, head: fingerprint(head), kind: identity.ps4 ? "PS4" : "PS5", total: packageSize(response.headers), headers: response.headers,
           ...(Object.keys(requestHeaders).length ? {requestHeaders} : {}) };
       }
       return null;
@@ -905,22 +959,26 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         return "unknown";
       }
     };
-    // Ordinary public links are offered directly, then through the proxy. Authenticated and
-    // signed GET links prefer the proxy, which can keep their origin request separate from AppInst:
+    // Every link goes through the helper first when it runs (`helped`): it fetches on as many
+    // connections as Overdrive, where the console opens one. Without it, ordinary public links are
+    // offered directly, since the app's own server needs Overdrive open. Authenticated and
+    // signed GET links always prefer the proxy, which can keep their origin request separate from AppInst:
     // the console asks a HEAD before it fetches, and a pre-signed link (Vikingfile's S3 storage) signs
     // only the GET it was made for, so the HEAD got 403 and the console refused it with 0x80B22403
     // whatever shape the link had (".pkg" on the end and a sorted query were tried and refused alike,
     // 2026-10-25). The app's link names the console's LAN address, which its queue treats as any other
     // origin (Pegasus DL+ serves its packages the same way), and 127.0.0.1 after it. The first shape the
     // console takes is the one it installs.
-    var linkShapes = (link) => {
+    var linkShapes = (link, helped = false, counted = false) => {
       // The PS5 cannot send custom headers. Signed GET-only URLs also need the
       // proxy to answer HEAD, so avoid an installation request known to fail.
       const authenticated = Object.keys(link.requestHeaders || {}).length > 0;
-      const shapes = authenticated ? [] : [{ name: "as it came", url: link.url }];
-      if ((helper || typeof packages?.proxy === "function") && link.total)
+      const servable = (helper || typeof packages?.proxy === "function") && link.total;
+      // A host that counts requests (TorBox) would refuse the console's own small ranges half way.
+      const shapes = authenticated || counted && servable ? [] : [{ name: "as it came", url: link.url }];
+      if (servable)
         shapes.push({ name: "through Overdrive", proxied: "url" }, { name: "through Overdrive on 127.0.0.1", proxied: "localUrl" });
-      if (!authenticated && /[?&](?:X-Amz-Signature|X-Goog-Signature)=/i.test(link.url)) shapes.sort((a, b) => Number(!a.proxied) - Number(!b.proxied));
+      if (!authenticated && (helped || /[?&](?:X-Amz-Signature|X-Goog-Signature)=/i.test(link.url))) shapes.sort((a, b) => Number(!a.proxied) - Number(!b.proxied));
       return shapes;
     };
     // Overdrive's own link to the package, or null when it cannot serve one. The helper first: its link
@@ -929,16 +987,18 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // Overdrive has to stay open until the console has it.
     var proxyLink = async (job2, link) => {
       const file = job2.release.filename || job2.title;
+      // As many connections as the same download would open inside Overdrive.
+      const connections = servedConnections(job2, link.url);
       if (helper) {
         try {
-          return await helper.add({ url: link.url, total: link.total, file, ...(link.requestHeaders ? {headers: link.requestHeaders} : {}) });
+          return await helper.add({ url: link.url, total: link.total, file, connections, ...(link.requestHeaders ? {headers: link.requestHeaders} : {}) });
         } catch (error2) {
           console.log(`[download-queue] ${job2.id}: the package helper did not start (${error2.message}); serving it from the app, which has to stay open`);
         }
       }
       if (typeof packages?.proxy !== "function") return null;
       try {
-        return { ...packages.proxy({ url: link.url, total: link.total, file, ...(link.requestHeaders ? {headers: link.requestHeaders} : {}) }), background: false };
+        return { ...packages.proxy({ url: link.url, total: link.total, file, connections, ...(link.requestHeaders ? {headers: link.requestHeaders} : {}) }), background: false };
       } catch (error2) {
         console.log(`[download-queue] ${job2.id}: the app could not serve it to the console: ${error2.message}`);
         return null;
@@ -971,8 +1031,23 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
     };
     // One ask of the console: it either takes the link or says no.
-    var handOver = async (job2, url, link) => {
+    // `served` is Overdrive's own link when that is what is offered: its counters say whether the console
+    // is still reading the package, which for a large one can outlast the watch.
+    var handOver = async (job2, url, link, served = null) => {
       let task;
+      const asks = async () => {
+        if (!served) return { requests: 0, delivered: 0 };
+        try {
+          const items = served.background ? await helper.stats() : packages.proxyStats();
+          const item = items.find((entry) => entry.token === served.token);
+          return { requests: item?.requests || 0, delivered: item?.delivered || 0 };
+        } catch {
+          return served.asks || { requests: 0, delivered: 0 };
+        }
+      };
+      // A link may be offered twice (LAN address, then 127.0.0.1): only this offer's reading counts.
+      const start = await asks();
+      if (served) served.asks = start;
       // How long the console took to say no: an immediate no never tried to fetch, a late one did.
       const asked = Date.now();
       const accepted = await new Promise((resolve) => {
@@ -1009,11 +1084,32 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             : `[download-queue] ${job2.id}: the console refused the link after ${Date.now() - asked} ms: ${why}`);
           settle(false);
         });
-        if (!settled) timer = setTimeout(() => {
+        const watchOver = async () => {
           const confirmed = task.snapshot.state === "installing" && Boolean(task.snapshot.contentId);
-          if (!confirmed) console.log(`[download-queue] ${job2.id}: no AppInst confirmation within ${STREAM_WATCH_MS} ms`);
+          if (!confirmed) {
+            const before = served?.asks, now = await asks();
+            if (settled) return;
+            if (served) served.asks = now;
+            const waited = Date.now() - asked, read = now.delivered - start.delivered;
+            // Far more than the headers and icons it checks first: the console is downloading the package,
+            // whatever AppInst has answered. GTA VI was read at 9 MB/s in one long request while the app
+            // gave up on it and took the link away (2026-12-28).
+            if (served && read >= STREAM_TAKEN_BYTES && job2.state !== "pausing") {
+              console.log(`[download-queue] ${job2.id}: no AppInst confirmation after ${waited} ms, but the console read ${formatBytes(read)}: it is downloading it`);
+              settle(true);
+              return;
+            }
+            // Stopping an install the console is still reading for makes it refuse the next offer too.
+            if (served && (now.requests > before.requests || now.delivered > before.delivered) && waited < STREAM_WATCH_MS * STREAM_ROUNDS && job2.state !== "pausing") {
+              console.log(`[download-queue] ${job2.id}: the console is still reading the package after ${waited} ms (${now.requests} requests, ${formatBytes(read)})`);
+              timer = setTimeout(watchOver, STREAM_WATCH_MS);
+              return;
+            }
+            console.log(`[download-queue] ${job2.id}: no AppInst confirmation within ${waited} ms${served ? `, ${now.requests} requests of the console so far, ${formatBytes(read)}` : ""}`);
+          }
           settle(confirmed);
-        }, STREAM_WATCH_MS);
+        };
+        if (!settled) timer = setTimeout(watchOver, STREAM_WATCH_MS);
       });
       return { task, accepted };
     };
@@ -1051,8 +1147,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       console.log(`[download-queue] ${job2.id}: the host serves it as ${String(link.headers?.["content-type"] || "-").slice(0, 60)}, ${String(link.headers?.["content-disposition"] || "-").slice(0, 90)}`);
       // The install goes to the internal drive: a full one is a refusal that looks like any other.
       console.log(`[download-queue] ${job2.id}: internal drive free ${internalFree()}`);
-      const shapes = linkShapes(link);
+      const counted = countsRequests({ url: link.url }, job2.viaTorbox);
+      const readAhead = Boolean(helper && link.total);
       let task = null, accepted = false, taken = null, served;
+      if (readAhead) served = await proxyLink(job2, link);
+      const shapes = linkShapes(link, served?.background === true, counted);
       for (let attempt = 0; attempt < shapes.length && !accepted && job2.state !== "pausing"; attempt++) {
         const shape = shapes[attempt];
         // Served once, offered on each address: a console without a LAN address skips that one.
@@ -1062,7 +1161,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (!url) continue;
         // The app's own link names no secret: it goes to app.log whole.
         if (attempt) console.log(`[download-queue] ${job2.id}: offered it again ${shape.name} to the console: ${shape.proxied ? url : linkForLog(url)}`);
-        const answer = await handOver(job2, url, link);
+        const answer = await handOver(job2, url, link, shape.proxied ? served : null);
         task = answer.task;
         accepted = answer.accepted;
         if (accepted) taken = shape;
@@ -1100,7 +1199,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       // session serves it again from what is kept here.
       if (taken.proxied) {
         job2.proxied = true;
-        job2.proxy = { token: served.token, port: served.port, origin: link.url, total: link.total, file: job2.release.filename || job2.title, since: Date.now(), background: Boolean(served.background) };
+        job2.proxy = { token: served.token, port: served.port, origin: link.url, total: link.total, file: job2.release.filename || job2.title, since: Date.now(), background: Boolean(served.background), contentId: link.contentId, head: link.head };
+        if (served.background) tellExpiry(job2, served.token);
         watch(job2.id, served.background ? "helper" : "app");
         watchServing();
       }
@@ -1108,6 +1208,85 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       notifications.show(t("downloads.notice.streamed"), job2.title);
       return true;
     }
+    // The link behind a package the console is downloading has expired: a new one, from the source or from
+    // the browser's check (`captured`), takes its place on the same address, once its first bytes and size
+    // say it is the same file. Nothing is handed over again; the player resumes it in the PS5's Downloads.
+    // It does not wait for the queue's turn: a captured link would expire behind a long download.
+    async function reconnectLink(job2, captured) {
+      const proxy = job2.proxy;
+      const kept = () => jobs.includes(job2);
+      const signal = cancellation().signal;
+      job2.reconnecting = true;
+      delete proxy.refusal;
+      job2.state = "installed";
+      job2.error = "";
+      job2.message = t("downloads.reconnecting");
+      change();
+      let outcome = "downloads.reconnectFailed";
+      try {
+        if (captured) job2.options = captured;
+        else {
+          const { viaTorbox, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
+          job2.viaTorbox = viaTorbox === true;
+          job2.options = { ...resolved, rejectHtml: true };
+        }
+        delete job2.directURL;
+        if (archiveAuth?.enabled?.() && archiveAuth.isArchive(job2.release.browserUrl || job2.release.url || "")) job2.options.archive = true;
+        const link = await pkgLink(job2, signal);
+        if (!kept()) return;
+        if (link) {
+          const same = link.total === proxy.total && (proxy.contentId === void 0 || proxy.contentId === link.contentId) && (!proxy.head || proxy.head === link.head);
+          if (!same) {
+            console.log(`[download-queue] ${job2.id}: the new link is another file (${link.total} bytes, not ${proxy.total}); the console's download keeps the old one`);
+            outcome = "downloads.reconnectOther";
+          } else {
+            const request = { url: link.url, total: proxy.total, file: proxy.file, token: proxy.token, connections: servedConnections(job2, link.url), ...(link.requestHeaders ? {headers: link.requestHeaders} : {}) };
+            const again = proxy.background ? await helper.add(request) : packages.proxy({ ...request, port: proxy.port });
+            if (!kept()) return;
+            if (again.port !== proxy.port) {
+              console.log(`[download-queue] ${job2.id}: served on port ${again.port}, not ${proxy.port}: the console's download cannot reconnect`);
+              outcome = "downloads.reconnectOther";
+            } else {
+              console.log(`[download-queue] ${job2.id}: the console's download has a new link: ${linkForLog(link.url)}`);
+              delete proxy.expired;
+              proxy.origin = link.url;
+              proxy.since = Date.now();
+              if (proxy.background) tellExpiry(job2, again.token);
+              watch(job2.id, proxy.background ? "helper" : "app");
+              outcome = "downloads.reconnected";
+            }
+          }
+        }
+      } catch (error2) {
+        if (!kept()) return;
+        const page = error2 instanceof BrowserRequired && (error2.url || job2.release.browserUrl || job2.release.url);
+        if (page) {
+          job2.state = "awaiting-browser";
+          job2.browserUrl = page;
+          outcome = "";
+        } else console.log(`[download-queue] ${job2.id}: no new link: ${error2.message}`);
+      } finally {
+        delete job2.reconnecting;
+        if (kept()) {
+          job2.total = proxy.total;
+          job2.message = outcome && t(outcome);
+          // Overdrive Link says how it ended too.
+          if (outcome === "downloads.reconnectFailed") proxy.refusal = "failed";
+          else if (outcome === "downloads.reconnectOther") proxy.refusal = "other";
+          change();
+          watchServing();
+        }
+      }
+    }
+    // Leaves a reconnection that waits for the browser: the package is still the console's.
+    function keepExpired(job2) {
+      stopCapture(job2);
+      job2.state = "installed";
+      job2.error = "";
+      job2.message = t("downloads.linkExpired");
+      change();
+    }
+    const awaitsReconnect = (job2) => job2.state === "awaiting-browser" && Boolean(job2.proxy?.expired);
     async function execute(job2) {
       let task;
       let unsubscribe;
@@ -1141,9 +1320,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             if (!job2.release.url && !job2.release.browserUrl) throw new Error("This release has no download URL.");
             // A pasted link may come from a service of the user's own (a qBittorrent's WebUI), whose
             // file is behind its password: the release carries the headers for it (link-download.js).
-            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
+            const { viaTorbox, ...resolved } = await sources.resolve(job2.release, sourceOptions(job2, signal));
             job2.viaTorbox = viaTorbox === true;
-            job2.viaRealDebrid = viaRealDebrid === true;
             job2.options = {
               ...resolved,
               rejectHtml: true,
@@ -1198,10 +1376,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             console.log(`[download-queue] ${job2.id}: Archive.org serves it from ${host}`);
           }
         }
+        // A VikingFile link that wants the account's session: added here, never saved (viking-account.js).
+        if (job2.options.vikingSession && vikingAuth)
+          transfer = { ...transfer, headers: { ...transfer.headers, ...vikingAuth.headersFor(transfer.url) } };
         // Archive.org's nodes shed parallel ranges when many arrive together (an HTTP 503 reads as
         // "Server is busy"): four connections there, the sixty-four the other hosts take.
         // 1.1.5 test: restore the pre-service host policy, including in the background.
-        const connections = job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox);
+        const connections = Math.min(maxConnections(), job2.options.archive ? 4 : downloadConnections(transfer, job2.viaTorbox));
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);
@@ -1284,10 +1465,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const retried = job2.state !== "pausing" && !job2.cancelling && browser && active2.transferring && reresolve(job2);
         // A source that fails stays failed: the player picks another (the automatic switch to an
         // "equivalent" source was removed on 2026-10-16 at the user's request).
+        // A file of the player's TorBox account has no page to open: refused with fresh links too, it is gone.
+        const cloudGone = !retried && browser && cloudFile(job2.release.url);
+        if (cloudGone) job2.error = "HTTP 403 from TorBox.";
         if (!retried && job2.state !== "pausing") {
-          job2.state = browser ? "awaiting-browser" : "failed";
+          job2.state = browser && !cloudGone ? "awaiting-browser" : "failed";
           job2.error || (job2.error = job2.adopted && STALE_PARTIAL.test(cause(error2.message)) ? ADOPTED : error2.message);
-          if (browser) {
+          if (browser && !cloudGone) {
             delete job2.capturedLink;
             if (expired) job2.error = "The captured link expired while it waited in the queue. Open the source and pass its check again.";
             job2.browserUrl = (expired ? null : error2.url) || job2.currentSource?.browserUrl || job2.currentSource?.url || job2.release.browserUrl || job2.release.url;
@@ -1764,9 +1948,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const source2 = job2.release.parts[index].sources[part.sourceIndex || 0];
           job2.currentSource = source2;
           if (!part.options) {
-            const { viaTorbox, viaRealDebrid, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
+            const { viaTorbox, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
             part.viaTorbox = viaTorbox === true;
-            part.viaRealDebrid = viaRealDebrid === true;
             part.options = { ...resolved, expectedBytes: resolved.expectedBytes || source2.sizeBytes || void 0, sha256: source2.sha256 || void 0 };
             delete job2.directURL;
             change();
@@ -1785,8 +1968,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           }
           const task = downloads.enqueue({
             ...part.options,
+            ...part.options.vikingSession && vikingAuth ? { headers: { ...part.options.headers, ...vikingAuth.headersFor(part.options.url) } } : {},
             rejectHtml: true,
-            connections: connectionsFor(part.options, part.viaTorbox, part.viaTorbox || part.viaRealDebrid),
+            connections: connectionsFor(part.options, part.viaTorbox),
             adaptive: true,
             destination: part.destination,
             storageRoot: job2.root,
@@ -2192,6 +2376,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       delete job2.captureState;
       delete job2.captureError;
       delete job2.captureMode;
+      delete job2.captureBuiltIn;
       delete job2.captureFile;
     }
     function continueJob(job2, url, verifiedOptions) {
@@ -2200,6 +2385,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         webURL(url);
       } catch (error2) {
         throw refusal(error2.message);
+      }
+      if (awaitsReconnect(job2)) {
+        stopCapture(job2);
+        if (!verifiedOptions) job2.directURL = url;
+        void reconnectLink(job2, verifiedOptions);
+        return;
       }
       if (!(job2.parts?.[job2.partIndex]?.written ?? job2.written) && job2.rootIdentity && !job2.adopted) {
         for (const path of partialFiles(job2)) if (fs.exists(path)) fs.remove(path);
@@ -2239,17 +2430,22 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         return false;
       }
     }
+    // Where a check's link comes from: the console browser's memory, or the page inside Overdrive, which
+    // the app shows by itself and whose addresses it hands over (browserCaptured).
+    const scanLinks = (session, options) => (session.page ?? browserCapture).capture(options);
+    const captureSeconds = (session, seconds) => session.page ? PAGE_CAPTURE_SECONDS : seconds;
+    const openPage = (job2, session) => Boolean(session.page) || linking?.openURL(webURL(job2.browserUrl).url);
     async function captureBrowser(job2, source2, session) {
       const current = () => captures.get(job2.id) === session && jobs.includes(job2) && job2.state === "awaiting-browser";
       let handingOff = false;
       try {
         const linkPage = vikingLinkPage(source2);
         console.log("[browser-capture] source:", sourceForLog(source2, job2.browserUrl));
-        const deadline = Date.now() + (linkPage ? LINK_CAPTURE_SECONDS : 180) * 1e3;
+        const deadline = Date.now() + captureSeconds(session, linkPage ? LINK_CAPTURE_SECONDS : 180) * 1e3;
         let metadata = null;
         if (linkPage) {
           // Read the public metadata from the VikingFile page before capturing its named file.
-          session.task = browserCapture.capture({ prefix: VIKING_PAGE_PREFIX, suffix: "/", timeoutSeconds: LINK_CAPTURE_SECONDS });
+          session.task = scanLinks(session, { prefix: VIKING_PAGE_PREFIX, suffix: "/", timeoutSeconds: captureSeconds(session, LINK_CAPTURE_SECONDS) });
         } else {
           console.log("[browser-capture] reading public file metadata");
           metadata = await describeVikingCapture(http, source2, session.cancel.signal);
@@ -2265,14 +2461,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             pump();
             return;
           }
-          session.task = browserCapture.capture({ prefix: VIKING_PREFIX, suffix: `/${metadata.filename}`, timeoutSeconds: 180 });
+          session.task = scanLinks(session, { prefix: VIKING_PREFIX, suffix: `/${metadata.filename}`, timeoutSeconds: captureSeconds(session, 180) });
         }
         await armedCapture(session.task);
         if (!current()) return;
         job2.captureState = "capturing";
         change();
         console.log("[browser-capture] capture armed; opening browser");
-        if (!linking?.openURL(webURL(job2.browserUrl).url)) throw new Error("The browser could not open. Retry or enter the final file link.");
+        if (!openPage(job2, session)) throw new Error("The browser could not open. Retry or enter the final file link.");
         if (linkPage) {
           const page = await session.task.done;
           if (!current()) return;
@@ -2283,7 +2479,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const seconds = Math.floor((deadline - Date.now()) / 1e3);
           if (seconds < 5) throw new Error("The verification ran out of time. Reopen the page and retry.");
           console.log("[browser-capture] Vikingfile names", metadata.filename, "- capturing that file");
-          session.task = browserCapture.capture({ prefix: VIKING_PREFIX, suffix: `/${metadata.filename}`, timeoutSeconds: seconds, resume: true });
+          session.task = scanLinks(session, { prefix: VIKING_PREFIX, suffix: `/${metadata.filename}`, timeoutSeconds: seconds, resume: true });
         }
         const result = await session.task.done;
         if (!current()) return;
@@ -2349,19 +2545,19 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         // A link the probe refuses (a page, an expired route, or an ad) does not end the session:
         // the payload scans on past it until the deadline, up to nine refusals. The
         // restart resumes from the first pass's fingerprints, so the links that appeared since stay new.
-        const deadline = Date.now() + LINK_CAPTURE_SECONDS * 1e3;
+        const deadline = Date.now() + captureSeconds(session, LINK_CAPTURE_SECONDS) * 1e3;
         const rejected = [];
         let validated = null;
         while (!validated) {
           const seconds = Math.floor((deadline - Date.now()) / 1e3);
           if (seconds < 5) throw new Error("Captured file failed validation or expired. Reopen the page and retry.");
           const resume = rejected.length > 0;
-          session.task = browserCapture.capture({ prefix: LINK_PREFIX, suffix: `/${anchor}`, timeoutSeconds: seconds, rejected, resume });
+          session.task = scanLinks(session, { prefix: LINK_PREFIX, suffix: `/${anchor}`, timeoutSeconds: seconds, rejected, resume });
           if (!resume) {
             await armedCapture(session.task);
             if (!current()) return;
             console.log("[browser-capture] capture armed; opening browser");
-            if (!linking?.openURL(webURL(job2.browserUrl).url)) throw new Error("The browser could not open. Retry or enter the final file link.");
+            if (!openPage(job2, session)) throw new Error("The browser could not open. Retry or enter the final file link.");
           }
           job2.captureState = "capturing";
           change();
@@ -2452,7 +2648,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       // `streamMode`: "console" hands a PKG to the PS5's own Downloads, "here" keeps it in Overdrive;
       // none tries the console first, as before the question existed.
-      enqueue(game, release, root2, { streamMode, reinstall = false } = {}) {
+      enqueue(game, release, root2, { streamMode, reinstall = false, debrid } = {}) {
         const id = `${game.id}/${release.id}`;
         const existing = jobs.find((job2) => job2.id === id);
         if (existing) return existing.id;
@@ -2478,6 +2674,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           id,
           gameId: game.id,
           ...streamMode === "console" || streamMode === "here" ? { streamMode } : {},
+          // The debrid service picked for it, or "none" (catalog-debrid.js).
+          ...debrid ? { debrid } : {},
           // A source of another region or edition names its file's own title id: the capture looks
           // for it, and the files carry it, so it is no "another game?" warning.
           titleId: release.titleId || game.titleId || game.id,
@@ -2534,9 +2732,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         change();
         pump();
       },
+      /** A new link for a package the PS5's Downloads were fetching when the old one expired. */
+      reconnect(id) {
+        const job2 = find(id);
+        if (job2.state !== "installed" || !job2.proxy?.expired || job2.reconnecting) return;
+        void reconnectLink(job2);
+      },
       async restart(id) {
         const job2 = find(id);
         if (!["paused", "failed", "awaiting-browser"].includes(job2.state) || active2?.job === job2) return;
+        if (awaitsReconnect(job2)) return keepExpired(job2);
         // A partial this app did not write ("adopted", left by an earlier session) is what the last
         // attempt stopped on: its checkpoint names another run and can never be resumed. Retry is the
         // player asking to start over, so that partial goes with the rest; refusing here left the task
@@ -2601,7 +2806,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         deletions.set(job2, deletion);
         return deletion;
       },
-      openBrowser(id) {
+      // `builtIn`: the app shows the page itself (browser-mode.js) instead of the PS5's browser.
+      openBrowser(id, { builtIn = false } = {}) {
         const job2 = find(id);
         if (job2.state !== "awaiting-browser") return;
         const source2 = job2.parts ? job2.currentSource : job2.release;
@@ -2613,7 +2819,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             // second click must reopen the page, without launching another scanner.
             // Preparation opens it once armed; validation/confirmation must finish.
             if (job2.captureState === "capturing") {
-              if (!linking?.openURL(webURL(job2.browserUrl).url)) throw new Error("The browser could not open. Retry or enter the final file link.");
+              if (!openPage(job2, captures.get(id))) throw new Error("The browser could not open. Retry or enter the final file link.");
               console.log("[browser-capture] browser reopened; keeping the armed capture");
             }
             return;
@@ -2622,10 +2828,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           // queue for its turn, and if it expired by then the download asks for the check again. The
           // console's browser is read for one capture at a time.
           if (captures.size) throw refusal("Another download's verification is open. Finish or cancel it first.");
-          const session = { cancel: cancellation(), task: null };
+          const session = { cancel: cancellation(), task: null, page: builtIn ? createPageCapture() : null };
           captures.set(id, session);
           job2.captureState = "preparing";
           delete job2.captureError;
+          if (builtIn) job2.captureBuiltIn = true;
+          else delete job2.captureBuiltIn;
           // Preserve the capture mode while reading the VikingFile page and then its file.
           if (viking && !vikingLinkPage(source2)) delete job2.captureMode;
           else job2.captureMode = "link";
@@ -2641,6 +2849,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       /** The player's answer about a captured file that names no game: download it, or scan on. */
       confirmCapturedFile(id, accepted) {
         captures.get(id)?.decide?.(Boolean(accepted));
+      },
+      /** Addresses the page inside Overdrive went through; the file's own is taken, the others are ignored. */
+      browserCaptured(id, { links } = {}) {
+        captures.get(id)?.page?.offer(links);
       },
       cancelBrowserCapture(id, { manual = false } = {}) {
         const job2 = find(id);
@@ -2685,6 +2897,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       async cancel(id) {
         const job2 = find(id);
         if (COMPLETE.includes(job2.state) || job2.state === "removing") return;
+        if (awaitsReconnect(job2)) return keepExpired(job2);
         if (active2?.job === job2) {
           job2.cancelling = true;
           this.pause(id);

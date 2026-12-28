@@ -91,6 +91,19 @@ with tempfile.TemporaryDirectory(prefix='pkg-proxy-test-') as folder:
         broken = add('/wrong-range')
         status, body = request(broken['local'], headers={'Range': 'bytes=100-199'})
         assert status == 502 and body != data[100:200]
+        # A link that expires half way: the console hears a bad gateway, the app reads the origin's answer.
+        def refused(token):
+            line = next(l for l in request(control + '/stats')[1].decode().splitlines() if l.startswith(token))
+            return int(line.split()[8])
+        assert request(control + '/notice', 'POST', renewed['token'] + '\nLink expired')[0] == 200
+        assert refused(renewed['token']) == 0
+        valid_cookie = 'session=other'
+        assert request(renewed['local'], headers={'Range': f'bytes=0-{size - 1}'})[0] == 502
+        assert refused(renewed['token']) == 403
+        fresh = add('/private', 'Cookie: session=other\n', renewed['token'])
+        assert fresh['local'] == renewed['local'] and refused(fresh['token']) == 0
+        status, body = request(renewed['local'], headers={'Range': f'bytes=0-{size - 1}'})
+        assert status == 206 and body == data[:size]
         # Custom credentials must never be automatically redirected elsewhere.
         redirected = add('/redirect', 'Cookie: session=private\n')
         status, _ = request(redirected['local'], headers={'Range': 'bytes=0-99'})

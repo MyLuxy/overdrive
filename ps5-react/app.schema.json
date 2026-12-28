@@ -155,6 +155,11 @@
       "type": "boolean",
       "default": false,
       "description": "Plays video with <Video> (FFmpeg demuxing and decoding). Adds about 16 MB to the PS5 build; streams over http(s) also need networking."
+    },
+    "webBrowser": {
+      "type": "boolean",
+      "default": false,
+      "description": "Draws web pages inside the app with the console's own WebKit (WebBrowser). PS5 only; needs filesystemAccess \"console\" and a payload loader on port 9021."
     }
   },
   "additionalProperties": false,

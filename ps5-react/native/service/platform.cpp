@@ -21,8 +21,10 @@
 #include <mutex>
 #ifdef __PROSPERO__
 #include <sys/mount.h>
+#include <dlfcn.h>
 extern "C" int sceSystemServiceLaunchWebBrowser(const char*,void*);
 extern "C" int sceSystemServicePowerTick();
+extern "C" int sceSystemServiceRequestPowerOff();
 extern "C" int sceKernelSendNotificationRequest(int,void*,std::size_t,int);
 extern "C" int sceNetInit();
 extern "C" int sceNetTerm();
@@ -156,6 +158,19 @@ void reset_light_bar(){}
 void vibrate(float,float){}
 void set_trigger_effect(unsigned,int,const std::uint8_t*,std::size_t){}
 void keep_awake(bool enabled){service::awake=enabled;}
+bool turn_off() {
+#ifdef __PROSPERO__
+  // The request goes through the console's power button, which enters rest mode on a console set to it:
+  // the state manager turns it off. Looked up, and called with a 0 it may ignore, as ps5upload does.
+  int result;
+  if(void* found=dlsym(RTLD_DEFAULT,"sceSystemStateMgrTurnOff"))result=reinterpret_cast<int(*)(int)>(found)(0);
+  else result=sceSystemServiceRequestPowerOff();
+  char status[96];std::snprintf(status,sizeof status,"[service-native] stage=power.off result=0x%08x",static_cast<unsigned>(result));service::log(status);
+  return result==0;
+#else
+  service::log("[service-native] stage=power.off desktop");return false;
+#endif
+}
 }
 namespace network {
 namespace {int pool=-1;bool initialized=false;std::string ca;}

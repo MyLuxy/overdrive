@@ -97,12 +97,17 @@ import { formatBytes } from '../state/size.js';
     return !/\bupdate\b/i.test(label) && (!isBackport(release) || isPackage(release));
   };
   // Whether the player is asked where a PKG downloads, in Overdrive or in the PS5's own Downloads.
-  // FileKeeper's catalog format is only "binary": there the label says it is a PKG, and without the
-  // question the console took the file at once.
+  // Many sources are only "binary" in the catalog, and the queue hands a PKG found in one to the console
+  // at once: the question comes first when the label says PKG, and for any PS4 game, whose files are
+  // PKGs unless the source names an archive or an image. Either answer is harmless to another file.
   var asksWhere = (release) => {
     if (!release || release.parts) return false;
     const format = String(release.format || "").toLowerCase();
-    return ["pkg", "fpkg"].includes(format) || format === "binary" && /^filek/i.test(release.provider || "") && isPackage(release);
+    if (["pkg", "fpkg"].includes(format)) return true;
+    if (format !== "binary") return false;
+    if (isPackage(release)) return true;
+    const named = `${release.label || ""} ${release.url || release.browserUrl || ""}`;
+    return (release.platform === "ps4" || /^CUSA/i.test(release.titleId || release.filename || "")) && !/exfat|ffpfsc?|\b(?:rar|7z|zip)\b/i.test(named);
   };
   var ranked = (release, index) => ({ release, index, rank: [
     isDlc(release) ? 1 : 0,

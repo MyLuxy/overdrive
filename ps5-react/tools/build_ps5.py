@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import subprocess
@@ -168,7 +169,7 @@ def main():
                ROOT / "native/ps5/title_folder.cpp",
                ROOT / "native/ps5/elevation_transport.cpp",
                ROOT / "native/shared/host_api.cpp", ROOT / "native/shared/removals.cpp", ROOT / "native/shared/network.cpp",
-               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
+               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/web_browser_api.cpp", ROOT / "native/ps5/web_browser.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
                ROOT / "native/shared/image_loader.cpp", ROOT / "native/shared/image_api.cpp",
                ROOT / "native/shared/sound_api.cpp", layout_dirs[0] / "sounds.generated.c",
                ROOT / "native/shared/audio_sink.cpp", ROOT / "native/shared/audio_output_api.cpp", ROOT / "native/ps5/bitstream_output.cpp",
@@ -194,7 +195,7 @@ def main():
         sources.extend(access_client / "examples/pacbrew-curl" / name for name in ("netdb.c",))
         includes.append(network_ports / "include")
     # Video: the player and the pinned FFmpeg, only in apps that ask for them.
-    video_libs, video_stubs = [], []
+    video_libs, module_stubs = [], []
     if config.get("video"):
         video_prefix = ffmpeg.ps5(sdk, archive_ports, env)
         sources.extend([ROOT / "native/shared/video_player.cpp", ROOT / "native/shared/video_subtitles.cpp",
@@ -207,9 +208,17 @@ def main():
         stub_source.write_text("".join(f"void sceVideodec2{name}(void) {{}}\n" for name in (
             "QueryComputeMemoryInfo", "AllocateComputeQueue", "ReleaseComputeQueue", "QueryDecoderMemoryInfo",
             "CreateDecoder", "DeleteDecoder", "Reset", "Decode", "Flush")))
-        video_stubs = [BUILD / "libSceVideodec2.so"]
+        module_stubs = [BUILD / "libSceVideodec2.so"]
         run([sdk / "bin/prospero-clang", "-shared", "-nostdlib", "-nodefaultlibs", "-fPIC",
-             "-Wl,-soname,libSceVideodec2.sprx", "-o", video_stubs[0], stub_source], env=env, log=BUILD / "videodec2-stub.log")
+             "-Wl,-soname,libSceVideodec2.sprx", "-o", module_stubs[0], stub_source], env=env, log=BUILD / "videodec2-stub.log")
+    # The console's WebKit, for the browser drawn inside the app: loaded at run time, linked as it loads.
+    if config.get("webBrowser"):
+        stub_source = BUILD / "libSceNKWebKit.c"
+        imports = (ROOT / "native/ps5/web_browser_imports.inc").read_text(encoding="utf-8")
+        stub_source.write_text("".join(f"void {name}(void) {{}}\n" for name in re.findall(r"^WEBKIT\((\w+)\)$", imports, re.M)))
+        module_stubs.append(BUILD / "libSceNKWebKit.so")
+        run([sdk / "bin/prospero-clang", "-shared", "-nostdlib", "-nodefaultlibs", "-fPIC",
+             "-Wl,-soname,libSceNKWebKit.sprx", "-o", module_stubs[-1], stub_source], env=env, log=BUILD / "webkit-stub.log")
     objects = []
     for i, source in enumerate(sources):
         obj = BUILD / "obj" / f"{i}-{source.name}.o"
@@ -218,6 +227,10 @@ def main():
         # A video app keeps 448 MiB of flexible memory outside its heap for the hardware decoders' workspaces.
         if source.name == "app_heap.c" and config.get("video"):
             flags = flags + ["-DHUI_HEAP_RESERVE=(448u * 1024u * 1024u)"]
+        # WebKit allocates outside the heap: whatever a larger grant adds stays with it, and the heap keeps
+        # the 256 MiB it has without one.
+        elif source.name == "app_heap.c" and config.get("webBrowser"):
+            flags = flags + ["-DHUI_HEAP_RESERVE=(available>512*HUI_MIB?available-256*HUI_MIB:96*HUI_MIB)"]
         warnings = (["-w", "-DHB_TINY", "-DHB_HAS_RASTER"] if source in harfbuzz_sources else
                     ["-w", "-DSB_CONFIG_UNITY"] if source.name == "SheenBidi.c" else ["-Wall", "-Wextra", "-Werror"])
         run(["sh", hui / "tooling/prospero-clang18", *flags, "-O2", *warnings, *layout_assets.get(source, []),
@@ -241,12 +254,12 @@ def main():
          "--start-group", cross / "liber-software.a", cross / "bridge/liber-bridge-quickjs.a",
          cross / "bridge/engine/libembedded-react.a", cross / "_deps/quickjs-build/libqjs.a",
          gl / "lib/libPS5OpenGL.a", libs / "libunwind.a", libs / "libc++abi.a", libs / "libc++.a",
-         *video_libs, *network_libs, *archive_libs, builtins, "--end-group", *video_stubs, "--as-needed", *agc_stubs,
+         *video_libs, *network_libs, *archive_libs, builtins, "--end-group", *module_stubs, "--as-needed", *agc_stubs,
          *sorted(libs.glob("*.so"))],
         env=env, log=BUILD / "link.log")
     elf = BUILD / "eboot.elf"
     run([host_tool, "link", "--in", pie, "--out", elf, "--stub-dir", libs,
-         *[flag for path in [*agc_stubs, *video_stubs] for flag in ("--stub", path)], "--module-sdk", "0x02000009",
+         *[flag for path in [*agc_stubs, *module_stubs] for flag in ("--stub", path)], "--module-sdk", "0x02000009",
          "--companion-sdk", "0x08050001", "--file-name", "eboot.elf"])
     # The PKG installer runs as a loader payload: an app may not use the console's install service.
     installer = BUILD / "pkg-installer.elf"
@@ -268,6 +281,11 @@ def main():
          ROOT / "native/ps5/payloads/browser_capture.c", browser / "browser_platform.c",
          browser / "browser_scan.c", browser / "browser_match.c", browser / "browser_url.c", "-lkernel_sys"],
         env=env, log=BUILD / "browser-capture.log")
+    # Brings the console's WebKit files into the app's sandbox for the browser drawn inside the app.
+    browser_map = BUILD / "browser-map.elf"
+    if config.get("webBrowser"):
+        run([sdk / "bin/prospero-clang", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", browser_map,
+             ROOT / "native/ps5/payloads/browser_map.c", "-lkernel_sys"], env=env, log=BUILD / "browser-map.log")
     # The package server as a payload of its own: the console keeps fetching a streamed PKG after the
     # app has closed (native/ps5/payloads/pkg_helper.cpp), with the app's own curl and OpenSSL.
     pkg_helper = BUILD / "pkg-helper.elf"
@@ -288,12 +306,14 @@ def main():
     run([sdk / "bin/prospero-strip", "-o", app / "rar-extract.elf", rar_extract], env=env)
     shutil.copy2(relauncher, app / "relauncher.elf")
     shutil.copy2(capture, app / "browser-capture.elf")
+    (app / "browser-map.elf").unlink(missing_ok=True)
+    if config.get("webBrowser"): shutil.copy2(browser_map, app / "browser-map.elf")
     (app / "pkg-helper.elf").unlink(missing_ok=True)
     if network_ports: run([sdk / "bin/prospero-strip", "-o", app / "pkg-helper.elf", pkg_helper], env=env)
     param = json.loads((hui / "sce_sys/param.json").read_text())
     if refresh_rate_mask(config) & 2:
         param["attribute3"] = param.get("attribute3", 0) | 0x80040  # The console grants 120 Hz output only with these bits.
-    if config.get("video"):
+    if config.get("video") or config.get("webBrowser"):
         # The most the console gives (from the default 448 MiB); the rest comes out of direct memory.
         param.setdefault("kernel", {})["flexibleMemorySize"] = 1 << 30
     param.update(titleId=TITLE, conceptId=TITLE[4:], contentId=config["contentId"], contentVersion=config["version"])

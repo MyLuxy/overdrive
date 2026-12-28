@@ -27,7 +27,7 @@ export function createRemoteServer(options={}) {
     const requestId=typeof incoming==='string'&&/^[a-f0-9]{16}$/.test(incoming)?incoming:diagnosticTrace();
     const started=Date.now();let route='unknown';
     res.setHeader('X-Overdrive-Trace',requestId);
-    res.once('finish',()=>diagnostics.emit('request.complete',{requestId,route,status:res.statusCode,durationMs:Date.now()-started},['console/exchange','device/state','device/result/:id','pair/status','pair/console-state','static'].includes(route)?30000:0));
+    res.once('finish',()=>diagnostics.emit('request.complete',{requestId,route,status:res.statusCode,durationMs:Date.now()-started},['console/exchange','device/state','device/result/:id','pair/status','pair/console-state','keyboard/sync','keyboard/watch','keyboard/write','static'].includes(route)?30000:0));
     req.once('aborted',()=>diagnostics.emit('request.aborted',{requestId,route,durationMs:Date.now()-started},30000));
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -75,7 +75,7 @@ export function createRemoteServer(options={}) {
       try{result=await relay.dispatch({method:req.method,path,headers:req.headers,body,ip,requestId,signal,
         since:url.searchParams.get('since'),
         waitMs:(req.method==='GET'&&url.searchParams.get('wait')==='1'&&(path.startsWith('/api/remote/device/result/')||path==='/api/remote/device/state')||
-          req.method==='POST'&&body.wait===true&&path==='/api/remote/console/exchange')?(body.idleWait===true?20000:10000):0});}
+          req.method==='POST'&&body.wait===true&&['/api/remote/console/exchange','/api/remote/keyboard/watch'].includes(path))?(body.idleWait===true?20000:10000):0});}
       finally{res.removeListener('close',cancel);}
       if(res.destroyed)return;
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(result));

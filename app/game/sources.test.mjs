@@ -55,14 +55,21 @@ test('FileKeeper is the default when it has the whole game, else the order stays
   assert.equal(preferredRelease([akira, pkg]), 1);
 });
 
-test('a FileKeeper PKG asks where to download, as a catalog PKG does', () => {
+test('whatever may be a PKG asks where to download, on every host', () => {
   const fk = (label, format = 'binary') => ({provider: 'filekeeper.net', format, label});
   assert.equal(asksWhere(fk('EUR 01.000 Base FPKG BackPort 4.xx+ - FileKeeper')), true);
   assert.equal(asksWhere(fk('Fpkg - Filek')), true);
   assert.equal(asksWhere(fk('GAME - FileKeeper', 'pkg')), true);
   assert.equal(asksWhere({...viking, format: 'pkg'}), true);
+  const ps4 = more => ({provider: 'AkiraBox', format: 'binary', platform: 'ps4', label: 'GAME - AkiraBox', url: 'https://akirabox.com/RMKGJOk2m1oP/file', ...more});
+  assert.equal(asksWhere(ps4()), true);
+  assert.equal(asksWhere(ps4({provider: 'VikingFile', label: 'UPDATE v1.02 - VikingFile', platform: undefined, filename: 'CUSA00001-game-1.binary'})), true);
+  assert.equal(asksWhere({...viking, format: 'binary', label: 'Fpkg - VikingFile'}), true);
+  assert.equal(asksWhere({...akira, format: 'binary', label: 'EUR 01.000 Base FPKG - AkiraBox'}), true);
+  for (const more of [{url: 'https://www.mediafire.com/file/a/Game.rar/file'}, {label: 'exFAT Base - AkiraBox'}, {format: 'rar'}, {parts: []}])
+    assert.equal(asksWhere(ps4(more)), false, JSON.stringify(more));
   for (const release of [fk('EUR exFAT 01.002 Base - FileKeeper'), fk('Fpkg - Filek', 'rar'), {...fk('Fpkg'), parts: []},
-    {...viking, format: 'binary', label: 'Fpkg - VikingFile'}, null])
+    {...viking, format: 'binary', label: 'exFAT - VikingFile'}, {provider: 'VikingFile', format: 'binary', platform: 'ps5', label: 'VikingFile'}, null])
     assert.equal(asksWhere(release), false, JSON.stringify(release));
 });
 

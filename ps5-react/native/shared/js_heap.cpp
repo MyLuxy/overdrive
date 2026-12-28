@@ -41,6 +41,7 @@ JSMallocFunctions functions = {js_calloc, js_malloc, js_free, js_realloc, usable
 
 // No idle collection right after input: the focus scroll it started is still moving.
 constexpr std::int64_t kIdleUs = 500000;
+constexpr std::int64_t kPointerIdleUs = 3000000;
 // Below this much garbage a collection is not worth a frame.
 constexpr std::size_t kMinGarbage = 512 * 1024;
 // Still frames before an idle collection (GcScheduler::wait_for_still). A focus ring's sweep repaints
@@ -76,7 +77,8 @@ const char* GcScheduler::frame(JSRuntime* runtime, std::int64_t now_us, std::siz
   }
   const std::size_t room = threshold > live_after_gc_ ? threshold - live_after_gc_ : 0;
   const std::size_t garbage = live > live_after_gc_ ? live - live_after_gc_ : 0;
-  if (now_us - last_input_us_ < kIdleUs || garbage < kMinGarbage || garbage < room / 3) return nullptr;
+  if (now_us - last_input_us_ < (pointer_ ? kPointerIdleUs : kIdleUs) || garbage < kMinGarbage ||
+      garbage < (pointer_ ? room / 4 * 3 : room / 3)) return nullptr;
   // Waiting for a still screen stops once three quarters of the room is garbage: QuickJS would soon
   // collect inside an allocation anyway, likely in the frame that handles the next key.
   if (wait_for_still_ && still_frames_ < kStillFrames && garbage < room / 4 * 3) return nullptr;

@@ -96,7 +96,10 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
   return {request,ensure,dispose(){clearInterval(timer);listeners.clear();},get state(){return state;},get error(){return failure;},subscribe(listener){listeners.add(listener);listener(state);return()=>listeners.delete(listener);}};
 }
 export function createServiceQueue(control) {
-  const jobs=()=>control.state?.jobs||[];
+  // A busy drive can hold the service's status back for longer than the heartbeat allows. Its downloads
+  // still exist, so the last list stays on screen until the service reports a new one.
+  let known=[];
+  const jobs=()=>{if(control.state)known=control.state.jobs||[];return known;};
   const queue={snapshot:jobs,subscribe:listener=>control.subscribe(()=>listener(jobs())),get awake(){return control.state?.awake===true;},get installs(){return true;}};
   const send=(method,values)=>control.request('queue.'+method,{values});
   queue.enqueue=(game,release,root,options={})=>{
@@ -106,7 +109,7 @@ export function createServiceQueue(control) {
     return game.id+'/'+release.id;
   };
   for(const name of ['pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser','confirmCapturedFile',
-    'cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives']) {
+    'browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives']) {
     queue[name]=(...values)=>{
       const task=send(name,values);
       // Callers that await an action receive its error; fire-and-forget buttons

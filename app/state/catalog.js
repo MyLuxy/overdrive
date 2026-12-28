@@ -15,7 +15,7 @@ import { FileSystem, Image } from '@ps5-react/core';
 
   var COVER_WIDTH = 440;
   var coverSize = (url) => url.startsWith("https://image.api.playstation.com/") ? url.replace(/([?&]w=)\d+/, `$1${COVER_WIDTH}`) : url;
-  // The nightly catalog update the last launch kept (catalog-update.js), applied before anything below
+  // The nightly catalog update this launch or an earlier one kept (catalog-update.js), applied before anything below
   // reads the lists; its release and page files are read in place of the build's.
   var updated = (() => {
     try {

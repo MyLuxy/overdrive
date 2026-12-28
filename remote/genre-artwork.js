@@ -1,6 +1,10 @@
 const image=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value:'';
 const titleKey=game=>String(game.title||game.id).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 
+// The genres the store's front page shows, in this order. Every other one stays in the filters.
+const popular=['Action','Adventure','Arcade','Casual','Racing','Fighting','Horror','Indie'];
+export const popularGenres=genres=>popular.filter(genre=>genres.includes(genre));
+
 // Scarce genres choose first; editions of the same game and reused artwork do
 // not count as distinct choices. Prefer titles primarily classified in a genre.
 export function genreArtwork(games,genres){

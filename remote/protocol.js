@@ -1,7 +1,7 @@
 // Shared by the relay, web client and console service. No native or Node dependencies.
 export const PROTOCOL = 1;
-export const METHODS = Object.freeze(['catalog.home', 'catalog.list', 'catalog.game', 'downloads.enqueue',
-  'downloads.pause', 'downloads.resume', 'downloads.cancel', 'downloads.remove', 'downloads.openBrowser',
+export const METHODS = Object.freeze(['catalog.home', 'catalog.list', 'catalog.game', 'downloads.enqueue', 'downloads.debrid',
+  'downloads.pause', 'downloads.resume', 'downloads.cancel', 'downloads.remove', 'downloads.openBrowser', 'downloads.reconnect',
   'downloads.confirmCapturedFile', 'downloads.continueWithURL']);
 export function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 export function text(value, max = 160) { return typeof value === 'string' && value.length > 0 && value.length <= max && !/[\x00-\x1f]/.test(value); }
@@ -23,11 +23,21 @@ export function command(value) {
     if (!text(a.id, 100)) throw new Error('Invalid game.');
     return {method:value.method,args:{id:a.id}};
   }
+  if (value.method === 'downloads.debrid') {
+    if (!text(a.gameId,100) || !text(a.releaseId,200)) throw new Error('Choose a game and a source.');
+    return {method:value.method,args:{gameId:a.gameId,releaseId:a.releaseId}};
+  }
   if (value.method === 'downloads.enqueue') {
     if (!text(a.gameId,100) || !text(a.releaseId,200) || !text(a.root,128)) throw new Error('Choose a game, source and drive.');
     if(a.platform!==undefined&&!['ps4','ps5'].includes(a.platform))throw new Error('Invalid edition.');
     if(a.listingId!==undefined&&!text(a.listingId,100))throw new Error('Invalid listing.');
-    return {method:value.method,args:{gameId:a.gameId,releaseId:a.releaseId,root:a.root,...(a.platform?{platform:a.platform}:{}),...(a.listingId?{listingId:a.listingId}:{})}};
+    // Where a PKG downloads: in Overdrive, or in the background through the PS5's own Downloads.
+    if(a.mode!==undefined&&!['here','console'].includes(a.mode))throw new Error('Choose where to download it.');
+    if(a.remember!==undefined&&(typeof a.remember!=='boolean'||!a.mode))throw new Error('Choose where to download it.');
+    // Whether TorBox fetches it, when the console has it linked.
+    if(a.debrid!==undefined&&!['none','torbox'].includes(a.debrid))throw new Error('Choose how to download it.');
+    if(a.rememberDebrid!==undefined&&(typeof a.rememberDebrid!=='boolean'||!a.debrid))throw new Error('Choose how to download it.');
+    return {method:value.method,args:{gameId:a.gameId,releaseId:a.releaseId,root:a.root,...(a.debrid?{debrid:a.debrid}:{}),...(a.rememberDebrid?{rememberDebrid:true}:{}),...(a.mode?{mode:a.mode}:{}),...(a.remember?{remember:true}:{}),...(a.platform?{platform:a.platform}:{}),...(a.listingId?{listingId:a.listingId}:{})}};
   }
   if (!text(a.id,256)) throw new Error('Invalid download.');
   if (value.method === 'downloads.confirmCapturedFile') {
@@ -41,6 +51,9 @@ export function command(value) {
   }
   return {method:value.method,args:{id:a.id}};
 }
+// The link of a PKG the PS5 downloads in the background: expired, being replaced, or replaced and waiting
+// for the player to resume it in the PS5's Downloads.
+const LINKS=['expired','reconnecting','reconnected','failed','other'];
 // Why a download stopped, without the link or the console folder a message may quote.
 const reason = v => typeof v === 'string'
   ? v.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi,'the link').replace(/\/(?:data|mnt)(?:\/[^\s:]*)?/g,'a console folder').slice(0,200) : '';
@@ -60,6 +73,8 @@ export function publicSnapshot(value) {
       state:clean(j.state,40),written:number(j.written),total:number(j.total),speed:number(j.speed),
       needsBrowser:j.needsBrowser===true,captureState:clean(j.captureState,40),
       needsConfirmation:j.needsConfirmation===true,
+      ...(j.streamed===true?{streamed:true}:{}),
+      ...(LINKS.includes(j.link)?{link:j.link}:{}),
       ...(j.state==='failed'&&reason(j.error)?{error:reason(j.error)}:{}),
       ...(j.captureState==='failed'&&reason(j.captureError)?{captureError:reason(j.captureError)}:{}),
       ...(j.needsConfirmation===true&&record(j.capturedFile)?{capturedFile:{name:clean(j.capturedFile.name,240),bytes:number(j.capturedFile.bytes)}}:{})}))};

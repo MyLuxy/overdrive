@@ -354,6 +354,9 @@ void keep_awake(bool enabled) {
   next_power_tick_us = 0;
 }
 
+// The background service does it: it is there when the app is closed too.
+bool turn_off() { return false; }
+
 void vibrate(float strength, float seconds) {
   if (!active_pad) return;
   // Pad::rumble ignores zero; a strength below 1/255 writes stopped motors and

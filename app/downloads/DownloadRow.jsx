@@ -34,7 +34,8 @@ import { Text, View } from '@ps5-react/core';
     if (format && format !== "binary") return format;
     return job2.inspected || FILE_KIND.exec(job2.fileName || "")?.[1] || format || "binary";
   }
-  function primary({ state, error: error2 }, run, openGame) {
+  function primary({ state, error: error2, streamed, proxy }, run, openGame) {
+    if (state === "installed" && streamed && proxy?.expired) return { icon: "restart", label: "downloads.action.reconnect", onPress: () => run("reconnect") };
     if (state === "pausing") return { icon: "pause", label: "downloads.action.pausing", onPress: () => {
     } };
     if (BUSY.includes(state)) return { icon: "pause", label: "downloads.action.pause", onPress: () => run("pause") };

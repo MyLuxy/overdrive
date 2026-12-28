@@ -227,6 +227,7 @@ void keep_awake(bool enabled) {
   else SDL_EnableScreenSaver();
   std::printf("[power] keep awake %s\n", enabled ? "on" : "off");
 }
+bool turn_off() { std::puts("[power] turn off (not done on desktop)"); return false; }
 } // namespace host
 
 namespace {

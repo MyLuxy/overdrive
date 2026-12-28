@@ -23,12 +23,13 @@ import { COMPLETE } from '../state/download-queue.js';
     "installing",
     "installed",
     "streamed",
+    "expired",
     "extraction-required",
     "removing"
   ]);
   var WAITING = ["resolving", "connecting", "verifying", "pausing", "finishing", "removing"];
   // A PKG handed to the console's own downloads is done here, but not installed yet.
-  var shownState = (job2) => job2.state === "extracting" && job2.phase === "finishing" ? "finishing" : job2.state === "installed" && job2.streamed ? "streamed" : job2.state;
+  var shownState = (job2) => job2.state === "extracting" && job2.phase === "finishing" ? "finishing" : job2.state === "installed" && job2.streamed ? job2.proxy?.expired ? "expired" : "streamed" : job2.state;
   var hasStateLabel = (state) => LABELED.has(state);
   var stateLabel = (state) => t(`downloadState.${state}`);
   var clearAction = (state) => COMPLETE.includes(state) ? "remove" : "cancel";
@@ -37,7 +38,6 @@ import { COMPLETE } from '../state/download-queue.js';
   // converts part by part (download-queue.js), so the part in flight answers first.
   var clientOf = (job2) => {
     const source = job2?.parts ? job2.parts[job2.partIndex] : job2;
-    if (source?.viaRealDebrid) return "Real-Debrid";
     if (source?.viaTorbox) return "TorBox";
     return "";
   };

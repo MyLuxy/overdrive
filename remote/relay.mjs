@@ -7,6 +7,7 @@ import {openRelayStore} from './sqlite-store.mjs';
 import {createReadCache} from './read-cache.mjs';
 import {openAsyncStore} from './async-store.mjs';
 import {createCommandIndex} from './command-index.mjs';
+import {createTextInbox} from './text-inbox.mjs';
 import {createSharedCatalogue} from './shared-catalogue.mjs';
 import {snapshotDelta,applySnapshotDelta} from './state-delta.js';
 
@@ -18,7 +19,7 @@ const PAIR_MS=5*60*1000, RESULT_MS=10*60*1000, ONLINE_MS=15000;
 
 // A single relay process owns this store. Atomic persistence survives ordinary restarts;
 // horizontal deployment requires a shared transactional store, not multiple JSON writers.
-export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin='https://overdriveps5.dev',now=Date.now,maxConsoles=20000,diagnostics=createDiagnostics('relay',{now})}={}) {
+export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin='https://overdriveps5.dev',now=Date.now,maxConsoles=50000,diagnostics=createDiagnostics('relay',{now})}={}) {
   const database=sqliteFile?(asyncWrites?openAsyncStore:openRelayStore)(sqliteFile,{legacyFile:file,now}):null;
   let state={consoles:[],devices:[],commands:[]},storeFailed=false;
   if(database)state=database.state;
@@ -30,6 +31,7 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
   for(const row of state.devices)addDevice(row);
   // Pairing grants intentionally expire on server restart. Existing devices do not.
   const pairs=new Map(),claims=new Map(),approvals=new Map(),live=new Map(),rates=new Map();
+  const textInbox=createTextInbox({origin,now});
   const subscribers=new Map(),published=new Map();let subscriberCount=0;
   const online=current=>!!current&&now()-current.seen<(current.onlineMs||ONLINE_MS);
   const deviceState=consoleId=>{const current=live.get(consoleId);return {online:online(current),snapshot:current?.snapshot||null,revision:(online(current)?'online:':'offline:')+(current?.revision||''),wait:true,events:true,socket:true};};
@@ -93,6 +95,7 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     for(const [key,c] of claims)if(c.expires<=time){claims.delete(key);expired++;}
     if(expired)diagnostics.emit('pair.expired',{count:expired});
     for(const [key,c] of approvals)if(c.expires<=time)approvals.delete(key);
+    textInbox.sweep();
     for(const [key,r] of rates)if(r.until<=time)rates.delete(key);
     const expiredWrites=[];for(const item of commands.values())if(item.expires<=time){commands.remove(item);forgetRead(item);if(durable(item))expiredWrites.push({kind:'commands',id:item.consoleId+':'+item.id});}
     if(expiredWrites.length)void save(expiredWrites).catch(()=>{});
@@ -138,6 +141,15 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     state.devices.push(row);addDevice(row);credentials.devices.set(row.hash,row);
     await save([rowOp('devices',row)]);claim.approved={id,token:secret};wake(consoleId,'exchange');diagnostics.emit('pair.approved',{requestId,consoleId,deviceId:id});return {ok:true};
   }
+  // Codes are guessable only as fast as their own small limit; tokens are not guessable, and typing
+  // on one phone must not use up the limit of everyone behind the same address.
+  function keyboard(action,body,{ip,waitMs,signal}) {
+    if(action==='open'){rate('keyboard-open:'+ip,10);return textInbox.open();}
+    if(action==='connect'){rate('keyboard-connect:'+ip,10);return textInbox.connect(body);}
+    if(!['sync','close','watch','write','leave'].includes(action))throw failure(404,'Unknown keyboard operation.');
+    let id;try{id=textInbox.identify(body);}catch(error){rate('ip:'+ip,300);throw error;}
+    rate('keyboard:'+id,600);return textInbox[action](body,{waitMs,signal});
+  }
   async function dispatch({method,path,headers={},body={},ip='local',requestId,waitMs=0,since,signal}) {
     const audit=(event,fields={})=>diagnostics.emit(event,{requestId,...fields});
     if(storeFailed)throw failure(503,'The connection service needs maintenance.');
@@ -145,6 +157,7 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     if(headers.origin && headers.origin!==origin)throw failure(403,'This origin is not allowed.');
     if(headers['sec-fetch-site']==='cross-site')throw failure(403,'Open Overdrive directly.');
     if(!record(body))throw failure(400,'Expected a JSON object.');
+    if(method==='POST'&&path.startsWith('/api/remote/keyboard/'))return keyboard(path.slice('/api/remote/keyboard/'.length),body,{ip,waitMs,signal});
     // Authenticated people behind the same carrier/NAT have independent limits.
     // Invalid credentials and anonymous pairing requests retain the IP guard.
     if(!path.startsWith('/api/remote/device/')&&!path.startsWith('/api/remote/console/'))rate('ip:'+ip,300);

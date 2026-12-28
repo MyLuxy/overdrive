@@ -31,6 +31,7 @@ import { ShimmerText } from '../ui/ShimmerText.jsx';
 import { Shine } from '../ui/Shine.jsx';
 import { EASE_OUT } from '../ui/ease.js';
 import { pkgMode } from '../state/pkg-mode.js';
+import { activeMode, debridFor, linkedDebrid } from '../state/debrid.js';
 import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-react/core';
 
   var WIDTH6 = 272;
@@ -73,7 +74,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
     const stale = ["paused", "failed"].includes(download.status) && STALE_PARTIAL.test(cause(error2));
     // A PKG the PS5's Downloads took is theirs to install: "Installed" here said what had not happened.
     const streamedOut = job2?.state === "installed" && job2.streamed;
-    const status = lacking ? "no-space" : stale ? "stale" : streamedOut ? "streamed" : download.status;
+    const status = lacking ? "no-space" : stale ? "stale" : streamedOut ? shownState(job2) : download.status;
     // A new download first shows what the chosen source is and how to use it (DownloadTipsDialog);
     // resuming, installing or pausing one already queued goes straight on.
     // A PKG goes to the PS5's own Downloads, in the background, or stays in Overdrive: the player says
@@ -85,6 +86,38 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       if (pkg && mode === "ask") onRequestDialog({ kind: "stream", game, release, submit: (choice) => download.advance(choice, options) });
       else download.advance(mode === "overdrive" ? "here" : mode === "console" ? "console" : void 0, options);
     };
+    const tips = (options) => onRequestDialog({ kind: "tips", game, release, submit: () => startNew(options), changeSource: () => chooseSource() });
+    // With a debrid service linked that can fetch this source, the first question is whether it does.
+    // It needs no check in the browser, so the tips about the source are for the other answer. A PKG is
+    // then asked about as any other; the rest downloads in Overdrive. Any other source, and a console
+    // with no service linked, goes on as if there were none.
+    const asking = useRef(false);
+    const askDebrid = (options) => {
+      if (!linkedDebrid().length) return tips(options);
+      if (asking.current) return;
+      asking.current = true;
+      void debridFor(release).then((service) => {
+        const normal = { ...options, debrid: "none" };
+        const through = () => {
+          const chosen = { ...options, debrid: service };
+          if (Platform.OS === "ps5" && asksWhere(release)) startNew(chosen);
+          else download.advance("here", chosen);
+        };
+        if (!service) tips(normal);
+        else if (activeMode() !== "ask") through();
+        else onRequestDialog({ kind: "debrid", game, release, service, submit: (use, close) => {
+          if (!use) return tips(normal);
+          close();
+          through();
+        } });
+      }).finally(() => {
+        asking.current = false;
+      });
+    };
+    // Read ahead, so the question is there as soon as Download is pressed.
+    (0, useEffect)(() => {
+      if (linkedDebrid().length) void debridFor(release);
+    }, [release?.id]);
     const [refused, setRefused] = useState(null);
     const stoppedByInstall = () => {
       const check = release ? installCheck(installedApps, game, release) : { state: "none" };
@@ -97,7 +130,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       else if (lacking) return;
       else if (status === "idle" && !options?.reinstall && stoppedByInstall()) return;
       // A homebrew app has one source, its developer's GitHub release: the tips are about choosing hosts.
-      else if (status === "idle" && release && !game.homebrew) onRequestDialog({ kind: "tips", game, release, submit: () => startNew(options), changeSource: () => chooseSource() });
+      else if (status === "idle" && release && !game.homebrew) askDebrid(options);
       else if (status === "idle") startNew(options);
       else download.advance();
     };
@@ -157,7 +190,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
     const problem = browser ? {
       title: step ? t2("download.browser.partTitle", step) : t2("download.browser.title"),
       action: t2("download.browser.action")
-    } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : refusal ?? (lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || status === "installed" || status === "streamed" ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") });
+    } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : refusal ?? (lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || ["installed", "streamed", "expired"].includes(status) ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") });
     const notice = job2?.message;
     const pick2 = (index) => {
       if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused"].includes(job2.state)) downloadQueue().remove(job2.id);
@@ -183,7 +216,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       onSelect: deleteFromDisk,
       armed: { label: t2("hints.confirmDelete"), detail: t2("files.confirmDelete", { size: formatBytes(job2.total || 0) }) }
     };
-    const options = COMPLETE.includes(status) ? [removal, deletion] : recoverable ? [
+    const options = COMPLETE.includes(status) ? [removal, deletion] : browser && job2.proxy?.expired ? [removal] : recoverable ? [
       stale ? null : {
         icon: "restart",
         label: t2("download.restart.label"),

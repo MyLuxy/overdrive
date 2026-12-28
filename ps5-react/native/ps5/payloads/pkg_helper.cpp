@@ -29,6 +29,13 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+// libkernel's toast request, as host_platform.cpp sends it.
+struct NotifyRequest {
+  char reserved[45];
+  char message[3075];
+};
+extern "C" int sceKernelSendNotificationRequest(int device, NotifyRequest* request, std::size_t size, int blocking);
+
 namespace {
 std::mutex log_mutex;
 std::string log_path, ca_store;
@@ -137,6 +144,7 @@ int main() {
 
   // Every 30 s: what each link sent since the last look, and whether there is anything left to do.
   std::map<std::string, std::uint64_t> sent, gets, asked;
+  std::map<std::string, bool> told;  // the links whose end the player has been told of
   for (;;) {
     std::this_thread::sleep_for(std::chrono::seconds(30));
     bool owed = false;
@@ -146,6 +154,18 @@ int main() {
       gets[item.token] = item.gets;
       asked[item.token] = item.asked;
       if (item.unique < item.total) owed = true;
+      // An expired link stops the console's download with Overdrive closed: said once, until it works again.
+      bool& said = told[item.token];
+      if (!item.refused) said = false;
+      else if (!said && item.unique < item.total) {
+        said = true;
+        network::platform_log((item.token.substr(0, 8) + " needs a new link: its origin answers HTTP " + std::to_string(item.refused)).c_str());
+        if (!item.notice.empty()) {
+          NotifyRequest request{};
+          std::snprintf(request.message, sizeof request.message, "%s", item.notice.c_str());
+          sceKernelSendNotificationRequest(0, &request, sizeof request, 0);
+        }
+      }
       if (item.delivered != before) {
         // The size of the console's ranges says whether reading ahead of it would help.
         const std::uint64_t ranges = item.gets - gets_before;

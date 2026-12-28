@@ -40,6 +40,9 @@ public:
   // under a fiftieth of the screen, so it does not land in a page slide that outlasts kIdleUs, until
   // three quarters of the room is garbage.
   void wait_for_still(bool still) { wait_for_still_ = still; }
+  // While a pointer is on screen a pause between two movements is not the end of the input: an idle
+  // collection then waits longer, and for three quarters of the room to be garbage.
+  void pointer(bool shown) { pointer_ = shown; }
   // Call once per frame, after it is presented, with the pixels the frame repainted and the screen's.
   // Returns a log line when a collection ran during the frame or here, otherwise nullptr.
   const char* frame(JSRuntime* runtime, std::int64_t now_us, std::size_t repainted_px, std::size_t screen_px);
@@ -47,7 +50,7 @@ public:
 private:
   std::int64_t (*clock_)();
   std::int64_t last_input_us_ = 0;
-  bool wait_for_still_ = true;
+  bool wait_for_still_ = true, pointer_ = false;
   int still_frames_ = 0;
   std::size_t threshold_ = 0, live_after_gc_ = 0;
   char line_[160] = {};
