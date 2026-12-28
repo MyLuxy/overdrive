@@ -41,15 +41,11 @@
   <img src=".github/readme/downloads.jpg" alt="Страница загрузок с карточками добавления загрузки, активностью и местом на внутреннем накопителе и USB-накопителе" width="49.5%">
 </p>
 
-## Debrid-сервисы
+## TorBox
 
-TorBox, Real-Debrid и Premiumize скачивают ссылку или магнит за вас: выберите сервис в разделе
-**Загрузки → Debrid-сервисы**, вставьте ссылку, и консоль скачает то, что подготовил сервис.
-У каждого свой ключ аккаунта: вводится один раз и хранится на консоли.
-
-<p align="center">
-  <img src=".github/readme/debrid.webp" alt="Окно «Debrid-сервисы» на странице загрузок: TorBox, Real-Debrid и Premiumize, каждому нужен свой ключ" width="70%">
-</p>
+TorBox скачивает ссылку или магнит за вас: откройте **Загрузки → TorBox**, вставьте ссылку, и
+консоль скачает то, что он подготовил. Нужен свой аккаунт: он привязывается один раз с телефона
+(или по ключу API) и хранится на консоли.
 
 ## Возможности
 
@@ -311,6 +307,7 @@ Linux:
 - **[ShadowMount+](https://github.com/drakmor/ShadowMountPlus)** от drakmor — устанавливает приложение.
 - **[kstuff](https://github.com/EchoStretch/kstuff-lite)** от EchoStretch — пейлоад ядра, благодаря которому консоль запускает хоумбрю и установленные игры.
 - **[PS5 Homebrew Catalog](https://github.com/darkxex/ps5-homebrew-catalog)** от darkxex — API магазина для раздела «Хоумбрю», и все разработчики, которые в нём есть.
+- **[akmarwah03](https://github.com/akmarwah03)** — автор pull request, который подсказал идеи: оставшееся время и сведения об источнике в Overdrive Link.
 
 `ps5-react/` распространяется под GPL-3.0-or-later и содержит собственные `LICENSE`,
 `LICENSE-ATTRIBUTION` и `NOTICE`. Все уведомления о зависимостях копируются в `notices/` внутри

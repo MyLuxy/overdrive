@@ -49,15 +49,11 @@
   <img src=".github/readme/downloads.jpg" alt="Downloads page with the From a link, From a torrent and Debrid services cards, activity and storage for internal storage and a USB drive" width="49.5%">
 </p>
 
-## Debrid services
+## TorBox
 
-TorBox, Real-Debrid and Premiumize fetch a link or a magnet for you: pick one under
-**Downloads → Debrid services**, paste the link, and the console downloads what the service
-prepares. Each uses your own account key, typed once and kept on the console.
-
-<p align="center">
-  <img src=".github/readme/debrid.webp" alt="Debrid services dialog on the Downloads page: TorBox, Real-Debrid and Premiumize, each asking for its own key" width="70%">
-</p>
+TorBox fetches a link or a magnet for you: open **Downloads → TorBox**, paste the link, and the
+console downloads what it prepares. It uses your own account, linked once from your phone (or
+with its API key) and kept on the console.
 
 ## Features
 
@@ -70,24 +66,13 @@ prepares. Each uses your own account key, typed once and kept on the console.
 - **Updates itself**: a new version installs from the console, no PC needed
 - Made for the controller: <kbd>L1</kbd> <kbd>R1</kbd> to switch sections, <kbd>✕</kbd> to select, <kbd>○</kbd> to go back
 
-### Automatic debrid conversion
+### Games through TorBox
 
-Connect your accounts in **Downloads → Debrid services**. Catalog downloads first
-prepare supported, online hosts through Real-Debrid before downloading to the
-selected drive. TorBox is tried second if Real-Debrid is not configured, does not
-support the host, is offline, or cannot convert the link. A service is only used
-when its login/key is saved in settings.
-This includes individual sources in multi-part catalog releases. The queue shows
-the service preparing the link. Real-Debrid phone-login tokens renew automatically.
-
-Host lists are cached for five minutes. If neither configured service can convert
-the link, the original source's download/browser flow is preserved. TorBox transfers
-target sixteen connections, including saved/resumed jobs and pasted TorBox CDN links.
-Adaptive backoff and server-requested retry delays still apply if a CDN refuses traffic.
-Manually pasted links, captured final URLs, authenticated sources and split-file
-manifests retain their explicit routes. Catalog identity, checksums and archive
-passwords are preserved. Malformed one-byte CDN probes retry with a bounded
-16-byte prefix while retaining exact range checks.
+Link TorBox in **Downloads → TorBox** and Overdrive asks, before each
+game, whether to download it normally or through TorBox. The answer can be
+remembered, and changed in Settings. If TorBox does not support the source, its
+card says so; if it fails, the download stops and says why. TorBox needs a paid
+plan for file host links.
 
 ## Install in four steps
 
@@ -435,6 +420,7 @@ Nothing else in the framework is changed.
 - **[kstuff](https://github.com/EchoStretch/kstuff-lite)** by EchoStretch, the kernel payload that lets the console run homebrew and the games it installs.
 - **[PS5 Homebrew Catalog](https://github.com/darkxex/ps5-homebrew-catalog)** by darkxex, the store API behind the Homebrew section, and every developer listed in it.
 - **[QR Code generator](https://github.com/nayuki/QR-Code-generator)** by Project Nayuki (MIT), which draws the QR codes of the phone login; its notice ships in the app as `third_party/qrcodegen-LICENSE.txt`.
+- **[akmarwah03](https://github.com/akmarwah03)**, whose pull request inspired the time left and source info in Overdrive Link.
 
 `ps5-react/` is GPL-3.0-or-later and carries its own `LICENSE`, `LICENSE-ATTRIBUTION` and
 `NOTICE`. Every dependency notice is copied into `notices/` inside the built app, and
