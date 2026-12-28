@@ -54,6 +54,10 @@ TorBox fetches a link or a magnet for you: open **Downloads → TorBox**, paste 
 console downloads what it prepares. It uses your own account, linked once from your phone (or
 with its API key) and kept on the console.
 
+<p align="center">
+  <img src=".github/readme/torbox.webp" alt="The TorBox window on the Downloads page: Your files, or Paste a link" width="70%">
+</p>
+
 ## Features
 
 - **3,750+ games** to discover, with **Top rated**, a hand-picked row and a featured spotlight
