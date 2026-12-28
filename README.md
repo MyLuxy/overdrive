@@ -11,8 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Your PS5 game store.</b><br>
-  Back from the dead, rebuilt from its own binary, with every line of source in the open.
+  <b>Your PS5 game store.</b>
 </p>
 
 <p align="center">
@@ -414,7 +413,7 @@ Nothing else in the framework is changed.
 
 ## Credits
 
-- **[MyLuxy](https://github.com/MyLuxy)**, current maintainer, who decompiled Overdrive, recovered its source and rebuilt it.
+- **[MyLuxy](https://github.com/MyLuxy)**, current maintainer.
 - **[ps5-react](https://github.com/half144/ps5-react)**, the framework it runs on.
 - **[ShadowMount+](https://github.com/drakmor/ShadowMountPlus)** by drakmor, which installs it.
 - **[kstuff](https://github.com/EchoStretch/kstuff-lite)** by EchoStretch, the kernel payload that lets the console run homebrew and the games it installs.

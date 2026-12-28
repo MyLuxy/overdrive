@@ -11,8 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Ваш игровой магазин для PS5.</b><br>
-  Восставший из мёртвых, собранный заново из собственного бинарника, с полностью открытым исходным кодом.
+  <b>Ваш игровой магазин для PS5.</b>
 </p>
 
 <p align="center">
@@ -302,7 +301,7 @@ Linux:
 
 ## Благодарности
 
-- **[MyLuxy](https://github.com/MyLuxy)** — декомпилировал Overdrive, восстановил его исходный код и собрал заново.
+- **[MyLuxy](https://github.com/MyLuxy)** — текущий мейнтейнер.
 - **[ps5-react](https://github.com/half144/ps5-react)** — фреймворк, на котором всё работает.
 - **[ShadowMount+](https://github.com/drakmor/ShadowMountPlus)** от drakmor — устанавливает приложение.
 - **[kstuff](https://github.com/EchoStretch/kstuff-lite)** от EchoStretch — пейлоад ядра, благодаря которому консоль запускает хоумбрю и установленные игры.
