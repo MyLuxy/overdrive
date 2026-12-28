@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- A web page can open inside the app, on the console's own WebKit. Tried on firmware 13.20 only; the
+  console's browser is used when it cannot start.
+- The package server reads ahead on up to 64 connections, asks again for a piece that fails, and no
+  longer hands over wrong bytes. A host that counts requests is read as one long request.
+- An interrupted range keeps the bytes it received, and a download goes on when a new link serves the
+  same file from another server.
+
 ## 1.1.10
 
 - FileKeeper is available again. When its server is busy, or answers too many requests, the app waits
