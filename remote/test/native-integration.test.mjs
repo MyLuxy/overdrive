@@ -23,6 +23,8 @@ test('real headless engine: HTTPS pairing, catalogue, pause/resume and native tr
   const cert=fs.readFileSync(join(tls,'cert.pem')),key=fs.readFileSync(join(tls,'key.pem'));
   const payload=Buffer.alloc(8*1024*1024,65);
   let handler;
+  // Slow until the pause has arrived through the relay: on a loaded machine the file was done before it.
+  let pauseBetweenChunksMs=200;
   const server=createServer({key,cert},(req,res)=>{
     if(req.url!=='/fixture.bin')return handler(req,res);
     const match=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');
@@ -35,7 +37,7 @@ test('real headless engine: HTTPS pairing, catalogue, pause/resume and native tr
     // Let file identity probes finish immediately; throttle only the actual transfer.
     const size=end-start+1;if(size<=65536)return res.end(payload.subarray(start,end+1));
     let at=start;
-    const timer=setInterval(()=>{if(at>end){clearInterval(timer);res.end();return;}const next=Math.min(end+1,at+16384);res.write(payload.subarray(at,next));at=next;},20);
+    const timer=setInterval(()=>{if(at>end){clearInterval(timer);res.end();return;}const next=Math.min(end+1,at+16384);res.write(payload.subarray(at,next));at=next;},pauseBetweenChunksMs);
     res.on('close',()=>clearInterval(timer));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -94,17 +96,34 @@ test('real headless engine: HTTPS pairing, catalogue, pause/resume and native tr
     assert.ok(catalogue.total>3000);assert.equal(catalogue.games.length,40);
     const game=await command('catalog.game',{id:catalogue.games[0].id});
     assert.ok(game);
-    assert.ok(fs.readdirSync(root+'/'+runtime+'/data/releases').length>0,'selected game metadata materializes on demand');
+    assert.ok(fs.readdirSync(root+'/'+runtime+'/data/catalog').length>0,'selected game metadata materializes on demand');
     const release={id:'native-fixture',filename:'service-fixture.bin',format:'binary',url:origin+'/fixture.bin',provider:'direct',sizeBytes:payload.length};
     const id=await local('queue.enqueue',{values:[{id:'TEST',title:'Native integration fixture'},release,'/data',{streamMode:'here'}]});
     await wait(()=>mailbox.status().jobs.some(j=>j.id===id&&j.state==='downloading'),'transfer started');
-    await command('downloads.pause',{id});await wait(()=>mailbox.status().jobs.some(j=>j.id===id&&j.state==='paused'),'paused');
+    await command('downloads.pause',{id});await wait(()=>mailbox.status().jobs.some(j=>j.id===id&&j.state==='paused'),'paused');pauseBetweenChunksMs=20;
     await command('downloads.resume',{id});
     await wait(()=>mailbox.status().jobs.some(j=>j.id===id&&['file-downloaded','downloaded','installed','extracted'].includes(j.state)),'download completion',45000);
     const job=mailbox.status().jobs.find(j=>j.id===id);
     assert.equal(createHash('sha256').update(fs.readFileSync(job.artifact.destination)).digest('hex'),createHash('sha256').update(payload).digest('hex'));
+    // The schedule on the real engine and its own clock: a stop time that keeps the partial, a restart
+    // of the process while it waits, and the same bytes at the end.
+    const scheduled={id:'native-schedule',filename:'service-schedule.bin',format:'binary',url:origin+'/fixture.bin',provider:'direct',sizeBytes:payload.length};
+    const scheduledId=await local('queue.enqueue',{values:[{id:'TEST2',title:'Scheduled fixture'},scheduled,'/data',{streamMode:'here'}]});
+    const inState=state=>()=>mailbox.status().jobs.some(j=>j.id===scheduledId&&j.state===state);
+    await wait(inState('downloading'),'transfer to schedule');
+    const startsAt=Date.now()+4000;
+    await local('queue.schedule',{values:[scheduledId,{startsAt,stopsAt:startsAt+3600000,repeatsNightly:false}]});
+    await wait(inState('scheduled'),'scheduled');
+    assert.equal(mailbox.status().awake,false,'a waiting schedule must not block an update of the service');
+    assert.equal(mailbox.status().needsConsoleAwake,true);
+    await wait(()=>mailbox.status().jobs.some(j=>j.id===scheduledId&&!['scheduled','queued'].includes(j.state)),'scheduled start',30000);
+    assert.ok(Date.now()>=startsAt,'nothing starts before its time');
+    await wait(()=>mailbox.status().jobs.some(j=>j.id===scheduledId&&['file-downloaded','downloaded','installed','extracted'].includes(j.state)),'scheduled completion',45000);
+    const finished=mailbox.status().jobs.find(j=>j.id===scheduledId);
+    assert.equal(finished.schedule,undefined);
+    assert.equal(createHash('sha256').update(fs.readFileSync(finished.artifact.destination)).digest('hex'),createHash('sha256').update(payload).digest('hex'));
     await local('service.revoke',{id:device.id});await assert.rejects(api('device/state',undefined,device.token));
-    console.log('Native headless engine integration passed: catalogue, pairing, singleton, pause/resume, SHA256 and revocation.');
+    console.log('Native headless engine integration passed: catalogue, pairing, singleton, pause/resume, schedule, SHA256 and revocation.');
   }finally{
     native.kill('SIGTERM');await Promise.race([new Promise(r=>native.on('exit',r)),new Promise(r=>setTimeout(r,5000))]);
     if(native.exitCode===null)native.kill('SIGKILL');server.closeAllConnections();await new Promise(r=>server.close(r));

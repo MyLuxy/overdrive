@@ -51,7 +51,7 @@ import { sameRelease } from '../state/release-sets.js';
           started.current = true;
           queue.reconnect(job2.id);
         } else if (job2.state === "installer-required") queue.install(job2.id);
-        else if (job2.state === "paused" || job2.state === "failed") {
+        else if (["paused", "failed", "scheduled"].includes(job2.state)) {
           started.current = true;
           queue.resume(job2.id);
         } else if (job2.state === "awaiting-browser") queue.openBrowser(...browserCall(job2.id));

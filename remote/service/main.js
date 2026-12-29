@@ -35,7 +35,7 @@ const refreshLocale=serviceLocalization({english,
   systemLanguage:()=>DeviceInfo.get()?.language});
 const queue=downloadQueue();
 const packageMover=createUsbPackageMover({fs:FileSystem,http:Http,downloads:Downloads,packages:Packages,
-  queue,roots:storageRoots,dataDir:directory,onBusy:()=>Power.keepAwake(queue.awake||packageMover.awake)});
+  queue,roots:storageRoots,dataDir:directory,onBusy:()=>Power.keepAwake(queue.needsConsoleAwake||packageMover.awake)});
 queue.subscribe(()=>{if(packageMover.awake)Power.keepAwake(true);});
 diagnostics.emit('engine.ready',{protocol:1,jobs:queue.snapshot().length});
 const journal=createJournal(store);
@@ -97,7 +97,7 @@ async function local(request) {
   if(request.method==='files.cancelMove'){packageMover.cancel(a.id);return {ok:true};}
   // TV requests use the full existing queue contract, never this broader path on the relay.
   const localMethods=['enqueue','pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser',
-    'confirmCapturedFile','browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives'];
+    'confirmCapturedFile','browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives','schedule','clearSchedule'];
   if(request.method.startsWith('queue.')&&localMethods.includes(request.method.slice(6))) {
     return await queue[request.method.slice(6)](...a.values);
   }
@@ -115,9 +115,10 @@ setInterval(()=>{
 },100);
 setInterval(()=>{
   if(shuttingDown)return;
+  if(packageMover.awake)Power.keepAwake(true);
   mailbox.publish({protocol:1,version:VERSION,identity:globalThis.__overdriveServiceIdentity||'',pid:'service',heartbeat:Date.now(),
     enabled:settings.enabled,remote:bridge.snapshot(),jobs:refreshLocale.snapshot(queue.snapshot()),
-    fileMove:packageMover.snapshot(),awake:queue.awake||packageMover.awake});
+    fileMove:packageMover.snapshot(),awake:queue.awake||packageMover.awake,needsConsoleAwake:queue.needsConsoleAwake||packageMover.awake});
 },500);
 setInterval(()=>{
   refreshLocale();
@@ -138,7 +139,7 @@ setInterval(()=>{
     const state=String(job.state||''),capture=String(job.captureState||'');
     const signature=state+'|'+capture;next.set(job.id,signature);
     if(lastJobs.get(job.id)!==signature){
-      const event=['queued','resolving','connecting','downloading','paused','failed','cancelled','extracting','verifying','awaiting-browser','downloaded','installed','file-downloaded','extracted','installer-required','extraction-required','removing'].includes(state)?'job.'+state:'job.changed';
+      const event=['queued','scheduled','resolving','connecting','downloading','paused','failed','cancelled','extracting','verifying','awaiting-browser','downloaded','installed','file-downloaded','extracted','installer-required','extraction-required','removing'].includes(state)?'job.'+state:'job.changed';
       diagnostics.emit(event,{jobId:job.id,ok:state!=='failed'});
       if(capture&&lastJobs.get(job.id)?.split('|')[1]!==capture)diagnostics.emit(['confirm','scanning','failed','idle'].includes(capture)?'capture.'+capture:'capture.changed',{jobId:job.id});
     }

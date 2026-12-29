@@ -20,6 +20,7 @@ import { Text, View } from '@ps5-react/core';
     "awaiting-browser": { icon: "external", text: "download.button.awaiting-browser" },
     "no-space": { icon: "download", text: "download.button.no-space" },
     queued: { icon: "pause", text: "download.button.queued" },
+    scheduled: { icon: "play", text: "downloads.action.startNow" },
     resolving: { icon: "pause", text: "download.button.pause" },
     connecting: { icon: "pause", text: "download.button.pause" },
     downloading: { icon: "pause", text: "download.button.pause" },
@@ -60,7 +61,7 @@ import { Text, View } from '@ps5-react/core';
   function DownloadLabel({ status, amount, dark }) {
     const t2 = useT();
     const { icon, text } = CONTENT[status];
-    const inProgress = BUSY.includes(status) || status === "paused";
+    const inProgress = BUSY.includes(status) || ["paused", "scheduled"].includes(status);
     const disabled = DISABLED.includes(status);
     const ink2 = dark ? INK.dark : disabled ? INK.disabled : INK.light;
     return /* @__PURE__ */ (0, jsxs)(View, { style: [{ height: 72, width: 408, flexDirection: "row", alignItems: "center", paddingHorizontal: 30 }, inProgress ? { justifyContent: "space-between" } : { justifyContent: "center" }], children: [

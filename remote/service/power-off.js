@@ -12,7 +12,7 @@ const INSTALL_MS=5*60e3;
 const STUCK_MS=15*60e3;
 
 export function createPowerOff({busy,enabled,disable,turnOff,warn,log=()=>{},now=Date.now}) {
-  let known=null,finished=false,quietSince=0,warnedAt=0;
+  let known=null,scheduledIds=[],finished=false,quietSince=0,warnedAt=0;
   const streams=new Map();
   const rest=()=>{quietSince=0;warnedAt=0;};
   /** Whether the PS5's Downloads may still be fetching or installing a job's PKG. */
@@ -33,6 +33,9 @@ export function createPowerOff({busy,enabled,disable,turnOff,warn,log=()=>{},now
     const fetching=jobs.map(job=>streaming(job,time)).some(Boolean);
     known=new Map(jobs.map(job=>[job.id,job.state]));
     for(const id of streams.keys())if(!known.has(id))streams.delete(id);
+    // Cancelled by the player, who is using the console: what finished before no longer turns it off.
+    const isScheduledJobGone=scheduledIds.some(id=>!known.has(id));
+    scheduledIds=jobs.filter(job=>job.schedule).map(job=>job.id);
     if(!on){finished=false;rest();return;}
     if(before)for(const [id,state] of known) {
       const was=before.get(id);
@@ -40,7 +43,10 @@ export function createPowerOff({busy,enabled,disable,turnOff,warn,log=()=>{},now
       if(COMPLETE.includes(state)&&!COMPLETE.includes(was))finished=true;
       else if(state==='paused')finished=false;
     }
-    if(!finished||fetching||busy()){rest();return;}
+    // A scheduled download has not run yet, or runs again the next night.
+    const isScheduleWaiting=jobs.some(job=>job.schedule);
+    if(isScheduledJobGone)finished=false;
+    if(!finished||fetching||isScheduleWaiting||busy()){rest();return;}
     if(!quietSince){quietSince=time;return;}
     if(!warnedAt) {
       if(time-quietSince>=QUIET_MS){warnedAt=time;log('every download has finished: the console turns off in a minute');warn();}

@@ -673,3 +673,30 @@ test('a paused download that is deleted leaves the queue and the drive', async (
   assert.equal(fixture.queue.snapshot().find(item => item.id === fixture.id), undefined);
   assert.ok(![...fixture.files.keys()].some(path => path.endsWith('.part')), [...fixture.files.keys()].join(', '));
 });
+
+// The PS5's own Downloads cannot be stopped at the end of a schedule's hours.
+function scheduleForAnHour({queue, id}) {
+  const now = Date.now();
+  queue.schedule(id, {startsAt: now - 1000, stopsAt: now + 3600e3, repeatsNightly: false});
+}
+
+test('a scheduled PKG downloads here, not in the console\'s downloads', async () => {
+  const fixture = harness();
+  scheduleForAnHour(fixture);
+  await settled(fixture);
+  assert.equal(fixture.installs.filter(item => item.url).length, 0);
+  assert.equal(fixture.enqueued.length, 1);
+});
+
+test('a PKG scheduled while its first bytes are read is not handed to the console either', async () => {
+  const fixture = harness();
+  const {push} = fixture.requests;
+  fixture.requests.push = (...items) => {
+    const isFirst = fixture.requests.length === 0;
+    if (isFirst) scheduleForAnHour(fixture);
+    return push.apply(fixture.requests, items);
+  };
+  await settled(fixture);
+  assert.equal(fixture.installs.filter(item => item.url).length, 0);
+  assert.equal(fixture.enqueued.length, 1);
+});

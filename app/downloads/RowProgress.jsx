@@ -18,7 +18,9 @@ import { Text, View } from '@ps5-react/core';
 
   // ProgressBar scales what it is given by px(); the rows below are drawn in raw pixels. Passing the
   // logical width makes the track end exactly on the rows' right edge at any screen size.
-  var ROW = 830;
+  var ROW = 758;
+  // The left text of a row's two lines; the right one, 315 wide, ends on the row's edge.
+  var ROW_LABEL = 433;
   var TRACK2 = logical(ROW);
   // `open`: work with no known total (an extraction past its size estimate), drawn as a full, dimmed bar.
   var LABEL = { fontFamily: "Inter-Regular", fontSize: 21, lineHeight: 30 };
@@ -31,7 +33,7 @@ import { Text, View } from '@ps5-react/core';
     return /* @__PURE__ */ (0, jsxs)(View, { style: { gap: 12 }, children: [
       /* @__PURE__ */ (0, jsx)(ProgressBar, { fraction: complete || open ? 1 : fractionOf(progress), width: TRACK2, active: (moving && !open) || complete }),
       /* @__PURE__ */ (0, jsxs)(View, { style: { width: ROW, flexDirection: "row", justifyContent: "space-between" }, children: [
-        waiting2 ? /* @__PURE__ */ (0, jsx)(View, { style: { width: 505 }, children: /* @__PURE__ */ (0, jsx)(ShimmerText, { textStyle: LABEL, background: colors.surface, children: label }) }) : /* @__PURE__ */ (0, jsxs)(Text, { style: { width: 505, fontFamily: "Inter-Regular", fontSize: 21, color: "#f2f2f3", numberOfLines: 1, ellipsizeMode: "tail", lineHeight: 30 }, children: [
+        waiting2 ? /* @__PURE__ */ (0, jsx)(View, { style: { width: ROW_LABEL }, children: /* @__PURE__ */ (0, jsx)(ShimmerText, { textStyle: LABEL, background: colors.surface, children: label }) }) : /* @__PURE__ */ (0, jsxs)(Text, { style: { width: ROW_LABEL, fontFamily: "Inter-Regular", fontSize: 21, color: "#f2f2f3", numberOfLines: 1, ellipsizeMode: "tail", lineHeight: 30 }, children: [
           fitBytes(label, SPAN_MAX),
           /* @__PURE__ */ (0, jsx)(Text, { style: { color: "#a3a3ab" }, children: left ? fitBytes(`  ${left}`, SPAN_MAX) : "" })
         ] }),
@@ -40,4 +42,4 @@ import { Text, View } from '@ps5-react/core';
     ] });
   }
 
-export { RowProgress, ROW };
+export { RowProgress, ROW, ROW_LABEL };

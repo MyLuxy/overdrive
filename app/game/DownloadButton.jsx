@@ -6,6 +6,7 @@ import { jsx, jsxs } from 'react/jsx-runtime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STALE_PARTIAL, cause, explainError } from '../downloads/errors.js';
 import { WAITING, clientOf, shownState } from '../downloads/labels.js';
+import { scheduleNote } from '../downloads/schedule-text.js';
 import { Choice, TextAction } from './Choice.jsx';
 import { DISABLED, DownloadLabel, statusLine } from './DownloadLabel.jsx';
 import { MoreOptions, ProblemNote } from './DownloadProblem.jsx';
@@ -32,7 +33,7 @@ import { Shine } from '../ui/Shine.jsx';
 import { EASE_OUT } from '../ui/ease.js';
 import { pkgMode } from '../state/pkg-mode.js';
 import { activeMode, debridFor, linkedDebrid } from '../state/debrid.js';
-import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-react/core';
+import { DeviceInfo, DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-react/core';
 
   var WIDTH6 = 272;
   var GB2 = 1e9;
@@ -170,10 +171,10 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       submit: (url) => downloadQueue().continueWithURL(job2.id, url)
     });
     const written = (job2?.parts?.[job2.partIndex]?.written ?? job2?.written) > 0;
-    const recoverable = ["paused", "failed", "stale"].includes(status) || browser;
+    const recoverable = ["paused", "failed", "scheduled", "stale"].includes(status) || browser;
     const choosing = !job2 || browser && !written;
     const sizeGb = job2?.total ? job2.total / GB2 : release?.sizeBytes ? release.sizeBytes / GB2 : game.sizeGb;
-    const inProgress = BUSY.includes(status) || status === "paused";
+    const inProgress = BUSY.includes(status) || ["paused", "scheduled"].includes(status);
     const sizeless = inProgress && !job2?.total;
     const amount = sizeless ? formatBytes(job2?.written || 0) : formatPercent2(Math.round(progress * 100));
     const shown = job2 && shownState(job2) === "finishing" ? "finishing" : status;
@@ -191,9 +192,10 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       title: step ? t2("download.browser.partTitle", step) : t2("download.browser.title"),
       action: t2("download.browser.action")
     } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : refusal ?? (lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || ["installed", "streamed", "expired"].includes(status) ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") });
-    const notice = job2?.message;
+    const hours = job2 ? scheduleNote(job2, DeviceInfo.utcOffset) : "";
+    const notice = hours || job2?.message;
     const pick2 = (index) => {
-      if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused"].includes(job2.state)) downloadQueue().remove(job2.id);
+      if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused", "scheduled"].includes(job2.state)) downloadQueue().remove(job2.id);
       setSelected(index);
     };
     const chooseSource = (from) => onRequestDialog({

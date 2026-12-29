@@ -75,8 +75,8 @@ function renderJobs(){
     card.append(element('h3',job.title),element('p',job.state.replaceAll('-',' ')+' · '+bytes(job.written)+' / '+bytes(job.total)+' · '+bytes(job.speed)+'/s'));
     const progress=element('progress');progress.max=job.total||1;progress.value=job.written;progress.setAttribute('aria-label',job.title+' progress');card.append(progress);
     const action=(label,method,args={id:job.id})=>{const b=element('button',label,'secondary');b.disabled=!online;b.addEventListener('click',()=>busy(b,()=>command(method,args)));actions.append(b);};
-    if(['paused','failed','cancelled'].includes(job.state))action('Resume','downloads.resume');
-    if(['queued','resolving','connecting','downloading','extracting','verifying'].includes(job.state))action('Pause','downloads.pause');
+    if(['paused','scheduled','failed','cancelled'].includes(job.state))action('Resume','downloads.resume');
+    if(['queued','scheduled','resolving','connecting','downloading','extracting','verifying'].includes(job.state))action('Pause','downloads.pause');
     if(job.needsBrowser)action('Open verification on PS5','downloads.openBrowser');
     if(job.needsConfirmation){card.append(element('p','Captured file: '+(job.capturedFile?.name||'Unknown filename')+' · '+bytes(job.capturedFile?.bytes||0)));action('Accept captured file','downloads.confirmCapturedFile',{id:job.id,accepted:true});action('Keep looking','downloads.confirmCapturedFile',{id:job.id,accepted:false});}
     if(job.needsBrowser){

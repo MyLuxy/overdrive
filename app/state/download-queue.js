@@ -20,6 +20,8 @@ import { finishedHeaders, inspectHeaders, optionalHeaders } from './archive-head
 import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
 import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
+import { DownloadScheduleService } from './download-schedule-service.js';
+import { ScheduleLimits, ScheduleStates } from './download-schedule.constants.js';
 import { formatBytes } from './size.js';
 import { installCheck, installedAppsOn, versionLabel } from './installed-games.js';
 import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetadata, requirePart, validateVikingCapture, vikingLinkPage } from './viking-capture.js';
@@ -234,7 +236,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       // A new launch may sign in again once, whatever the last one left behind (archive-account.js).
       delete job2.reauthTried;
       // Closed while the console was being handed its link: resumed, it downloads here.
-      if (job2.state === "installing" && !job2.streaming) return { ...job2, state: "installer-required" };
+      if (job2.state === "installing" && !job2.streaming) return { ...job2, state: "installer-required", schedule: void 0 };
       delete job2.streaming;
       if (job2.state === "extracting") job2.written = job2.total ?? job2.written;
       if (job2.state === "removing") {
@@ -244,11 +246,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       delete job2.phase;
       delete job2.removingFrom;
       const interrupted = BUSY.includes(job2.state);
+      // Cut while its schedule was stopping it: it waits for its start again, as it was about to.
+      const waited = job2.state === "queued" || job2.state === "pausing";
       return {
         ...job2,
         state: interrupted ? "paused" : job2.state,
         error: interrupted ? "Interrupted. Resume to continue." : job2.error,
-        ...interrupted && job2.state !== "pausing" && { restore: job2.state === "queued" ? "queued" : "running" }
+        ...interrupted && (job2.state !== "pausing" || job2.schedule) && { restore: waited ? "queued" : "running" }
       };
     });
   }
@@ -278,6 +282,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     // one, a package the console takes from the app is served by the app itself.
     helper = null,
     streamWatchMs = 30000,
+    now = Date.now,
+    // The console's minutes east of UTC at an instant, for the schedules' local hours.
+    utcOffset = () => 0,
+    scheduleCheckMs = ScheduleLimits.checkIntervalMs,
     wait = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms))
   }) {
     const legacy = `${dataDir}/overdrive/downloads.json`;
@@ -310,6 +318,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     let active2 = null;
     let ticks = 0;
     let awake2 = false;
+    let consoleHeldAwake = false;
     const modified = (path) => {
       try {
         return fs.stat(path)?.modified ?? 0;
@@ -340,12 +349,54 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
     }
     const snapshot = () => jobs.map((job2) => ({ ...job2 }));
+    const schedules = new DownloadScheduleService({
+      queue: {
+        listJobs: () => jobs,
+        isTransferring: (job) => active2?.job === job && ACTIVE.includes(job.state),
+        stopTransfer,
+        isDriveReady: (job) => onOriginalStorage(job),
+        canCaptureLink: (job) => Boolean(captureOf(job)),
+        isCapturing: (job) => captures.has(job.id),
+        isBrowserBusy: () => captures.size > 0,
+        openBrowser: (job) => openSourcePage(job),
+        stopCapture,
+        saveSchedule() {
+          try {
+            change();
+          } catch (error) {
+            throw refusal(`The schedule was not saved: ${error.message}`);
+          }
+          pump();
+        },
+        scheduleChanged() {
+          // Runs from a timer, where an error would stop the background service: a full disk is
+          // logged, and the next save carries the change.
+          try {
+            change();
+          } catch (error) {
+            console.log(`[download-queue] schedule not saved: ${error.message}`);
+            emit2();
+          }
+          pump();
+        }
+      },
+      notifications,
+      now,
+      utcOffset
+    });
+    schedules.start();
+    // Busy, or waiting for a scheduled start that rest mode would sleep through.
+    function holdConsoleAwake() {
+      const needed = awake2 || schedules.needsConsoleAwake();
+      if (needed === consoleHeldAwake) return;
+      consoleHeldAwake = needed;
+      console.log(`[download-queue] ${needed ? "keeping the console awake" : "the console may rest"}`);
+      power.keepAwake(needed);
+    }
     const emit2 = () => {
       const busy = captures.size > 0 || serving.size > 0 || jobs.some((job2) => BUSY.includes(job2.state));
-      if (busy !== awake2) {
-        awake2 = busy;
-        power.keepAwake(busy);
-      }
+      awake2 = busy;
+      holdConsoleAwake();
       const value = snapshot();
       for (const listener of listeners4) listener(value);
     };
@@ -1134,7 +1185,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         if (!signal.aborted) console.log(`[download-queue] ${job2.id}: not streamed, its first bytes were not read: ${error2.message}`);
         return false;
       }
-      if (!link) return false;
+      // The PS5's Downloads could not be stopped at the end of a schedule's hours.
+      if (!link || job2.schedule) return false;
       job2.streamTried = true;
       job2.streaming = true;
       job2.state = "installing";
@@ -1304,6 +1356,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const signal = active2.cancel.signal;
         job2.state = "resolving";
         job2.error = "";
+        schedules.noteTurn(job2);
         change();
         if (job2.release.parts) {
           await executeSet(job2, signal);
@@ -1329,7 +1382,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
               expectedBytes: resolved.expectedBytes || job2.release.sizeBytes || void 0,
               sha256: job2.release.sha256 || void 0
             };
-            delete job2.directURL;
+            noteResolvedLink(job2);
           }
           job2.total = job2.options.expectedBytes || null;
           change();
@@ -1456,10 +1509,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             error2 = new Error(`Archive.org sign-in failed: ${failure.message}`);
           }
         } else if (refused) error2 = new Error(`Source unavailable: HTTP ${refused}. Choose another source.`);
+        // Nobody is there at night to press a button on its page: the source is asked again later.
+        if (job2.schedule && error2.isBusy) error2 = new Error("Provider HTTP 429: its server is busy. Try again in a few minutes.");
         // A link captured from the browser may wait in the queue past its life: refused before a byte
         // was written, it asks for the page's check again instead of reading as a dead source.
         const unwritten = !(job2.parts ? job2.parts[job2.partIndex]?.written : job2.written);
-        const expired = !refused && job2.capturedLink && unwritten && /HTTP (?:401|403|404|410)/.test(cause(error2.message));
+        // With a schedule nobody is there to pick another source: halfway through, its page gives a new link too.
+        const expired = !refused && job2.capturedLink && (unwritten || job2.schedule) && /HTTP (?:401|403|404|410)\b/.test(cause(error2.message));
         if (expired) console.log("[download-queue] the captured link expired while queued; asking for the check again");
         const browser = !refused && (expired || error2 instanceof BrowserRequired || /browser verification required/i.test(cause(error2.message)));
         const retried = job2.state !== "pausing" && !job2.cancelling && browser && active2.transferring && reresolve(job2);
@@ -1477,11 +1533,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             job2.browserUrl = (expired ? null : error2.url) || job2.currentSource?.browserUrl || job2.currentSource?.url || job2.release.browserUrl || job2.release.url;
             delete job2.options;
             if (job2.parts) delete job2.parts[job2.partIndex].options;
-          } else if (!job2.cancelling) notifications.show(t("downloads.notice.failed"), job2.title);
+          } else if (!job2.cancelling && !schedules.canRetryFailure(job2)) notifications.show(t("downloads.notice.failed"), job2.title);
         }
       } finally {
         unsubscribe?.();
         if (job2.state === "pausing") job2.state = "paused";
+        schedules.settleAfterRun(job2);
         if (COMPLETE.includes(job2.state)) delete job2.launches;
         const restarted = active2.restarting && job2.state === "queued";
         active2 = null;
@@ -1713,6 +1770,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     async function extract(job2, files, streamed) {
       const options = extraction(job2, files);
+      // Every byte is here: what is left needs no connection, so its hours no longer matter.
+      if (job2.schedule) console.log(`[download-queue] ${job2.id}: downloaded within its schedule; extracting`);
+      delete job2.schedule;
       const downloaded = { written: job2.written, total: job2.total };
       let estimate = files.reduce((sum, path) => sum + (fs.stat(path)?.size || 0), 0) || null;
       // The archive's own size stands in for what it unpacks to until the engine reads that from its headers.
@@ -1917,6 +1977,14 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       ].filter(Boolean).flatMap((path) => [path, ...[".complete", ".complete.tmp", ".part", ".resume", ".resume.tmp"].map((suffix) => path + suffix)]);
       return [...new Set(paths)].filter((path) => managed(path) && !jobs.some((other) => other !== job2 && [other.artifact.destination, other.downloadDestination, other.output, other.publishTo].some((owned2) => owned2 && (owned2 === path || owned2.startsWith(`${path}/`)))));
     }
+    /** Its source gave this link and can be asked again, unlike for one the player pasted or the browser gave. */
+    function noteResolvedLink(job) {
+      if (!job.directURL) {
+        delete job.capturedLink;
+        delete job.isLinkFromBrowser;
+      }
+      delete job.directURL;
+    }
     async function executeSet(job2, signal) {
       if (job2.release.unavailableReason) throw new Error(job2.release.unavailableReason);
       const root2 = storageIdentity(job2);
@@ -1951,7 +2019,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             const { viaTorbox, ...resolved } = await sources.resolve(source2, sourceOptions(job2, signal));
             part.viaTorbox = viaTorbox === true;
             part.options = { ...resolved, expectedBytes: resolved.expectedBytes || source2.sizeBytes || void 0, sha256: source2.sha256 || void 0 };
-            delete job2.directURL;
+            noteResolvedLink(job2);
             change();
           }
           if (job2.state === "pausing") return;
@@ -2037,11 +2105,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       return job2.written > 0 && !kept(job2.downloadDestination || job2.artifact.destination);
     }
     function holding(root2) {
-      const lost = jobs.filter((job2) => job2.root === root2 && ["paused", "failed"].includes(job2.state) && lostPartial(job2));
-      const unmarked = lost.filter((job2) => job2.error !== DELETED);
-      for (const job2 of unmarked) job2.error = DELETED;
+      const lost = jobs.filter((job2) => job2.root === root2 && ["paused", "failed", ScheduleStates.scheduled].includes(job2.state) && lostPartial(job2));
+      // Another drive at this path holds none of its files either: its schedule waits for the right one.
+      const isDriveSwapped = (job) => job.state === ScheduleStates.scheduled && !onOriginalStorage(job);
+      const unmarked = lost.filter((job2) => job2.error !== DELETED && !isDriveSwapped(job2));
+      for (const job2 of unmarked) {
+        job2.error = DELETED;
+        schedules.dropForDeletedFiles(job2);
+      }
       if (unmarked.length) change();
-      return jobs.filter((job2) => job2.root === root2 && (BUSY.includes(job2.state) || job2.state === "paused") && !lost.includes(job2));
+      return jobs.filter((job2) => job2.root === root2 && (BUSY.includes(job2.state) || ["paused", ScheduleStates.scheduled].includes(job2.state)) && !lost.includes(job2));
     }
     function pump(first) {
       // An open verification no longer holds the queue: what is queued downloads meanwhile.
@@ -2348,13 +2421,23 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     for (const job2 of jobs.filter((item) => item.restore)) {
       const was = job2.restore;
       delete job2.restore;
+      const crashesTheApp = was === "running" && (job2.launches || 0) >= 2;
+      if (job2.schedule && crashesTheApp) {
+        console.log(`[download-queue] ${job2.id}: cut in two sessions in a row, so its schedule was dropped and it stays paused`);
+        delete job2.schedule;
+      }
+      else if (job2.schedule) {
+        if (was === "running") job2.launches = (job2.launches || 0) + 1;
+        schedules.waitForSchedule(job2);
+        continue;
+      }
       try {
         storageIdentity(job2);
         fs.diskUsage(job2.root);
       } catch {
         continue;
       }
-      if (was === "running" && (job2.launches || 0) >= 2) continue;
+      if (crashesTheApp) continue;
       if (was === "running") {
         job2.launches = (job2.launches || 0) + 1;
         running = job2;
@@ -2365,6 +2448,23 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     if (jobs.some((job2) => job2.state === "queued")) {
       change();
       pump(running);
+    }
+    // Nothing may escape this check: from a timer, an error would end the background service.
+    const checkSchedules = () => {
+      try {
+        schedules.applySchedules();
+        holdConsoleAwake();
+      } catch (error) {
+        console.log(`[download-queue] schedules not checked: ${error.message} ${error.stack || ""}`);
+      }
+    };
+    checkSchedules();
+    const scheduleTimer = setInterval(checkSchedules, scheduleCheckMs);
+    scheduleTimer.unref?.();
+    function stopTransfer(job) {
+      job.state = "pausing";
+      active2.cancel?.cancel();
+      active2.task?.cancel();
     }
     function stopCapture(job2) {
       const session = captures.get(job2.id);
@@ -2400,6 +2500,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       job2.directURL = verifiedOptions ? void 0 : url;
       // Captured from the browser: if it waits in the queue too long, its refusal means expired.
       job2.capturedLink = Boolean(verifiedOptions);
+      job2.isLinkFromBrowser = true;
       stopCapture(job2);
       delete job2.reresolved;
       job2.message = "";
@@ -2432,9 +2533,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     // Where a check's link comes from: the console browser's memory, or the page inside Overdrive, which
     // the app shows by itself and whose addresses it hands over (browserCaptured).
-    const scanLinks = (session, options) => (session.page ?? browserCapture).capture(options);
-    const captureSeconds = (session, seconds) => session.page ? PAGE_CAPTURE_SECONDS : seconds;
-    const openPage = (job2, session) => Boolean(session.page) || linking?.openURL(webURL(job2.browserUrl).url);
+    // Declarations, not constants: a schedule can open a page while the queue is still being built.
+    function scanLinks(session, options) {
+      return (session.page ?? browserCapture).capture(options);
+    }
+    function captureSeconds(session, seconds) {
+      return session.page ? PAGE_CAPTURE_SECONDS : seconds;
+    }
+    function openPage(job2, session) {
+      return Boolean(session.page) || linking?.openURL(webURL(job2.browserUrl).url);
+    }
     async function captureBrowser(job2, source2, session) {
       const current = () => captures.get(job2.id) === session && jobs.includes(job2) && job2.state === "awaiting-browser";
       let handingOff = false;
@@ -2457,6 +2565,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             job2.state = "failed";
             job2.error = "Incomplete RAR archive or missing volume.";
             delete job2.captureState;
+            schedules.settleAfterRun(job2);
             change();
             pump();
             return;
@@ -2513,6 +2622,54 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         change();
         pump();
       }
+    }
+    /** How this download's link can be read from the browser: "vikingfile", "link", or "" when it cannot. */
+    function captureOf(job) {
+      const source = job.parts ? job.currentSource : job.release;
+      if (!browserCapture || !source) return "";
+      const isViking = sourceKind(source) === "vikingfile" || vikingLinkPage(source);
+      if (isViking) return "vikingfile";
+      const anchor = captureAnchor(job.titleId);
+      return anchor ? "link" : "";
+    }
+    function openSourcePage(job2, { builtIn = false } = {}) {
+      const { id } = job2;
+      if (job2.state !== "awaiting-browser") return;
+      const source2 = job2.parts ? job2.currentSource : job2.release;
+      const capture = captureOf(job2);
+      const viking = capture === "vikingfile";
+      if (capture) {
+        if (captures.has(id)) {
+          // Closing the browser page does not end its armed capture. An explicit
+          // second click must reopen the page, without launching another scanner.
+          // Preparation opens it once armed; validation/confirmation must finish.
+          if (job2.captureState === "capturing") {
+            if (!openPage(job2, captures.get(id))) throw new Error("The browser could not open. Retry or enter the final file link.");
+            console.log("[browser-capture] browser reopened; keeping the armed capture");
+          }
+          return;
+        }
+        // A verification may be done while another download runs: the captured link waits in the
+        // queue for its turn, and if it expired by then the download asks for the check again. The
+        // console's browser is read for one capture at a time.
+        if (captures.size) throw refusal("Another download's verification is open. Finish or cancel it first.");
+        const session = { cancel: cancellation(), task: null, page: builtIn ? createPageCapture() : null };
+        captures.set(id, session);
+        job2.captureState = "preparing";
+        delete job2.captureError;
+        if (builtIn) job2.captureBuiltIn = true;
+        else delete job2.captureBuiltIn;
+        // Preserve the capture mode while reading the VikingFile page and then its file.
+        if (viking && !vikingLinkPage(source2)) delete job2.captureMode;
+        else job2.captureMode = "link";
+        change();
+        if (viking) void captureBrowser(job2, source2, session);
+        else void captureBrowserLink(job2, source2, session);
+        return;
+      }
+      if (!linking?.openURL(webURL(job2.browserUrl).url)) throw refusal("The browser could not open. Open this source on another device.");
+      job2.message = t("downloads.afterVerification");
+      change();
     }
     // A file that names no game waits for the player's word, shown in the capture dialog.
     function confirmCapturedFile(job2, session, found) {
@@ -2700,14 +2857,26 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         pump();
         return id;
       },
-      pause(id) {
+      /** `keepSchedule`: paused by an update of the app, not by the player, so its hours stay. */
+      pause(id, { keepSchedule = false } = {}) {
         const job2 = find(id);
-        if (job2.state === "queued") job2.state = "paused";
-        else if (active2?.job === job2 && ACTIVE.includes(job2.state)) {
-          job2.state = "pausing";
-          active2.cancel?.cancel();
-          active2.task?.cancel();
-        }
+        if (keepSchedule) schedules.holdForUpdate();
+        else schedules.removeSchedule(job2);
+        if (job2.state === "queued" && job2.schedule) schedules.waitForSchedule(job2);
+        else if (job2.state === "queued") job2.state = "paused";
+        else if (active2?.job === job2 && ACTIVE.includes(job2.state)) stopTransfer(job2);
+        change();
+      },
+      /** Downloads only between two times: once, or every night until it is done (download-schedule.js). */
+      schedule(id, times) {
+        const job = find(id);
+        const problem = schedules.findProblem(job, times);
+        if (problem) throw refusal(problem);
+        schedules.scheduleDownload(job, times);
+      },
+      clearSchedule(id) {
+        const job = find(id);
+        schedules.removeSchedule(job);
         change();
       },
       /** Installs a downloaded PKG again, after the console refused it or the app closed while installing. */
@@ -2725,7 +2894,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       resume(id) {
         const job2 = find(id);
-        if (job2.state !== "paused" && job2.state !== "failed") return;
+        if (!["paused", "failed", ScheduleStates.scheduled].includes(job2.state)) return;
+        schedules.removeSchedule(job2);
         delete job2.reresolved;
         job2.state = "queued";
         job2.error = "";
@@ -2740,8 +2910,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       async restart(id) {
         const job2 = find(id);
-        if (!["paused", "failed", "awaiting-browser"].includes(job2.state) || active2?.job === job2) return;
+        if (!["paused", "failed", "awaiting-browser", ScheduleStates.scheduled].includes(job2.state) || active2?.job === job2) return;
         if (awaitsReconnect(job2)) return keepExpired(job2);
+        // Starting over is the player taking over from the schedule.
+        schedules.removeSchedule(job2);
         // A partial this app did not write ("adopted", left by an earlier session) is what the last
         // attempt stopped on: its checkpoint names another run and can never be resumed. Retry is the
         // player asking to start over, so that partial goes with the rest; refusing here left the task
@@ -2752,6 +2924,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         stopCapture(job2);
         if (paths.length) await removing(job2, () => removeAll(paths));
         delete job2.directURL;
+        delete job2.isLinkFromBrowser;
+        delete job2.scheduleOutcome;
         delete job2.reresolved;
         if (job2.parts?.[job2.partIndex] && !job2.parts[job2.partIndex].completed) {
           job2.parts[job2.partIndex].written = 0;
@@ -2770,7 +2944,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       remove(id) {
         const job2 = find(id);
-        if (!["paused", "failed", "awaiting-browser", ...COMPLETE].includes(job2.state) || active2?.job === job2) return;
+        if (!["paused", "failed", "awaiting-browser", ScheduleStates.scheduled, ...COMPLETE].includes(job2.state) || active2?.job === job2) return;
         stopCapture(job2);
         // Removing history must not interrupt a package already handed to the
         // independent helper. It owns that link until transfer/idle cleanup.
@@ -2806,45 +2980,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         deletions.set(job2, deletion);
         return deletion;
       },
-      // `builtIn`: the app shows the page itself (browser-mode.js) instead of the PS5's browser.
-      openBrowser(id, { builtIn = false } = {}) {
-        const job2 = find(id);
-        if (job2.state !== "awaiting-browser") return;
-        const source2 = job2.parts ? job2.currentSource : job2.release;
-        const viking = sourceKind(source2) === "vikingfile" || vikingLinkPage(source2);
-        const anchor = viking ? "" : captureAnchor(job2.titleId);
-        if (browserCapture && (viking || anchor)) {
-          if (captures.has(id)) {
-            // Closing the browser page does not end its armed capture. An explicit
-            // second click must reopen the page, without launching another scanner.
-            // Preparation opens it once armed; validation/confirmation must finish.
-            if (job2.captureState === "capturing") {
-              if (!openPage(job2, captures.get(id))) throw new Error("The browser could not open. Retry or enter the final file link.");
-              console.log("[browser-capture] browser reopened; keeping the armed capture");
-            }
-            return;
-          }
-          // A verification may be done while another download runs: the captured link waits in the
-          // queue for its turn, and if it expired by then the download asks for the check again. The
-          // console's browser is read for one capture at a time.
-          if (captures.size) throw refusal("Another download's verification is open. Finish or cancel it first.");
-          const session = { cancel: cancellation(), task: null, page: builtIn ? createPageCapture() : null };
-          captures.set(id, session);
-          job2.captureState = "preparing";
-          delete job2.captureError;
-          if (builtIn) job2.captureBuiltIn = true;
-          else delete job2.captureBuiltIn;
-          // Preserve the capture mode while reading the VikingFile page and then its file.
-          if (viking && !vikingLinkPage(source2)) delete job2.captureMode;
-          else job2.captureMode = "link";
-          change();
-          if (viking) void captureBrowser(job2, source2, session);
-          else void captureBrowserLink(job2, source2, session);
-          return;
-        }
-        if (!linking?.openURL(webURL(job2.browserUrl).url)) throw refusal("The browser could not open. Open this source on another device.");
-        job2.message = t("downloads.afterVerification");
-        change();
+      openBrowser(id, options) {
+        openSourcePage(find(id), options);
       },
       /** The player's answer about a captured file that names no game: download it, or scan on. */
       confirmCapturedFile(id, accepted) {
@@ -2854,8 +2991,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       browserCaptured(id, { links } = {}) {
         captures.get(id)?.page?.offer(links);
       },
-      cancelBrowserCapture(id, { manual = false } = {}) {
+      cancelBrowserCapture(id, { manual = false, isBrowserFallback = false } = {}) {
         const job2 = find(id);
+        // The player takes over: its page must not open by itself again. Not so when Overdrive only swaps
+        // its own browser for the PS5's.
+        if (!isBrowserFallback) schedules.removeSchedule(job2);
         stopCapture(job2);
         if (manual) job2.captureState = "failed";
         change();
@@ -2889,9 +3029,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           await streamed.done;
         }
       },
-      /** Whether the queue keeps the console awake: some download is queued or running. */
+      /** Whether some download is queued or running. */
       get awake() {
         return awake2;
+      },
+      /** The same, or a scheduled download is waiting for its start: the console must not rest. */
+      get needsConsoleAwake() {
+        return consoleHeldAwake;
       },
       /** Discards the partial file and forgets the task; an active one is paused first. */
       async cancel(id) {
@@ -2904,6 +3048,8 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           return;
         }
         stopCapture(job2);
+        // Before its files go: one that could not be deleted must not start at night.
+        schedules.removeSchedule(job2);
         await forget(job2);
         emit2();
         pump();

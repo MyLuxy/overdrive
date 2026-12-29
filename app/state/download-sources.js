@@ -67,6 +67,8 @@ import {createFreeHostResolver} from './free-host-download.js';
       super(message);
       this.name = "BrowserRequired";
       this.url = webURL(url).url;
+      // "Too many requests": the source itself may answer again in a while.
+      this.isBusy = false;
     }
   };
   var htmlResponse = (response) => /(?:text\/html|application\/xhtml)/i.test(response.headers?.["content-type"] || "");
@@ -86,7 +88,7 @@ import {createFreeHostResolver} from './free-host-download.js';
       webURL(url);
       const response = await http.request(url, { maxBytes: 1024 * 1024, ...options });
       if (response.status === 404 || response.status === 410) throw new Error(`Source unavailable: HTTP ${response.status}. Choose another source.`);
-      if ([401, 403, 429].includes(response.status)) throw new BrowserRequired(url);
+      if ([401, 403, 429].includes(response.status)) throw Object.assign(new BrowserRequired(url), { isBusy: response.status === 429 });
       if (!response.ok && !(response.status >= 300 && response.status < 400)) throw new Error(`Provider HTTP ${response.status}.`);
       return response;
     }

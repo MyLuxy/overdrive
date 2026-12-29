@@ -64,3 +64,19 @@ test('a PKG handed over in an earlier session does not keep the console on',()=>
 test('a console that refuses is logged and left on',()=>{
   const w=setup({accepted:false});finish(w);w.wait(10*MIN);assert.equal(w.off,1);assert.match(w.logs.at(-1),/did not accept/);
 });
+
+test('a download waiting for its scheduled time keeps the console on',()=>{
+  const w=setup();finish(w);
+  w.jobs=[...w.jobs,{id:'later',state:'scheduled',schedule:{}}];
+  w.wait(10*MIN);assert.equal(w.off+w.warned,0);
+  w.jobs=[w.jobs[0],{id:'later',state:'installed'}];
+  w.wait(3*MIN);assert.equal(w.off,1,'once the scheduled one has finished too');
+});
+
+test('cancelling the scheduled download that held the console on does not turn it off',()=>{
+  const w=setup();finish(w);
+  w.jobs=[...w.jobs,{id:'later',state:'scheduled',schedule:{}}];
+  w.wait(10*MIN);
+  w.jobs=[w.jobs[0]];
+  w.wait(10*MIN);assert.equal(w.off+w.warned,0);
+});

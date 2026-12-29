@@ -32,6 +32,8 @@ import { px } from './scale.js';
     ],
     circleCheck: [ring(12, 12, 10), "m9 12 2 2 4-4"],
     alert: [ring(12, 12, 10), "M12 8v4", "M12 16h.01"],
+    // lucide 0.462 clock, for a download's schedule.
+    clock: [ring(12, 12, 10), "M12 6v6l4 2"],
     // lucide 0.462 info, for the download row's game page.
     info: [ring(12, 12, 10), "M12 16v-4", "M12 8h.01"],
     restart: ["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"],
