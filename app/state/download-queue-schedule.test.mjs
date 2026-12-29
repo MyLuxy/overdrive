@@ -1235,3 +1235,36 @@ test('a player who chose four hours has the console held that long before a late
   assert.equal(machine.power.at(-1), true);
   setAwakeHours(2);
 });
+
+test('a try that brought bytes and is cut just before the stop time is no failure', async () => {
+  const {machine, queue, id} = await failingGame(once, 'server answered HTTP 503');
+  machine.now = (await waitForState(queue, id, 'scheduled')).schedule.retryAt;
+  await waitForState(queue, id, 'downloading');
+  machine.transfers.at(-1).report('downloading', 2000);
+  machine.now = STOP - 60e3;
+
+  machine.transfers.at(-1).fail('server answered HTTP 503');
+  const job = await waitForState(queue, id, 'paused');
+
+  assert.equal(job.error, '');
+  assert.equal(machine.notices.length, 0);
+});
+
+test('a download waiting for its start can be removed from its game page', async () => {
+  const machine = createConsole();
+  const {queue, id} = await scheduledGame(machine, once);
+
+  queue.remove(id);
+
+  assert.equal(jobOf(queue, id), undefined);
+});
+
+test('restarting a download waiting for its start begins it over now, without its schedule', async () => {
+  const machine = createConsole();
+  const {queue, id} = await scheduledGame(machine, once);
+
+  await queue.restart(id);
+  const job = await waitForState(queue, id, 'downloading');
+
+  assert.equal(job.schedule, undefined);
+});

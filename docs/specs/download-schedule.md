@@ -110,6 +110,18 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
   Tests: queue › a source that is busy when it is asked for the link is asked again, not opened in the browser; browser › a source page that answers "too many requests" says it is busy, one that forbids does not
 - **DSCH-54** WHILE any download has a schedule, THE background service SHALL not turn the console off after downloads finish.
   Tests: power-off.test.mjs › a download waiting for its scheduled time keeps the console on
+- **DSCH-55** IF the built-in browser cannot show a page and the console's takes over, THEN THE queue SHALL keep the schedule.
+  Tests: browser › the PS5 browser taking over from the built-in one keeps the schedule
+- **DSCH-56** WHEN the queue starts inside the hours of a download that waits for its page, THE queue SHALL open that page.
+  Tests: browser › a queue that starts inside the hours of a download waiting for its page opens it
+- **DSCH-57** IF a package the console downloads itself waits for a new link, THEN THE queue SHALL refuse the schedule.
+  Tests: rules › findJobProblem: a package whose console link expired is reconnected, not scheduled
+- **DSCH-58** IF a set is found to be incomplete when its page is read, THEN THE queue SHALL drop its schedule.
+  Tests: browser › a set found to be incomplete loses its schedule with its failure
+- **DSCH-59** IF a try that brought bytes is cut with no time left for another, THEN THE queue SHALL end its hours as stopped, not as failed.
+  Tests: queue › a try that brought bytes and is cut just before the stop time is no failure
+- **DSCH-60** WHILE a download waits for its start, THE game page SHALL offer Restart, Remove and Other source, and each SHALL take it out of its schedule.
+  Tests: queue › a download waiting for its start can be removed from its game page; queue › restarting a download waiting for its start begins it over now, without its schedule. The page's menu itself has no unit test: checked in the preview.
 - **DSCH-49** IF it still fails when its hours end, THEN THE queue SHALL notify the player once, pause a download scheduled once with its error, and move a nightly one to the next night.
   Tests: queue › a download scheduled once that still fails at its stop time is paused with its error, and told; queue › a nightly download that still fails at its stop time is told and tried the next night; queue › a failure with no time left for another try ends the hours at once; queue › a last try that is cut by the stop time before it brought bytes is told as failed; queue › a try that brought bytes until the stop time is no failure
 - **DSCH-50** IF the partial files of a waiting download were deleted, THEN THE queue SHALL drop its schedule and pause it.

@@ -2533,9 +2533,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     // Where a check's link comes from: the console browser's memory, or the page inside Overdrive, which
     // the app shows by itself and whose addresses it hands over (browserCaptured).
-    const scanLinks = (session, options) => (session.page ?? browserCapture).capture(options);
-    const captureSeconds = (session, seconds) => session.page ? PAGE_CAPTURE_SECONDS : seconds;
-    const openPage = (job2, session) => Boolean(session.page) || linking?.openURL(webURL(job2.browserUrl).url);
+    // Declarations, not constants: a schedule can open a page while the queue is still being built.
+    function scanLinks(session, options) {
+      return (session.page ?? browserCapture).capture(options);
+    }
+    function captureSeconds(session, seconds) {
+      return session.page ? PAGE_CAPTURE_SECONDS : seconds;
+    }
+    function openPage(job2, session) {
+      return Boolean(session.page) || linking?.openURL(webURL(job2.browserUrl).url);
+    }
     async function captureBrowser(job2, source2, session) {
       const current = () => captures.get(job2.id) === session && jobs.includes(job2) && job2.state === "awaiting-browser";
       let handingOff = false;
@@ -2558,6 +2565,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             job2.state = "failed";
             job2.error = "Incomplete RAR archive or missing volume.";
             delete job2.captureState;
+            schedules.settleAfterRun(job2);
             change();
             pump();
             return;
@@ -2902,8 +2910,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       async restart(id) {
         const job2 = find(id);
-        if (!["paused", "failed", "awaiting-browser"].includes(job2.state) || active2?.job === job2) return;
+        if (!["paused", "failed", "awaiting-browser", ScheduleStates.scheduled].includes(job2.state) || active2?.job === job2) return;
         if (awaitsReconnect(job2)) return keepExpired(job2);
+        // Starting over is the player taking over from the schedule.
+        schedules.removeSchedule(job2);
         // A partial this app did not write ("adopted", left by an earlier session) is what the last
         // attempt stopped on: its checkpoint names another run and can never be resumed. Retry is the
         // player asking to start over, so that partial goes with the rest; refusing here left the task
@@ -2934,7 +2944,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       remove(id) {
         const job2 = find(id);
-        if (!["paused", "failed", "awaiting-browser", ...COMPLETE].includes(job2.state) || active2?.job === job2) return;
+        if (!["paused", "failed", "awaiting-browser", ScheduleStates.scheduled, ...COMPLETE].includes(job2.state) || active2?.job === job2) return;
         stopCapture(job2);
         // Removing history must not interrupt a package already handed to the
         // independent helper. It owns that link until transfer/idle cleanup.
@@ -2981,10 +2991,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       browserCaptured(id, { links } = {}) {
         captures.get(id)?.page?.offer(links);
       },
-      cancelBrowserCapture(id, { manual = false } = {}) {
+      cancelBrowserCapture(id, { manual = false, isBrowserFallback = false } = {}) {
         const job2 = find(id);
-        // The player takes over: its page must not open by itself again.
-        schedules.removeSchedule(job2);
+        // The player takes over: its page must not open by itself again. Not so when Overdrive only swaps
+        // its own browser for the PS5's.
+        if (!isBrowserFallback) schedules.removeSchedule(job2);
         stopCapture(job2);
         if (manual) job2.captureState = "failed";
         change();

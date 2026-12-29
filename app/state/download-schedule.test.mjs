@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  createSchedule, defaultScheduleChoice, findFailureKind, findScheduleProblem, isIntactSchedule, isWindowOpen, keepsConsoleAwake,
+  createSchedule, defaultScheduleChoice, findFailureKind, findJobProblem, findScheduleProblem, isIntactSchedule, isWindowOpen, keepsConsoleAwake,
   nextNightOf, scheduleChoiceOf, scheduleTimesOf, stepMinute
 } from './download-schedule.js';
 
@@ -226,4 +226,10 @@ test('createSchedule: a zone that is none is ignored', () => {
     const schedule = createSchedule({...nightly, minutesEast}, utc);
     assert.equal(nextNightOf(schedule, STOP, utc).startsAt, START + DAY, String(minutesEast));
   }
+});
+
+test('findJobProblem: a package whose console link expired is reconnected, not scheduled', () => {
+  const problem = findJobProblem({state: 'awaiting-browser', proxy: {expired: true}});
+
+  assert.notEqual(problem, '');
 });

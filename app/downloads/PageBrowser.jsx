@@ -105,7 +105,7 @@ import { colors } from '../ui/colors.js';
         page.current = null;
         Notifications.show('Overdrive', t('browser.fallback'));
         try {
-          await queue.cancelBrowserCapture(job.id);
+          await queue.cancelBrowserCapture(job.id, { isBrowserFallback: true });
           await queue.openBrowser(job.id);
         } catch (error) {
           console.log(`[browser] the PS5's browser did not open: ${error.message}`);

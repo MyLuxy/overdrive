@@ -171,7 +171,7 @@ import { DeviceInfo, DownloadFormats, FileSystem, Platform, Text, View, motion }
       submit: (url) => downloadQueue().continueWithURL(job2.id, url)
     });
     const written = (job2?.parts?.[job2.partIndex]?.written ?? job2?.written) > 0;
-    const recoverable = ["paused", "failed", "stale"].includes(status) || browser;
+    const recoverable = ["paused", "failed", "scheduled", "stale"].includes(status) || browser;
     const choosing = !job2 || browser && !written;
     const sizeGb = job2?.total ? job2.total / GB2 : release?.sizeBytes ? release.sizeBytes / GB2 : game.sizeGb;
     const inProgress = BUSY.includes(status) || ["paused", "scheduled"].includes(status);
@@ -195,7 +195,7 @@ import { DeviceInfo, DownloadFormats, FileSystem, Platform, Text, View, motion }
     const hours = job2 ? scheduleNote(job2, DeviceInfo.utcOffset) : "";
     const notice = hours || job2?.message;
     const pick2 = (index) => {
-      if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused"].includes(job2.state)) downloadQueue().remove(job2.id);
+      if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused", "scheduled"].includes(job2.state)) downloadQueue().remove(job2.id);
       setSelected(index);
     };
     const chooseSource = (from) => onRequestDialog({

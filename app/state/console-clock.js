@@ -57,5 +57,6 @@ export function clockText(minute) {
 /** 7 -> "07". */
 function twoDigits(number) {
   const digits = String(number);
-  return digits.padStart(2, "0");
+  const paddedDigits = digits.padStart(2, "0");
+  return paddedDigits;
 }

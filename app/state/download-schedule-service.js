@@ -91,6 +91,8 @@ export class DownloadScheduleService {
   noteTurn(job) {
     if (!job.schedule) return;
     job.schedule.hasStarted = true;
+    // What an earlier session left on disk is not this try's doing.
+    job.schedule.writtenAtFailure ??= job.written || 0;
     delete job.schedule.retryAt;
   }
 
@@ -135,7 +137,6 @@ export class DownloadScheduleService {
     const goneLinks = this.#countGoneLinks(job);
     const failures = this.#countFailures(job);
     Object.assign(schedule, { goneLinks, failures });
-    schedule.writtenAtFailure = job.written;
     schedule.lastError = error;
     const waitIndex = Math.min(schedule.failures, waits.length) - 1;
     const retryAt = now + waits[waitIndex];
@@ -144,6 +145,7 @@ export class DownloadScheduleService {
       this.#closeWindow(job, now);
       return;
     }
+    schedule.writtenAtFailure = job.written;
     schedule.retryAt = retryAt;
     this.#waitForStart(job);
     const retryTime = localTimeText(retryAt, this.#utcOffset);

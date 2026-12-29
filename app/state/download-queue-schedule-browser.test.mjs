@@ -24,10 +24,10 @@ const fileAnswer = {ok: true, status: 206, text: async () => 'x', headers: {
 }};
 
 // A console whose source always asks for the browser. Each capture stays open until the test ends it.
-function createConsole() {
-  const files = new Map();
+function createConsole(restarted) {
+  const files = restarted?.files ?? new Map();
   const folders = new Set(['/data']);
-  const machine = {files, now: START - 3 * HOUR, opened: [], captures: [], transfers: [], notices: []};
+  const machine = {files, now: restarted?.now ?? START - 3 * HOUR, opened: [], captures: [], transfers: [], notices: [], answer: fileAnswer};
   const startCapture = () => {
     const capture = {isCancelled: false};
     capture.done = new Promise((resolve, reject) => {
@@ -64,12 +64,17 @@ function createConsole() {
     },
     formats: {artifact: (release, root) => ({directory: `${root}/downloads`, destination: `${root}/downloads/${release.filename}`, nextAction: 'downloaded'})},
     sources: {resolve: async () => { throw new BrowserRequired(PAGE); }},
-    http: {request: async () => fileAnswer},
+    http: {request: async () => machine.answer},
     notifications: {show: (title) => machine.notices.push(title)}, power: {keepAwake() {}},
     linking: {openURL: (url) => { machine.opened.push(url); return true; }},
     browserCapture: {capture: startCapture},
     downloads: {enqueue: startTransfer}
   });
+  machine.job = () => machine.queue.snapshot().find((job) => job.id === machine.id);
+  if (restarted) {
+    machine.id = restarted.id;
+    return machine;
+  }
   machine.id = machine.queue.enqueue({id: 'PPSA99900', title: 'Fixture'}, {id: 'source', format: 'binary', filename: 'Game.bin', url: PAGE}, '/data');
   machine.addGame = (number) => machine.queue.enqueue({id: `PPSA9990${number}`, title: `Fixture ${number}`}, {id: 'source', format: 'binary', filename: `Game-${number}.bin`, url: PAGE}, '/data');
   machine.job = () => machine.queue.snapshot().find((job) => job.id === machine.id);
@@ -333,4 +338,43 @@ test('a busy server is tried again with the captured link, without opening the p
 
   assert.equal(machine.transfers[1].url, FILE);
   assert.equal(machine.opened.length, 1);
+});
+
+test('a queue that starts inside the hours of a download waiting for its page opens it', async () => {
+  const before = await scheduledBeforeCapture(once);
+  before.now = START;
+  await until(() => before.opened.length === 1, 'page opened');
+
+  const after = createConsole({files: before.files, id: before.id, now: START + 2 * RETRY});
+  await until(() => after.opened.length === 1, 'page opened after the restart');
+
+  assert.equal(after.job().captureError, undefined);
+});
+
+test('the PS5 browser taking over from the built-in one keeps the schedule', async () => {
+  const machine = await scheduledBeforeCapture(nightly);
+  machine.now = START;
+  await until(() => machine.opened.length === 1, 'page opened');
+
+  machine.queue.cancelBrowserCapture(machine.id, {isBrowserFallback: true});
+
+  assert.equal(machine.job().schedule.repeatsNightly, true);
+});
+
+test('a set found to be incomplete loses its schedule with its failure', async () => {
+  const machine = createConsole();
+  machine.answer = {...fileAnswer, ok: true, text: async () => '<span id="filename">Set.part1.rar</span><span id="size">4 GB</span>'};
+  const partFrom = (number) => ({number, sources: [{url: `https://vikingfile.com/f/abcdefghi${number}`}]});
+  const release = {id: 'set', filename: 'set', format: 'rar', parts: [partFrom(1), partFrom(2)]};
+  const id = machine.queue.enqueue({id: 'PPSA99909', title: 'Set'}, release, '/data');
+  const set = () => machine.queue.snapshot().find((job) => job.id === id);
+  machine.queue.cancel(machine.id);
+  await until(() => set().state === 'awaiting-browser', 'waits for the browser');
+  machine.queue.schedule(id, once);
+  await until(() => set().state === 'scheduled', 'scheduled');
+
+  machine.now = START;
+  await until(() => set().state === 'failed', 'found incomplete');
+
+  assert.equal(set().schedule, undefined);
 });

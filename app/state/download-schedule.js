@@ -20,7 +20,9 @@ export function findJobProblem(job) {
   const error = job.error || "";
   const isPartialUnusable = STALE_PARTIAL.test(error) || FailurePatterns.deletedPartial.test(error);
   // A finished package queued for its install has nothing left to download.
-  const isSchedulable = ScheduleStates.schedulable.includes(job.state) && !job.install;
+  // A package the console downloads itself, waiting for a new link, is reconnected to it instead.
+  const isLeftToConsole = Boolean(job.proxy?.expired);
+  const isSchedulable = ScheduleStates.schedulable.includes(job.state) && !job.install && !isLeftToConsole;
   let problem = "";
   if (!isSchedulable) problem = ScheduleProblems.notSchedulable;
   else if (isPartialUnusable) problem = ScheduleProblems.needsRestart;
@@ -84,7 +86,8 @@ export function isIntactSchedule(schedule) {
 
 /** Whether this download's link comes from its source's web page: temporary, and not to be asked for anew. */
 export function hasLinkFromBrowser(job) {
-  return Boolean(job.capturedLink || job.isLinkFromBrowser);
+  const isFromBrowser = Boolean(job.capturedLink || job.isLinkFromBrowser);
+  return isFromBrowser;
 }
 
 function isMinuteOfDay(minute) {
