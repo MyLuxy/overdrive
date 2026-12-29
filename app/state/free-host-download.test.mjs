@@ -212,3 +212,36 @@ test('cancelling while a busy server is waited out stops there', async () => {
   await assert.rejects(f.resolve(`https://filekeeper.net/${code}`, signal), /Cancelled/);
   assert.equal(f.calls.length, 1);
 });
+
+const gateway = answer => fixture((url, options) =>
+  url.startsWith(file) ? answer(options) : options.method === 'POST' ? redirect(file) : html(form()));
+const refused = (status, wait) => ({ok: false, status, headers: wait ? {'retry-after': wait} : {}, text: async () => ''});
+
+test("a FileKeeper gateway's 429 hands its ten minutes to the queue, with no other try", async () => {
+  const f = gateway(() => refused(429, '600'));
+  await assert.rejects(f.resolve(`https://filekeeper.net/${code}`), {name: 'SourceCooldown', status: 429, seconds: 605, kind: 'filekeeper'});
+  assert.deepEqual(f.waits, [5000]);
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1);
+});
+
+test('a FileKeeper gateway that names no wait gets the ten minutes too', async () => {
+  await assert.rejects(gateway(() => refused(429)).resolve(`https://filekeeper.net/${code}`), {name: 'SourceCooldown', seconds: 605});
+});
+
+test('a FileKeeper gateway with under a minute left is waited out in place', async () => {
+  let refusals = 0;
+  const f = gateway(options => options.method === 'HEAD' ? refusals ? head : refused(429, '52') : (refusals++, refused(429, '52')));
+  assert.equal((await f.resolve(`https://filekeeper.net/${code}`)).url, file);
+  assert.deepEqual(f.waits, [5000, 52000, 5000]);
+  await assert.rejects(gateway(() => refused(429, '52')).resolve(`https://filekeeper.net/${code}`), {name: 'SourceCooldown', seconds: 52});
+});
+
+test("filekeeper.net's own long 429 is handed to the queue", async () => {
+  await assert.rejects(fixture(() => refused(429, '600')).resolve(`https://filekeeper.net/${code}`), {name: 'SourceCooldown', seconds: 605});
+});
+
+test('DataNodes, with no policy, keeps its waits and its error for the same 429', async () => {
+  const f = gateway(() => refused(429, '600'));
+  await assert.rejects(f.resolve(), error => error.name === 'ProviderBusy' && /HTTP 429/.test(error.message));
+  assert.deepEqual(f.waits, [5000, 5000, 5000, 15000, 5000, 30000, 5000]);
+});

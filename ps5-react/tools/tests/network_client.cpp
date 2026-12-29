@@ -79,6 +79,9 @@ int main(int argc, char** argv) {
   // The most the resumable progress ever fell by while the task ran: what a player sees go backwards.
   std::uint64_t peak_buffer = 0, best = 0, regressed = 0;
   unsigned peak_connections = 0;
+  // The first refusal seen while the task ran.
+  int throttled = 0;
+  unsigned asked = 0;
   for (;;) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
     if (stop_ms && elapsed >= stop_ms) {
@@ -93,6 +96,7 @@ int main(int argc, char** argv) {
       best = std::max(best, result.completed_bytes);
       regressed = std::max(regressed, best-result.completed_bytes);
       peak_connections = std::max(peak_connections, result.connections);
+      if (!throttled && result.throttle_status) { throttled = result.throttle_status; asked = result.retry_after; }
       if (result.state == "completed" || result.state == "failed" || result.state == "cancelled") {
         std::cout << "{\"state\":" << escaped(result.state) << ",\"error\":" << escaped(result.error)
           << ",\"body\":" << escaped(result.body) << ",\"written\":" << result.written
@@ -106,6 +110,8 @@ int main(int argc, char** argv) {
           << ",\"completedBytes\":" << result.completed_bytes << ",\"regressed\":" << regressed
           << ",\"received\":" << result.received << ",\"status\":" << result.status
           << ",\"peakBuffer\":" << peak_buffer << ",\"peakConnections\":" << peak_connections
+          << ",\"throttled\":" << throttled << ",\"asked\":" << asked
+          << ",\"throttleStatus\":" << result.throttle_status << ",\"retryAfter\":" << result.retry_after
           << ",\"milliseconds\":" << elapsed << "}" << '\n';
         network::stop(); return result.state == "completed" ? 0 : 1;
       }

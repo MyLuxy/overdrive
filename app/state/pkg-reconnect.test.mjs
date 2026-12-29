@@ -146,3 +146,14 @@ test('a server that moved to another port cannot carry the download on', async (
   const job = await f.until(item => item.message === 'downloads.reconnectOther');
   assert.equal(job.proxy.expired, true);
 });
+
+test('a source that asks to be left alone ends the reconnection, with no wait left behind', async () => {
+  const {SourceCooldown} = await import('./retry-policy.js');
+  const f = world({resolve: async () => { throw new SourceCooldown({status: 429, seconds: 605, kind: 'filekeeper'}); }});
+  await expired(f);
+  f.queue.reconnect(f.id);
+  const job = await f.until(item => item.message === 'downloads.reconnectFailed');
+  assert.equal(job.state, 'installed');
+  assert.equal(job.retryAt, undefined);
+  assert.equal(job.reconnecting, undefined);
+});

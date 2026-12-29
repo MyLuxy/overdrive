@@ -130,6 +130,7 @@
   "downloads.reconnected": "Neu verbunden. Setze ihn in den Downloads der PS5 fort.",
   "downloads.reconnectOther": "Der PS5-Download kann mit diesem Link nicht weitergehen. Lösche ihn dort und lade neu.",
   "downloads.reconnectFailed": "Derzeit kein neuer Link. Versuche es später erneut.",
+  "downloads.sourceWait": "Warten auf den Anbieter · {count, plural, one {noch etwa # Minute} other {noch etwa # Minuten}}",
   "downloads.notice.linkExpired": "Link abgelaufen: Öffne Overdrive, um fortzufahren",
     "linkBanner.action": "Gerät verbinden",
     "linkBanner.badge": "HINTERGRUND-DOWNLOADS",

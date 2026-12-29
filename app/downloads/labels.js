@@ -41,5 +41,8 @@ import { COMPLETE } from '../state/download-queue.js';
     if (source?.viaTorbox) return "TorBox";
     return "";
   };
+  // What is left of a source's wait (state/retry-policy.js), or "". The queue may run in the background
+  // service, which need not know the app's language, so the screens word it themselves.
+  var waitNote = (job2, t2 = t, now = Date.now()) => job2?.state === "queued" && job2.retryAt ? t2("downloads.sourceWait", { count: Math.max(1, Math.ceil((job2.retryAt - now) / 6e4)) }) : "";
 
-export { WAITING, clearAction, clientOf, hasStateLabel, shownState, stateLabel };
+export { WAITING, clearAction, clientOf, hasStateLabel, shownState, stateLabel, waitNote };

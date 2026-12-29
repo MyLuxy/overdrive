@@ -132,6 +132,7 @@
     "downloads.reconnected": "Religado. Retoma nas Transferências da PS5.",
     "downloads.reconnectOther": "A transferência da PS5 não pode continuar com esta ligação. Elimina-a lá e transfere de novo.",
     "downloads.reconnectFailed": "Sem nova ligação por agora. Tenta mais tarde.",
+    "downloads.sourceWait": "A aguardar o fornecedor · {count, plural, one {falta cerca de # minuto} other {faltam cerca de # minutos}}",
     "downloads.notice.linkExpired": "Ligação expirada: abre o Overdrive para continuar",
     "linkBanner.action": "Ligar dispositivo",
     "linkBanner.badge": "TRANSFERÊNCIAS EM FUNDO",

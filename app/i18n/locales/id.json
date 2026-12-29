@@ -130,6 +130,7 @@
   "downloads.reconnected": "Terhubung lagi. Lanjutkan di Unduhan PS5.",
   "downloads.reconnectOther": "Unduhan PS5 tidak bisa lanjut dengan tautan ini. Hapus di sana lalu unduh lagi.",
   "downloads.reconnectFailed": "Belum ada tautan baru. Coba lagi nanti.",
+  "downloads.sourceWait": "Menunggu penyedia · {count, plural, other {sekitar # menit lagi}}",
   "downloads.notice.linkExpired": "Tautan kedaluwarsa: buka Overdrive untuk melanjutkan",
     "linkBanner.action": "Hubungkan perangkat",
     "linkBanner.badge": "UNDUHAN LATAR BELAKANG",

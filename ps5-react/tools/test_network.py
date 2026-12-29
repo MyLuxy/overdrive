@@ -42,6 +42,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # /hop sends its first request (the probe) to /node-a, whose ranges then fail with HTTP 500, and
     # every later one to /node-b, a healthy node with the same file.
     hops = 0
+    # /quota refuses every range with HTTP 429 and Retry-After 600, /quota-probe the probe too, and
+    # /quota-once only the first range, for a second.
+    quota_spent = False
     # Connections serving /suspend ranges, which the test cuts while the client is stopped, and how many
     # of the ranges asked for next answer 503.
     streams = set()
@@ -64,6 +67,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path.startswith("/quota"):
+            probe = self.headers.get("Range") in (None, "bytes=0-0")
+            with self.guard:
+                refuse = (self.path == "/quota-probe" or not probe) and (self.path != "/quota-once" or not self.quota_spent)
+                if refuse and self.path == "/quota-once": Handler.quota_spent = True
+            if refuse:
+                self.send_response(429)
+                if self.path != "/quota-probe": self.send_header("Retry-After", "1" if self.path == "/quota-once" else "600")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if not self.path.startswith("/throttled") or self.headers.get("Range") in (None, "bytes=0-0"):
             return self.serve(head)
         with self.guard:
@@ -533,6 +547,19 @@ def main():
         assert out["state"] == "completed", out
         assert path.read_bytes() == DATA
         assert {500, 503, 429} <= set(Handler.refused) and out["retries"] >= 3, (out, Handler.refused)
+        path.unlink()
+        # A refusal is on the progress with the seconds left of its wait, stays there once the download
+        # stops, and goes when the file is received again. One that names no wait reads as 0 seconds.
+        path = directory / "quota"
+        out = run("/quota", path, cancel=2500, adaptive=True)
+        assert out["state"] == "cancelled" and out["throttled"] == out["throttleStatus"] == 429, out
+        assert 598 <= out["asked"] <= 600 and 595 <= out["retryAfter"] < out["asked"], out
+        out = run("/quota-probe", directory / "quota-probe", cancel=300, adaptive=True)
+        assert out["throttled"] == 429 and out["asked"] == out["retryAfter"] == 0, out
+        path = directory / "quota-once"
+        out = run("/quota-once", path, connections=1, adaptive=True, digest=hashlib.sha256(DATA).hexdigest())
+        assert out["state"] == "completed" and out["throttled"] == 429 and out["asked"] == 1, out
+        assert out["throttleStatus"] == out["retryAfter"] == 0, out
         path.unlink()
         # A pinned redirect target that keeps failing is resolved again, and the new target is pinned.
         path = directory / "hop"

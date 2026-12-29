@@ -130,6 +130,7 @@
   "downloads.reconnected": "再接続しました。PS5のダウンロードから再開してください。",
   "downloads.reconnectOther": "このリンクではPS5のダウンロードを続けられません。削除して再度ダウンロードしてください。",
   "downloads.reconnectFailed": "新しいリンクはまだありません。後でもう一度お試しください。",
+  "downloads.sourceWait": "提供元の制限を待機中 · {count, plural, other {残り約#分}}",
   "downloads.notice.linkExpired": "リンク期限切れ：Overdriveを開いて続けてください",
     "linkBanner.action": "デバイスを接続",
     "linkBanner.badge": "バックグラウンドダウンロード",

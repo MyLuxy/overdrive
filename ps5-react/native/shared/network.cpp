@@ -101,6 +101,21 @@ struct Job {
   std::uint64_t total = 0, committed = 0;
   unsigned retries = 0, splits = 0;
   bool ranged = false, known = false, checkpoint_ready = false, recovering = false;
+  // Network thread only: a refusal is on the snapshot. `throttle_until` is guarded by the mutex.
+  bool throttled = false;
+  Clock::time_point throttle_until{};
+  void throttle(int status, unsigned retry_after) {
+    std::lock_guard lock(mutex);
+    throttled = true;
+    snapshot.throttle_status = status; snapshot.retry_after = retry_after;
+    throttle_until = Clock::now()+std::chrono::seconds(retry_after);
+  }
+  void unthrottle() {
+    if (!throttled) return;
+    std::lock_guard lock(mutex);
+    throttled = false;
+    snapshot.throttle_status = 0; snapshot.retry_after = 0;
+  }
   void fail(const std::string& reason) {
     std::lock_guard lock(mutex);
     if (failed.exchange(true)) return;
@@ -1025,7 +1040,12 @@ std::vector<Snapshot> Service::poll() {
   std::lock_guard lock(mutex_);
   for (auto it = jobs_.begin(); it != jobs_.end();) {
     const auto& job = *it;
-    { std::lock_guard job_lock(job->mutex); out.push_back(job->snapshot); }
+    {
+      std::lock_guard job_lock(job->mutex);
+      out.push_back(job->snapshot);
+      if (job->snapshot.retry_after) out.back().retry_after = static_cast<unsigned>(std::max<std::int64_t>(1,
+        std::chrono::ceil<std::chrono::seconds>(job->throttle_until-Clock::now()).count()));
+    }
     if (job->finalized) it = jobs_.erase(it); else ++it;
   }
   return out;
@@ -1170,6 +1190,7 @@ std::size_t Service::body(char* data, std::size_t size, std::size_t count, void*
     }
     std::memcpy(t.block->data+t.fill, data, keep);
     t.fill += keep; t.accepted += keep;
+    job.unthrottle();
     if (t.fill == block_size) t.owner->flush(t);
   } else {
     if (length > job.request.max_bytes-t.accepted) { t.error = "response exceeds maxBytes"; return 0; }
@@ -1286,6 +1307,7 @@ bool Service::probe_source(Job& job, unsigned source_index) {
   for (unsigned attempt = 1;; ++attempt) {
     result = perform_prefix_probe(probe); probe.result = result;
     if (job.cancelled) return false;
+    if (probe.status >= 400 && congested(probe)) job.throttle(static_cast<int>(probe.status), probe.retry_after);
     const unsigned tries = std::max(1u, std::min(6u, attempt_limit(probe)));
     // A debrid CDN answering 429 at the probe is the one failure users report: its wait is logged in
     // full, so a submitted app.log says which node it was and how long it asked for.
@@ -1915,6 +1937,7 @@ void Service::run_job(const std::shared_ptr<Job>& job) {
             // breaking still gets there, and one that brings nothing runs out of attempts as ever.
             const unsigned attempt = saved(t) >= min_split ? 1 : t.attempt;
             log_failure(t, attempt);
+            if (t.status >= 400 && congested(t)) job->throttle(static_cast<int>(t.status), t.retry_after);
             if (refused_connection(t)) windows[t.window].refuse(now);
             if (job->request.adaptive && congested(t)) windows[t.window].shrink(now, t.retry_after);
             unsigned allowed_attempts = attempt_limit(t);

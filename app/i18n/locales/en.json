@@ -236,6 +236,7 @@
     "downloads.reconnected": "Reconnected. Resume it in the PS5's Downloads.",
     "downloads.reconnectOther": "The PS5's download can't go on with this link. Delete it there and download again.",
     "downloads.reconnectFailed": "No new link for now. Try again later.",
+    "downloads.sourceWait": "Waiting for the provider · {count, plural, one {about # minute} other {about # minutes}} left",
     "downloads.notice.linkExpired": "Link expired: open Overdrive to continue",
     "downloads.installedFreed": "Installed. The PKG was deleted: {size} freed.",
     "downloads.notice.captured": "Link captured, return to Overdrive",
