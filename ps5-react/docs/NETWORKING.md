@@ -199,7 +199,7 @@ mounted external roots before submission. Write failures preserve partial data.
 
 Snapshots contain `state`, `received`, `written`, `total` (bytes or `null`),
 `bytesPerSecond`, `connections`, `retries`, `bufferedBytes`, `status`, `id`,
-`destination` and `error`. States are `queued`, `connecting`, `downloading`,
+`destination`, `error`, `throttleStatus` and `retryAfter`. States are `queued`, `connecting`, `downloading`,
 `verifying`, `completed`, `failed`, and `cancelled`. Progress is sampled and
 polled every 250 ms; retrying a range can reduce progress. `written` is completed
 ranges plus bytes written in current ranges, not bytes already checkpointed.
@@ -268,6 +268,17 @@ including subdomains) and the other recognized debrid CDNs have an eight-connect
 cap. Debrid retries honour numeric `Retry-After` up to 300 seconds. Overdrive also
 targets eight connections for converted TorBox jobs when enqueueing, including resumed
 jobs and multipart sources. Validate this policy with `python3 tools/test_network_policy.py`.
+
+`throttleStatus` is the last HTTP 408, 429 or 5xx a file download got with no byte of the
+file received since, or 0. `retryAfter` is what is left of the wait that refusal asked for,
+in seconds: 0 when it named none, otherwise at least 1. Both stay on a task that stopped.
+The engine keeps retrying as above whatever they say; the app decides whether to go on.
+
+Overdrive decides per source, in `app/state/retry-policy.js`. A source without an entry there
+keeps the rules above. FileKeeper has one: its HTTP 429 blocks the client, whichever link is
+used, so the download goes back to the queue for the time asked (ten minutes when none is
+named, an hour at most) and resumes by itself; its HTTP 503 blocks the link, so a new one is
+asked for. After six waits in a row that bring less than 32 MiB the download fails.
 
 The FIFO queue accepts eight unconsumed tasks, with **one task active at a time**;
 a large file uses multiple connections within that task. HTTP requests queued

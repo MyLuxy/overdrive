@@ -130,6 +130,7 @@
   "downloads.reconnected": "আবার যুক্ত হয়েছে। PS5-এর ডাউনলোডে চালিয়ে যান।",
   "downloads.reconnectOther": "PS5-এর ডাউনলোড এই লিংকে চলবে না। সেখানে মুছে আবার ডাউনলোড করুন।",
   "downloads.reconnectFailed": "এখন নতুন লিংক নেই। পরে চেষ্টা করুন।",
+  "downloads.sourceWait": "প্রদানকারীর জন্য অপেক্ষা · {count, plural, one {প্রায় # মিনিট বাকি} other {প্রায় # মিনিট বাকি}}",
   "downloads.notice.linkExpired": "লিংকের মেয়াদ শেষ: চালিয়ে যেতে Overdrive খুলুন",
     "linkBanner.action": "ডিভাইস যুক্ত করুন",
     "linkBanner.badge": "ব্যাকগ্রাউন্ড ডাউনলোড",

@@ -130,6 +130,7 @@
   "downloads.reconnected": "Reconnecté. Reprenez-le dans les Téléchargements de la PS5.",
   "downloads.reconnectOther": "Le téléchargement de la PS5 ne peut pas continuer avec ce lien. Supprimez-le et recommencez.",
   "downloads.reconnectFailed": "Pas de nouveau lien pour l’instant. Réessayez plus tard.",
+  "downloads.sourceWait": "En attente du fournisseur · {count, plural, one {environ # minute restante} other {environ # minutes restantes}}",
   "downloads.notice.linkExpired": "Lien expiré : ouvrez Overdrive pour continuer",
     "linkBanner.action": "Connecter un appareil",
     "linkBanner.badge": "TÉLÉCHARGEMENTS EN FOND",

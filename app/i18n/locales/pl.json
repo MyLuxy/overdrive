@@ -236,6 +236,7 @@
     "downloads.reconnected": "Połączono ponownie. Wznów w Pobieranych na PS5.",
     "downloads.reconnectOther": "Pobieranie na PS5 nie może użyć tego linku. Usuń je tam i pobierz ponownie.",
     "downloads.reconnectFailed": "Na razie brak nowego linku. Spróbuj później.",
+    "downloads.sourceWait": "Oczekiwanie na dostawcę · {count, plural, one {została około # minuta} few {zostały około # minuty} many {zostało około # minut} other {zostało około # minuty}}",
     "downloads.notice.linkExpired": "Link wygasł: otwórz Overdrive, aby kontynuować",
     "downloads.installedFreed": "Zainstalowano. PKG usunięto: zwolniono {size}.",
     "downloads.notice.captured": "Link przechwycony, wróć do Overdrive",

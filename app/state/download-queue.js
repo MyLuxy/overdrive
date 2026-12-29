@@ -18,6 +18,7 @@ import { createPageCapture } from './page-capture.js';
 import { readJSON } from './read-json.js';
 import { finishedHeaders, inspectHeaders, optionalHeaders } from './archive-headers.js';
 import { mountedImages, shadowRequest, within2 } from './shadowmount.js';
+import { LONGEST_WAIT, MARGIN, SHORT_WAIT, SourceCooldown, decideRetry, policyFor } from './retry-policy.js';
 import { MARGIN2, spaceShortfall, stillNeeded } from './space.js';
 import { deletesPackages } from './package-cleanup.js';
 import { formatBytes } from './size.js';
@@ -310,6 +311,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     let active2 = null;
     let ticks = 0;
     let awake2 = false;
+    // Source kind -> when it may be asked again (see coolDown).
+    const cooldowns = /* @__PURE__ */ new Map();
+    let cooldownTimer = null;
     const modified = (path) => {
       try {
         return fs.stat(path)?.modified ?? 0;
@@ -621,6 +625,134 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           emit2();
         }
       };
+    }
+    // The source a job is on, or will start with: a set's is its current part's. A file TorBox serves
+    // does not ask the source it was offered as, whose policy then does not apply.
+    function policyKind(job2) {
+      const index = job2.partIndex || 0;
+      const part = job2.parts?.[index];
+      if ((job2.release.parts ? part : job2)?.viaTorbox) return "";
+      try {
+        return sourceKind(job2.release.parts ? job2.release.parts[index].sources[part?.sourceIndex || 0] : job2.release);
+      } catch {
+        return "";
+      }
+    }
+    const heldUntil = (job2) => {
+      const kind = policyKind(job2);
+      return policyFor(kind) && cooldowns.get(kind) || 0;
+    };
+    function clearCooldown(job2) {
+      if (job2.retryAt) job2.message = "";
+      delete job2.retryAt;
+      delete job2.retryStatus;
+    }
+    // The player asked for this download now: its source is tried at once, whatever wait was left.
+    function askNow(job2) {
+      const kind = policyKind(job2);
+      const held = cooldowns.delete(kind);
+      if (held) for (const other of jobs) if (other.retryAt && policyKind(other) === kind) clearCooldown(other);
+      clearCooldown(job2);
+      delete job2.sourceWaits;
+      delete job2.waitedFrom;
+      return held;
+    }
+    // Puts the active download back in the queue until its source may be asked again. False when it has
+    // waited too often in a row for nothing, which fails it.
+    function coolDown(job2, { status, seconds }) {
+      const kind = policyKind(job2);
+      const policy = policyFor(kind);
+      if (!policy) return false;
+      const written = job2.written || 0;
+      if (written - (job2.waitedFrom || 0) >= policy.progressBytes) delete job2.sourceWaits;
+      const waits = job2.sourceWaits || 0;
+      const given = waits >= policy.maxWaits;
+      console.log(`[download-queue] ${job2.id}: ${kind} answered HTTP ${status}; ${given ? `giving up after ${waits} waits that brought nothing` : `waiting ${seconds} s before asking it again (wait ${waits + 1} of ${policy.maxWaits} without progress)`}`);
+      // The next try asks for a new link; one captured from the browser has no form to ask again.
+      if (!job2.capturedLink) {
+        delete job2.options;
+        if (job2.parts) delete job2.parts[job2.partIndex].options;
+      }
+      delete job2.quickRelink;
+      delete job2.quickRelinkAt;
+      // Even a download that gives up leaves its source blocked for the others.
+      const until = Date.now() + seconds * 1e3;
+      cooldowns.set(kind, Math.max(until, cooldowns.get(kind) || 0));
+      if (given) return false;
+      job2.sourceWaits = waits + 1;
+      job2.waitedFrom = written;
+      job2.retryAt = until;
+      job2.retryStatus = status;
+      job2.bytesPerSecond = 0;
+      job2.connections = 0;
+      job2.error = "";
+      job2.state = "queued";
+      return true;
+    }
+    // Drops the waits that are over, updates the minutes left on the others, and comes back when either
+    // changes. Every tick is under a minute, so one that rest mode held up is soon made good.
+    function tendCooldowns() {
+      clearTimeout(cooldownTimer);
+      cooldownTimer = null;
+      const now = Date.now();
+      let ended = false, told = false, next = Infinity;
+      for (const [kind, until] of cooldowns) if (until <= now) cooldowns.delete(kind);
+      for (const job2 of jobs) {
+        if (job2.state !== "queued") continue;
+        if (job2.retryAt && job2.retryAt <= now) {
+          clearCooldown(job2);
+          ended = true;
+        }
+        if (job2.retryAt) {
+          const left = job2.retryAt - now;
+          const message = t("downloads.sourceWait", { count: Math.ceil(left / 6e4) });
+          if (job2.message !== message) told = true;
+          job2.message = message;
+          next = Math.min(next, (left - 1) % 6e4 + 1);
+        }
+        const held = heldUntil(job2);
+        if (held) next = Math.min(next, held - now, 6e4);
+      }
+      if (next < Infinity) cooldownTimer = setTimeout(() => pump(), next);
+      if (ended) change();
+      else if (told) emit2();
+    }
+    // Watches a transfer whose source has a policy. True while the source's own wait is what holds it, so
+    // no new link is asked for; a wait too long to sit out here stops it, and execute puts it back.
+    function throttleWatch(job2, task) {
+      const policy = policyFor(policyKind(job2));
+      const quickMs = stallMs * 2 / 15;
+      let best = -1, moved = Date.now();
+      return (progress) => {
+        active2.throttle = { status: progress.throttleStatus || 0, retryAfter: progress.retryAfter || 0 };
+        if (!policy) return false;
+        const bytes = (progress.received || 0) + (progress.completedBytes ?? progress.written ?? 0);
+        if (bytes > best) {
+          best = bytes;
+          moved = Date.now();
+        }
+        if (active2.cooldown) return true;
+        // Other connections may still be receiving: one refused range is not the end of the transfer.
+        if (active2.restarting || Date.now() - moved < quickMs || !["connecting", "downloading"].includes(progress.state)) return false;
+        const decision = decideRetry(policy, active2.throttle);
+        if (decision?.action !== "wait") return false;
+        if (decision.seconds > SHORT_WAIT) {
+          active2.cooldown = { status: active2.throttle.status, seconds: decision.seconds };
+          task.cancel();
+        }
+        return true;
+      };
+    }
+    // The wait behind a transfer that stopped, or null: named by the resolver, by throttleWatch, or by the
+    // engine giving up on the source's refusals.
+    function cooldownBehind(job2, error2) {
+      if (active2.cooldown) return active2.cooldown;
+      if (error2 instanceof SourceCooldown) return error2;
+      const status = active2.transferring && Number(/\bHTTP (\d{3})\b/.exec(cause(error2.message))?.[1]);
+      if (!status) return null;
+      const throttle = active2.throttle?.status === status ? active2.throttle : { status };
+      const decision = decideRetry(policyFor(policyKind(job2)), throttle);
+      return decision?.action === "wait" ? { status, seconds: decision.seconds } : null;
     }
     function restartsAfterStall(job2) {
       // The hosts whose gateway answers every range HTTP 503 for a while: DataNodes and FileKeeper
@@ -1386,11 +1518,12 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         task = downloads.enqueue({ ...transfer, rejectHtml: true, mirrors: void 0, connections, adaptive: true, rangeBytes: job2.options.rangeBytes, destination: job2.downloadDestination, storageRoot: job2.root, recoverCompleted: true });
         active2.task = task;
         const stalled = stallWatch(job2, task);
+        const throttled = throttleWatch(job2, task);
         let throughputLogged = Date.now();
         unsubscribe = task.subscribe((progress) => {
           if (job2.state === "pausing") return;
           if (ACTIVE.includes(progress.state)) job2.state = progress.state;
-          stalled(progress);
+          if (!throttled(progress)) stalled(progress);
           const completedBytes = progress.completedBytes ?? progress.written ?? 0;
           if (completedBytes > 0 || !job2.written) job2.written = completedBytes;
           job2.total = progress.total ?? job2.total;
@@ -1435,6 +1568,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.state = "queued";
           job2.error = "";
           return;
+        }
+        const cooldown = job2.state !== "pausing" && !job2.cancelling && cooldownBehind(job2, error2);
+        if (cooldown) {
+          if (coolDown(job2, cooldown)) return;
+          error2 = new SourceCooldown(cooldown);
         }
         // The engine words every 401/403 as a possible browser check; from Archive.org it is a
         // restricted or removed item, so it reads as a dead link — unless the account's session
@@ -1977,10 +2115,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             recoverCompleted: true
           });
           active2.task = task;
+          active2.throttle = null;
+          const throttled = throttleWatch(job2, task);
           let throughputLogged = Date.now();
           const off = task.subscribe((progress) => {
             if (job2.state === "pausing") return;
             if (ACTIVE.includes(progress.state)) job2.state = progress.state;
+            throttled(progress);
             const completedBytes = progress.completedBytes ?? progress.written ?? 0;
             if (completedBytes > 0 || !part.written) part.written = completedBytes;
             part.total = progress.total;
@@ -2045,8 +2186,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     function pump(first) {
       // An open verification no longer holds the queue: what is queued downloads meanwhile.
+      tendCooldowns();
       if (active2) return;
-      const job2 = first?.state === "queued" ? first : jobs.find((item) => item.state === "queued");
+      // A source that asked to be left alone holds back its own downloads only.
+      const ready = (item) => item.state === "queued" && !heldUntil(item);
+      const job2 = first && ready(first) ? first : jobs.find(ready);
       if (!job2) return;
       active2 = { job: job2, task: null };
       void execute(job2);
@@ -2361,6 +2505,16 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
       job2.state = "queued";
       job2.error = "";
+    }
+    for (const job2 of jobs.filter((item) => item.retryAt)) {
+      const kind = policyKind(job2);
+      if (job2.state !== "queued" || !policyFor(kind)) {
+        clearCooldown(job2);
+        continue;
+      }
+      // The clock may have been set back meanwhile: no wait is longer than the longest a source is given.
+      job2.retryAt = Math.min(job2.retryAt, Date.now() + (LONGEST_WAIT + MARGIN) * 1e3);
+      cooldowns.set(kind, Math.max(job2.retryAt, cooldowns.get(kind) || 0));
     }
     if (jobs.some((job2) => job2.state === "queued")) {
       change();
@@ -2702,8 +2856,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       },
       pause(id) {
         const job2 = find(id);
-        if (job2.state === "queued") job2.state = "paused";
-        else if (active2?.job === job2 && ACTIVE.includes(job2.state)) {
+        if (job2.state === "queued") {
+          job2.state = "paused";
+          clearCooldown(job2);
+        } else if (active2?.job === job2 && ACTIVE.includes(job2.state)) {
           job2.state = "pausing";
           active2.cancel?.cancel();
           active2.task?.cancel();
@@ -2727,10 +2883,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         const job2 = find(id);
         if (job2.state !== "paused" && job2.state !== "failed") return;
         delete job2.reresolved;
+        const held = askNow(job2);
         job2.state = "queued";
         job2.error = "";
         change();
-        pump();
+        pump(held ? job2 : void 0);
       },
       /** A new link for a package the PS5's Downloads were fetching when the old one expired. */
       reconnect(id) {
@@ -2763,10 +2920,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         delete job2.options;
         delete job2.checkpointRangeBytes;
         delete job2.inspected;
+        const held = askNow(job2);
         job2.state = "queued";
         job2.error = "";
         change();
-        pump();
+        pump(held ? job2 : void 0);
       },
       remove(id) {
         const job2 = find(id);

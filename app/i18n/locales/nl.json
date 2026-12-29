@@ -132,6 +132,7 @@
     "downloads.reconnected": "Opnieuw verbonden. Hervat hem in Downloads van de PS5.",
     "downloads.reconnectOther": "De PS5-download kan niet verder met deze link. Verwijder hem daar en download opnieuw.",
     "downloads.reconnectFailed": "Nu geen nieuwe link. Probeer het later opnieuw.",
+    "downloads.sourceWait": "Wachten op de aanbieder · nog {count, plural, one {ongeveer # minuut} other {ongeveer # minuten}}",
     "downloads.notice.linkExpired": "Link verlopen: open Overdrive om verder te gaan",
     "linkBanner.action": "Apparaat koppelen",
     "linkBanner.badge": "DOWNLOADS OP DE ACHTERGROND",

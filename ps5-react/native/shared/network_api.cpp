@@ -206,6 +206,7 @@ JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JS_SetPropertyStr(ctx, item, "total", snapshot.total_known ? JS_NewFloat64(ctx, snapshot.total) : JS_NULL);
     num("bytesPerSecond", snapshot.bytes_per_second); num("bufferedBytes", snapshot.buffered);
     num("connections", snapshot.connections); num("retries", snapshot.retries); num("status", snapshot.status);
+    num("throttleStatus", snapshot.throttle_status); num("retryAfter", snapshot.retry_after);
     JS_SetPropertyUint32(ctx, out, index++, item);
   }
   return out;

@@ -5,7 +5,7 @@ import '../assets/Inter-Regular.ttf';
 import { jsx, jsxs } from 'react/jsx-runtime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STALE_PARTIAL, cause, explainError } from '../downloads/errors.js';
-import { WAITING, clientOf, shownState } from '../downloads/labels.js';
+import { WAITING, clientOf, shownState, waitNote } from '../downloads/labels.js';
 import { Choice, TextAction } from './Choice.jsx';
 import { DISABLED, DownloadLabel, statusLine } from './DownloadLabel.jsx';
 import { MoreOptions, ProblemNote } from './DownloadProblem.jsx';
@@ -191,7 +191,7 @@ import { DownloadFormats, FileSystem, Platform, Text, View, motion } from '@ps5-
       title: step ? t2("download.browser.partTitle", step) : t2("download.browser.title"),
       action: t2("download.browser.action")
     } : error2 ? explainError(error2, Boolean(job2?.release.parts)) : refusal ?? (lacking ? { title: t2("download.noFit"), action: spaceAdvice(roots, free, storage, need) } : shadowMount || ["installed", "streamed", "expired"].includes(status) ? null : { title: t2("shadowMount.offTitle"), action: t2("shadowMount.offAction") });
-    const notice = job2?.message;
+    const notice = waitNote(job2, t2) || job2?.message;
     const pick2 = (index) => {
       if (index !== selected && job2 && !written && ["awaiting-browser", "failed", "paused"].includes(job2.state)) downloadQueue().remove(job2.id);
       setSelected(index);

@@ -1,3 +1,5 @@
+import { SHORT_WAIT, SourceCooldown, decideRetry, policyFor } from './retry-policy.js';
+
 // Resolve published free-download forms without opening the console browser.
 // No page scripts run here; human checks remain a browser operation.
 export function createFreeHostResolver({http, webURL, absolute, attribute, BrowserRequired, pause}) {
@@ -5,15 +7,17 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
   const textType = response => /html|json|xml|text\//i.test(response.headers?.['content-type'] || '');
   // A server asking for a pause (too many requests, a full gateway) or a dropped connection is not a
   // human check: the browser would meet the same answer. The form is asked again after a wait, and a
-  // new link works at once where the refused one is held for a minute (measured 2026-12-25).
+  // new link works at once where a 503 holds the refused one for a minute (measured 2026-12-25). A source
+  // with a policy of its own (retry-policy.js) decides first.
   const busyStatus = status => [408, 425, 429].includes(status) || status >= 500;
   const RETRY_WAITS = [5, 15, 30];
   class Busy extends Error {
-    constructor(message, retryAfter = 0, own = false) {
+    constructor(message, retryAfter = 0, own = false, status = 0) {
       super(message);
       this.name = 'ProviderBusy';
       this.retryAfter = retryAfter;
       this.own = own;
+      this.status = status;
     }
   }
   const stopped = signal => { if (signal?.aborted) throw new Error('Cancelled.'); };
@@ -40,11 +44,10 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
     if ([404, 410].includes(response.status))
       throw new Error(`Source unavailable: HTTP ${response.status}. Choose another source.`);
     if (busyStatus(response.status)) {
-      // Only filekeeper.net's own 429 is a wait to respect in full: its gateways' Retry-After holds the
-      // refused link, not the next one.
+      // `own`: the site's page refused, not the gateway its link leads to.
       const own = webURL(url).host === webURL(page).host;
       throw new Busy(`Provider HTTP ${response.status}: its server is busy. Try again in a few minutes.`,
-        own ? Number(response.headers?.['retry-after']) || 0 : 0, own);
+        Number(response.headers?.['retry-after']) || 0, own, response.status);
     }
     if ([401, 403].includes(response.status)) throw new BrowserRequired(page);
     return response;
@@ -147,13 +150,19 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
       catch (error) {
         stopped(signal);
         if (error.name !== 'ProviderBusy') throw error;
+        // The site's own refusal with no wait named may still let the browser in, as below.
+        const decision = error.own && !error.retryAfter ? null : decideRetry(policyFor(kind), error);
+        if (decision?.action === 'wait' && (decision.seconds > SHORT_WAIT || attempt >= RETRY_WAITS.length && !error.own))
+          throw new SourceCooldown({status: error.status, seconds: decision.seconds, kind});
         if (attempt >= RETRY_WAITS.length) {
           // The site's own page kept refusing the app: the browser may still be let in, and its
           // capture is the way left. A full gateway or a dead connection would refuse it as well.
           if (error.own) throw new BrowserRequired(page);
           throw error;
         }
-        const seconds = Math.min(60, Math.max(RETRY_WAITS[attempt], error.retryAfter));
+        // With no policy, a gateway's Retry-After holds the refused link, not the next one.
+        const asked = decision?.action === 'wait' ? decision.seconds : error.own ? error.retryAfter : 0;
+        const seconds = Math.min(60, Math.max(RETRY_WAITS[attempt], asked));
         console.log('[sources]', kind, '-', error.message, `asking again in ${seconds} s (${attempt + 1} of ${RETRY_WAITS.length})`);
         await pause(seconds * 1000, signal);
         stopped(signal);

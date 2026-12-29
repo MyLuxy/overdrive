@@ -130,6 +130,7 @@
   "downloads.reconnected": "已重新连接。请在 PS5 的下载中继续。",
   "downloads.reconnectOther": "PS5 的下载无法使用此链接继续。请在那里删除并重新下载。",
   "downloads.reconnectFailed": "暂时没有新链接。请稍后再试。",
+  "downloads.sourceWait": "正在等待提供方 · {count, plural, other {约剩 # 分钟}}",
   "downloads.notice.linkExpired": "链接已过期：打开 Overdrive 继续",
     "linkBanner.action": "连接设备",
     "linkBanner.badge": "后台下载",

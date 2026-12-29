@@ -130,6 +130,7 @@
   "downloads.reconnected": "Переподключено. Продолжите в Загрузках PS5.",
   "downloads.reconnectOther": "Загрузка PS5 не может продолжиться по этой ссылке. Удалите её там и скачайте снова.",
   "downloads.reconnectFailed": "Новой ссылки пока нет. Попробуйте позже.",
+  "downloads.sourceWait": "Ожидание источника · {count, plural, one {осталась примерно # минута} few {осталось примерно # минуты} many {осталось примерно # минут} other {осталось примерно # минуты}}",
   "downloads.notice.linkExpired": "Ссылка истекла: откройте Overdrive",
     "linkBanner.action": "Подключить устройство",
     "linkBanner.badge": "ФОНОВЫЕ ЗАГРУЗКИ",

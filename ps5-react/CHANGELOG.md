@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - 1.2.1-beta.2
+
+- When FileKeeper's quota runs out (HTTP 429), the download waits as long as it asks, ten minutes as a
+  rule, and goes on by itself with what it has, instead of failing. The time left shows on the download,
+  and other sources download meanwhile. Every other source, TorBox included, retries as before. Tried on
+  a console with FileKeeper.
+
 ## 1.2.0
 
 - A web page can open inside the app, on the console's own WebKit. Tried on firmware 13.20 only; the

@@ -130,6 +130,7 @@
   "downloads.reconnected": "फिर से जुड़ गया। PS5 के डाउनलोड में जारी रखें।",
   "downloads.reconnectOther": "PS5 का डाउनलोड इस लिंक से जारी नहीं रह सकता। वहाँ हटाकर फिर से डाउनलोड करें।",
   "downloads.reconnectFailed": "अभी नया लिंक नहीं है। बाद में कोशिश करें।",
+  "downloads.sourceWait": "प्रदाता की प्रतीक्षा · {count, plural, one {लगभग # मिनट शेष} other {लगभग # मिनट शेष}}",
   "downloads.notice.linkExpired": "लिंक समाप्त: जारी रखने के लिए Overdrive खोलें",
     "linkBanner.action": "डिवाइस जोड़ें",
     "linkBanner.badge": "बैकग्राउंड डाउनलोड",

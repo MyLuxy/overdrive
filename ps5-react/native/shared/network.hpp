@@ -37,6 +37,10 @@ struct Snapshot {
   double bytes_per_second = 0;
   unsigned connections = 0, retries = 0;
   int status = 0;
+  // The last refusal (HTTP 408, 429 or 5xx) of a file download with no byte of the file received since, or
+  // 0; and the seconds left of its Retry-After when polled: 0 when it named none, else at least 1.
+  int throttle_status = 0;
+  unsigned retry_after = 0;
   bool total_known = false;
 };
 // No JavaScript is accessed by either native worker. Only the caller polls JS.

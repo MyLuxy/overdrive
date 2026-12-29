@@ -130,6 +130,7 @@
   "downloads.reconnected": "أُعيد الربط. استأنفه من التنزيلات في PS5.",
   "downloads.reconnectOther": "لا يمكن لتنزيل PS5 المتابعة بهذا الرابط. احذفه هناك ونزّله من جديد.",
   "downloads.reconnectFailed": "لا رابط جديد الآن. حاول لاحقًا.",
+  "downloads.sourceWait": "في انتظار المزوّد · {count, plural, zero {أقل من دقيقة} one {بقيت دقيقة واحدة تقريبًا} two {بقيت دقيقتان تقريبًا} few {بقيت # دقائق تقريبًا} many {بقيت # دقيقة تقريبًا} other {بقيت # دقيقة تقريبًا}}",
   "downloads.notice.linkExpired": "انتهت صلاحية الرابط: افتح Overdrive للمتابعة",
     "linkBanner.action": "ربط جهاز",
     "linkBanner.badge": "تنزيلات في الخلفية",
