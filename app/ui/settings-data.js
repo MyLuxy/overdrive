@@ -15,11 +15,12 @@ import { DEBRID, DEBRID_NAMES } from '../state/debrid-hosts.js';
 import { MODES } from '../state/pkg-mode.js';
 import { MODES as BROWSERS } from '../state/browser-mode.js';
 import { formatBytes } from '../state/size.js';
+import { AwakeHourChoices } from '../state/download-schedule.constants.js';
 import { LEVELS } from './haptics.js';
 
   var GROUPS = [
     { key: "general", title: "settings.group.general", items: ["vibration", "language"] },
-    { key: "downloads", title: "settings.group.downloads", items: ["speed", "disk", "pkg", "cleanup", "browser", "poweroff"] },
+    { key: "downloads", title: "settings.group.downloads", items: ["speed", "disk", "pkg", "cleanup", "browser", "awake", "poweroff"] },
     { key: "services", title: "settings.group.services", items: ["torbox", "qbittorrent", "archive", "viking"] }
   ];
 
@@ -32,6 +33,7 @@ import { LEVELS } from './haptics.js';
     pkg: { icon: "package", title: "settings.pkgMode", lead: "settings.pkgModeDetail" },
     cleanup: { icon: "trash", title: "settings.deletePackages", lead: "settings.deletePackagesDetail" },
     browser: { icon: "globe", title: "settings.browser", lead: "settings.browserDetail" },
+    awake: { icon: "clock", title: "settings.awake", lead: "settings.awakeDetail" },
     poweroff: { icon: "power", title: "settings.powerOff", lead: "settings.powerOffDetail" },
     torbox: { brand: "torbox", title: "add.torboxName", lead: "settings.torboxLead" },
     qbittorrent: { brand: "qbittorrent", title: "add.qbittorrentName", lead: "settings.qbittorrentLead" },
@@ -110,6 +112,7 @@ import { LEVELS } from './haptics.js';
       case "language": return values.choice ?? "system";
       case "speed": return values.limit;
       case "connections": return values.connections;
+      case "awake": return values.awakeHours;
       case "poweroff": return values.powerOff;
       case "browser": return values.browser;
       case "disk": return values.root ?? "auto";
@@ -126,6 +129,7 @@ import { LEVELS } from './haptics.js';
     if (id === "vibration") return levelText(t2, values.vibration);
     if (id === "language") return values.choice ? localeName(values.choice) : `${t2("language.system")} · ${localeName(ctx.system)}`;
     if (id === "speed") return `${values.limit ? `${values.limit} MB/s` : t2("settings.speedUnlimited")} · ${t2("downloads.panel.connections")}: ${values.connections}`;
+    if (id === "awake") return t2("settings.awakeHours", { hours: values.awakeHours });
     if (id === "poweroff") return t2(values.powerOff ? "settings.on" : "settings.off");
     if (id === "browser") return t2(`settings.browser.${values.browser}`);
     if (id === "disk") return values.root ? driveName(values.root) : t2("settings.diskAuto");
@@ -194,6 +198,9 @@ import { LEVELS } from './haptics.js';
     ];
     if (id === "browser") return BROWSERS.map((mode) => ({
       key: `browser:${mode}`, value: mode, label: t2(`settings.browser.${mode}`), detail: t2(`settings.browser.${mode}Detail`)
+    }));
+    if (id === "awake") return [...AwakeHourChoices].sort((first, second) => first - second).map((hours) => ({
+      key: `awake:${hours}`, value: hours, label: t2("settings.awakeHours", { hours })
     }));
     if (id === "poweroff") return [
       { key: "on", label: t2("settings.on"), value: true },
@@ -297,6 +304,11 @@ import { LEVELS } from './haptics.js';
             : state === "failed" ? t2("settings.browserFailed", { step: detail }) : t2("settings.browserRestart")
       };
     }
+    if (id === "awake") return {
+      eyebrow: t2("settings.awake"),
+      big: t2("settings.awakeHours", { hours: chosen }),
+      small: t2("settings.awakeDetail")
+    };
     if (id === "poweroff") return {
       eyebrow: t2("settings.powerOff"),
       big: t2(chosen ? "settings.on" : "settings.off"),

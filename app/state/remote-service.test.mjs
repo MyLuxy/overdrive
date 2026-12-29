@@ -71,6 +71,7 @@ test('a busy older service has its active jobs paused, is stopped, and the user 
   try {
     await Promise.all([w.client.ensure(), w.client.ensure()]);
     assert.deepEqual(w.sent.filter((r) => r.method === 'queue.pause').map((r) => r.args.values[0]), ['a', 'b']);
+    assert.ok(w.sent.filter((r) => r.method === 'queue.pause').every((r) => r.args.values[1].keepSchedule));
     assert.equal(methods(w).filter((method) => method === 'service.stop').length, 1);
     assert.ok(methods(w).lastIndexOf('queue.pause') < methods(w).indexOf('service.stop'));
     assert.equal(w.starts, 1);

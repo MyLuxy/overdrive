@@ -16,7 +16,7 @@ import { createMockDownloadQueue } from './mock-download-queue.js';
 import { consoleRoots } from './roots.js';
 import { createShadowMountProbe } from './shadowmount.js';
 import { createPkgHelper } from './pkg-helper.js';
-import { Archives, BrowserCapture, DownloadFormats, Downloads, FileSystem, Http, Linking, Notifications, Packages, Platform, Power } from '@ps5-react/core';
+import { Archives, BrowserCapture, DeviceInfo, DownloadFormats, Downloads, FileSystem, Http, Linking, Notifications, Packages, Platform, Power } from '@ps5-react/core';
 import { titleDir } from './state-dir.js';
 import { serviceAvailable,serviceClient,createServiceQueue } from './remote-service.js';
 
@@ -40,6 +40,7 @@ import { serviceAvailable,serviceClient,createServiceQueue } from './remote-serv
     background: Platform.isHeadless===true,
     notifications: Notifications,
     power: Power,
+    utcOffset: DeviceInfo.utcOffset,
     linking: Linking,
     sources: debridSources(withVikingAccount(createSourceResolver({ http: Http }), vikingAccount)),
     packages: Packages,

@@ -23,7 +23,7 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
     diagnostics.emit('service.replacing',{awake:old.awake===true,jobs:active.length});
     try{
       if(old.awake===true) {
-        const pauses=new Set(active.map(job=>{const id=nextId();mailbox.submit(id,'queue.pause',{values:[job.id]});return id;}));
+        const pauses=new Set(active.map(job=>{const id=nextId();mailbox.submit(id,'queue.pause',{values:[job.id,{keepSchedule:true}]});return id;}));
         pausedForReplacement=active.length>0;
         const settled=()=>{const status=mailbox.status();return !status||status.awake!==true||now()-status.heartbeat>=5000;};
         for(let waited=now();!settled();await sleep(100)){
@@ -100,7 +100,7 @@ export function createServiceQueue(control) {
   // still exist, so the last list stays on screen until the service reports a new one.
   let known=[];
   const jobs=()=>{if(control.state)known=control.state.jobs||[];return known;};
-  const queue={snapshot:jobs,subscribe:listener=>control.subscribe(()=>listener(jobs())),get awake(){return control.state?.awake===true;},get installs(){return true;}};
+  const queue={snapshot:jobs,subscribe:listener=>control.subscribe(()=>listener(jobs())),get awake(){return control.state?.awake===true;},get needsConsoleAwake(){return control.state?.needsConsoleAwake===true;},get installs(){return true;}};
   const send=(method,values)=>control.request('queue.'+method,{values});
   queue.enqueue=(game,release,root,options={})=>{
     if(!control.state){void control.ensure({retry:true}).catch(()=>{});throw new Error(control.error||'The background service is starting. Please try again shortly.');}
@@ -109,7 +109,7 @@ export function createServiceQueue(control) {
     return game.id+'/'+release.id;
   };
   for(const name of ['pause','resume','cancel','install','register','restart','remove','deleteFromDisk','openBrowser','confirmCapturedFile',
-    'browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives']) {
+    'browserCaptured','reconnect','cancelBrowserCapture','continueWithURL','syncInstalls','packageInstalled','yieldArchives','schedule','clearSchedule']) {
     queue[name]=(...values)=>{
       const task=send(name,values);
       // Callers that await an action receive its error; fire-and-forget buttons

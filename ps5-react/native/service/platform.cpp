@@ -37,7 +37,7 @@ extern "C" int sceNetShutdown(int,int);
 
 namespace service {
 std::string resources,data;
-namespace {std::mutex logging;bool awake=false;std::time_t last_tick=0;}
+namespace {std::mutex logging;bool awake=false;std::time_t last_tick=0;int last_tick_result=-1;}
 void log(const char* line) {
   std::lock_guard lock(logging);
   std::string safe=line;
@@ -59,12 +59,21 @@ void log(const char* line) {
   if(truncate){(void)std::rename(path.c_str(),(path+".1").c_str());(void)chmod((path+".1").c_str(),0666);}
   if(FILE* file=std::fopen(path.c_str(),"a")) {
     (void)chmod(path.c_str(),0666);
-    std::fprintf(file,"%lld %s\n",static_cast<long long>(std::time(nullptr)),safe.c_str());std::fclose(file);
+    // A blank line after each entry: the lines are long and wrap, so without it they run together.
+    std::fprintf(file,"%lld %s\n\n",static_cast<long long>(std::time(nullptr)),safe.c_str());std::fclose(file);
   }
 }
 void tick() {
 #ifdef __PROSPERO__
-  const auto now=std::time(nullptr);if(awake&&now!=last_tick){sceSystemServicePowerTick();last_tick=now;}
+  const auto now=std::time(nullptr);
+  if(!awake||now==last_tick)return;
+  last_tick=now;
+  const int result=sceSystemServicePowerTick();
+  // Logged on a change only: a refusal here is why a console went to rest with a download waiting.
+  if(result==last_tick_result)return;
+  last_tick_result=result;
+  char line[96];std::snprintf(line,sizeof line,"[service-native] power_tick=0x%08x",static_cast<unsigned>(result));
+  log(line);
 #endif
 }
 }

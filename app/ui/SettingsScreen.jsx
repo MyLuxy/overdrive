@@ -18,6 +18,7 @@ import { useArchiveAccount } from '../state/archive-account.js';
 import { useVikingAccount } from '../state/viking-account.js';
 import { useArchiveSignIn, useVikingSignIn } from '../downloads/accounts.js';
 import { setSpeedLimit, useSpeedLimit } from '../state/speed-limit.js';
+import { setAwakeHours, useAwakeHours } from '../state/awake-hours.js';
 import { setConnectionLimit, useConnectionLimit } from '../state/connection-limit.js';
 import { setPowerOff, usePowerOff } from '../state/power-off.js';
 import { builtInState, setBrowserMode, useBrowserMode } from '../state/browser-mode.js';
@@ -72,6 +73,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     const services = useServices();
     const limit = useSpeedLimit();
     const connections = useConnectionLimit();
+    const awakeHours = useAwakeHours();
     const powerOff = usePowerOff();
     const browser = useBrowserMode();
     const root = useDownloadRoot();
@@ -96,7 +98,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         }
       });
     });
-    return { services, limit, connections, powerOff, browser, builtIn: builtInState(), root, mode, debrid, cleanup, vibration, choice: languageChoice(), drives };
+    return { services, limit, connections, awakeHours, powerOff, browser, builtIn: builtInState(), root, mode, debrid, cleanup, vibration, choice: languageChoice(), drives };
   }
 
   // A tile: its mark, its name, the value it has now, and the chevron into its page.
@@ -323,6 +325,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         else if (id === "language") chooseLanguage(row.value === "system" ? null : row.value);
         else if (id === "speed") setSpeedLimit(row.value);
         else if (id === "connections") setConnectionLimit(row.value);
+        else if (id === "awake") setAwakeHours(row.value);
         else if (id === "poweroff") setPowerOff(row.value);
         else if (id === "browser") setBrowserMode(row.value);
         else if (id === "disk") setDownloadRoot(row.value === "auto" ? null : row.value);

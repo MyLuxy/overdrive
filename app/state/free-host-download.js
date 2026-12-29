@@ -150,7 +150,7 @@ export function createFreeHostResolver({http, webURL, absolute, attribute, Brows
         if (attempt >= RETRY_WAITS.length) {
           // The site's own page kept refusing the app: the browser may still be let in, and its
           // capture is the way left. A full gateway or a dead connection would refuse it as well.
-          if (error.own) throw new BrowserRequired(page);
+          if (error.own) throw Object.assign(new BrowserRequired(page), {isBusy: true});
           throw error;
         }
         const seconds = Math.min(60, Math.max(RETRY_WAITS[attempt], error.retryAfter));

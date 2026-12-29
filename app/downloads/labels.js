@@ -7,6 +7,7 @@ import { COMPLETE } from '../state/download-queue.js';
   var LABELED = /* @__PURE__ */ new Set([
     "awaiting-browser",
     "queued",
+    "scheduled",
     "resolving",
     "connecting",
     "downloading",

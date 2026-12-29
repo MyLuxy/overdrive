@@ -5,7 +5,8 @@ import '../assets/Inter-Regular.ttf';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { useEffect, useRef, useState } from 'react';
 import { useAddDownloads } from './AddDownloads.jsx';
-import { DownloadRow, linksOf, primaryKey } from './DownloadRow.jsx';
+import { DownloadRow, linksOf, primaryKey, scheduleKey } from './DownloadRow.jsx';
+import { ScheduleDialog } from './ScheduleDialog.jsx';
 import { SummaryPanel } from './SummaryPanel.jsx';
 import { useJobs } from './useQueue.js';
 import { formatNumber2, t } from '../i18n/core.js';
@@ -37,6 +38,7 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
     const count = (states) => jobs.filter((job2) => states.includes(job2.state)).length;
     return [
       [count(BUSY), "inProgress"],
+      [count(["scheduled"]), "scheduled"],
       [count(["paused", "awaiting-browser"]), "paused"],
       [count(["failed"]), "failed"],
       [count(COMPLETE), "completed"]
@@ -58,6 +60,7 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
             down: links.get(job2.id).down,
             run: handlers.run,
             onOpenGame: handlers.openGame,
+            onSchedule: handlers.openSchedule,
             onFocusRow: handlers.focusRow
           },
           job2.id
@@ -84,8 +87,11 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
       }
     }, []);
     const [failure, setFailure] = (0, useState)("");
+    const [scheduledId, setScheduledId] = (0, useState)(null);
     const { focusLater } = useNavActions();
     const focused = (0, useRef)(null);
+    // The download just scheduled, whose row focus follows until the player goes to another one.
+    const followedId = (0, useRef)(null);
     const latest2 = (0, useRef)(jobs);
     latest2.current = jobs;
     const neighbor = (job2) => {
@@ -110,8 +116,10 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
       openGame: (job2) => {
         if (getGame(job2.gameId)) onOpenGame(job2.gameId, primaryKey(job2.id));
       },
+      openSchedule: (job) => setScheduledId(job.id),
       focusRow: (job2) => {
         focused.current = job2;
+        if (job2.id !== followedId.current) followedId.current = null;
       }
     }));
     const waiting = jobs.find((job2) => job2.id === reconnecting.current);
@@ -136,7 +144,7 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
       if (!job2) return false;
       if (action === "triangle") handlers.openGame(job2);
       else if (action === "square" && BUSY.includes(job2.state)) handlers.run(job2, "pause");
-      else if (action === "square" && ["paused", "failed"].includes(job2.state)) handlers.run(job2, "resume");
+      else if (action === "square" && ["paused", "failed", "scheduled"].includes(job2.state)) handlers.run(job2, "resume");
       else
         return false;
       return true;
@@ -145,15 +153,33 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
     const active2 = jobs.filter((job2) => BUSY.includes(placed(job2)));
     const stopped = jobs.filter((job2) => ["paused", "failed", "awaiting-browser"].includes(placed(job2)));
     const done = jobs.filter((job2) => COMPLETE.includes(placed(job2)));
-    const first = active2[0] ?? stopped[0] ?? done[0];
+    const scheduledJobs = jobs.filter((job) => placed(job) === "scheduled");
+    const first = active2[0] ?? scheduledJobs[0] ?? stopped[0] ?? done[0];
     // The rows in the order they are drawn, across the sections: Up and Down go from a row to the one
     // above or below it in this list, and Down from the strip's cards goes to the first of them. Up from
     // the first row goes to the strip's card above its buttons, not to the summary panel on the right,
     // which the D-pad found nearer (2026-10-25).
-    const order = [...active2, ...stopped, ...done];
-    const strip = { info: STRIP_KEY, primary: STRIP_KEY, delete: STRIP_KEY };
+    const order = [...active2, ...scheduledJobs, ...stopped, ...done];
+    const strip = { info: STRIP_KEY, schedule: STRIP_KEY, primary: STRIP_KEY, delete: STRIP_KEY };
     const near = order.map(linksOf);
     const links = new Map(order.map((job2, index) => [job2.id, { up: index ? near[index - 1] : strip, down: near[index + 1] }]));
+    const jobToSchedule = jobs.find((job) => job.id === scheduledId);
+    // Focus goes to a button the row has in every state. Once a stopped download has moved to the
+    // Scheduled section, which draws a new row for it, focus follows it there.
+    const closeSchedule = () => {
+      setScheduledId(null);
+      focusLater(primaryKey(scheduledId));
+    };
+    const followScheduled = () => {
+      followedId.current = scheduledId;
+      closeSchedule();
+    };
+    (0, useEffect)(() => {
+      const hasMoved = scheduledJobs.some((job) => job.id === followedId.current);
+      if (scheduledId || !hasMoved) return;
+      focusLater(scheduleKey(followedId.current));
+      followedId.current = null;
+    }, [jobs, scheduledId]);
     const add = useAddDownloads({ down: order.length ? primaryKey(order[0].id) : EMPTY_KEY });
     return /* @__PURE__ */ (0, jsx)(FocusScope, { autoFocus: true, onBack: back2, onAction, children: /* @__PURE__ */ (0, jsxs)(View, { style: { flex: 1 }, children: [
       /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", alignItems: "flex-end", gap: 48, paddingHorizontal: 48, paddingTop: 48, paddingBottom: 36 }, children: [
@@ -170,16 +196,19 @@ import { FocusScope, ScrollView, Text, View } from '@ps5-react/core';
           add.strip,
           jobs.length > 0 ? /* @__PURE__ */ (0, jsxs)(Fragment, { children: [
             /* @__PURE__ */ (0, jsx)(Section, { title: "downloads.section.active", jobs: active2, first, handlers, links }),
+            <Section title="downloads.section.scheduled" jobs={scheduledJobs} first={first} handlers={handlers} links={links} />,
             /* @__PURE__ */ (0, jsx)(Section, { title: "downloads.section.stopped", jobs: stopped, first, handlers, links }),
             /* @__PURE__ */ (0, jsx)(Section, { title: "downloads.section.completed", jobs: done, first, handlers, links })
           ] }) : /* @__PURE__ */ (0, jsx)(View, { style: { height: 480 }, children: /* @__PURE__ */ (0, jsx)(Empty, { error: error2, onBrowse }) })
         ] }) }),
         /* @__PURE__ */ (0, jsx)(SummaryPanel, { error: error2, onFocus: () => {
           focused.current = null;
+          followedId.current = null;
         } })
       ] }),
       /* @__PURE__ */ (0, jsx)(ButtonHints, { hints: jobs.length > 0 ? LIST_HINTS : EMPTY_HINTS }),
-      add.dialogs
+      add.dialogs,
+      jobToSchedule ? <ScheduleDialog job={jobToSchedule} onClose={closeSchedule} onSaved={followScheduled} /> : null
     ] }) });
   }
 

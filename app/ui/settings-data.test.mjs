@@ -83,3 +83,11 @@ test('the VikingFile account offers check and unlink only once it is linked', ()
   assert.equal(sideOf('viking', at({ linked: true, state: 'in' }), undefined, t).big, 'add.vikingIn');
   assert.equal(sideOf('viking', at({ linked: false, failed: true }), undefined, t).big, 'add.vikingFailed');
 });
+
+test('the hours to stay awake before a nightly download are offered from one to twelve', () => {
+  const at = { ...ctx, values: { ...ctx.values, awakeHours: 2 } };
+  const rows = optionsOf('awake', at, t);
+  assert.deepEqual(rows.map((row) => row.value), [1, 2, 4, 8, 12]);
+  assert.equal(rows[selectedIndex('awake', at, t)].value, 2);
+  assert.ok(GROUPS.find((group) => group.key === 'downloads').items.includes('awake'));
+});

@@ -18,7 +18,7 @@ import { ProgressBar } from '../ui/ProgressBar.jsx';
 import { ShimmerText } from '../ui/ShimmerText.jsx';
 import { Text, View, useIsFocused } from '@ps5-react/core';
 
-  var UNFINISHED = [...BUSY, "paused", "failed"];
+  var UNFINISHED = [...BUSY, "scheduled", "paused", "failed"];
   var WIDTH2 = 152;
   var STATE = { fontFamily: "Inter-Regular", fontSize: 21 };
   function JobCaption({ job: job2 }) {

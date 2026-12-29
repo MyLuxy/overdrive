@@ -47,7 +47,7 @@ test('TV queue forwards source recovery and completed-row actions instead of thr
   const f=clientFixture(),calls=[];
   try{
     const queue=f.makeQueue({state:{jobs:[]},request:async(method,args)=>{calls.push({method,args});return true;},subscribe:()=>()=>{}});
-    for(const method of ['restart','remove','deleteFromDisk','cancelBrowserCapture','continueWithURL']){
+    for(const method of ['restart','remove','deleteFromDisk','cancelBrowserCapture','continueWithURL','schedule','clearSchedule']){
       assert.equal(typeof queue[method],'function');
       await queue[method]('game/source','https://example.com/file.pkg');
       assert.equal(calls.at(-1).method,'queue.'+method);
