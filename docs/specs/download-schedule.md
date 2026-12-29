@@ -8,7 +8,8 @@ Test files: `queue` = `app/state/download-queue-schedule.test.mjs`, `browser` =
 `rules` =
 `app/state/download-schedule.test.mjs`, `clock` = `app/state/console-clock.test.mjs`, `text` =
 `app/downloads/schedule-text.test.mjs`, `client` = `remote/test/service-client.test.mjs`, `native` =
-`remote/test/native-integration.test.mjs`.
+`remote/test/native-integration.test.mjs`, `power-off` = `remote/test/power-off.test.mjs`, `settings` =
+`app/ui/settings-data.test.mjs`.
 
 ## Requirements
 
@@ -109,7 +110,9 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
 - **DSCH-52** IF a source answers "too many requests" when it is asked for the link, THEN THE queue SHALL ask it again as after any failure that can pass, and not open its page.
   Tests: queue › a source that is busy when it is asked for the link is asked again, not opened in the browser; browser › a source page that answers "too many requests" says it is busy, one that forbids does not
 - **DSCH-54** WHILE any download has a schedule, THE background service SHALL not turn the console off after downloads finish.
-  Tests: power-off.test.mjs › a download waiting for its scheduled time keeps the console on
+  Tests: power-off › a download waiting for its scheduled time keeps the console on
+- **DSCH-61** WHEN the player cancels the scheduled download that held the console on, THE background service SHALL not turn it off for what finished before.
+  Tests: power-off › cancelling the scheduled download that held the console on does not turn it off
 - **DSCH-55** IF the built-in browser cannot show a page and the console's takes over, THEN THE queue SHALL keep the schedule.
   Tests: browser › the PS5 browser taking over from the built-in one keeps the schedule
 - **DSCH-56** WHEN the queue starts inside the hours of a download that waits for its page, THE queue SHALL open that page.
@@ -120,8 +123,8 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
   Tests: browser › a set found to be incomplete loses its schedule with its failure
 - **DSCH-59** IF a try that brought bytes is cut with no time left for another, THEN THE queue SHALL end its hours as stopped, not as failed.
   Tests: queue › a try that brought bytes and is cut just before the stop time is no failure
-- **DSCH-60** WHILE a download waits for its start, THE game page SHALL offer Restart, Remove and Other source, and each SHALL take it out of its schedule.
-  Tests: queue › a download waiting for its start can be removed from its game page; queue › restarting a download waiting for its start begins it over now, without its schedule. The page's menu itself has no unit test: checked in the preview.
+- **DSCH-60** WHILE a download waits for its start, THE game page SHALL offer Restart, Remove and Other source. Restart and Remove take it out of its schedule. Other source does what it does for a paused download: one with nothing downloaded is replaced; one with bytes stays in the queue, schedule included.
+  Tests: queue › a download waiting for its start can be removed from its game page; queue › restarting a download waiting for its start begins it over now, without its schedule. The menu and Other source have no unit test: the menu is checked in the preview.
 - **DSCH-49** IF it still fails when its hours end, THEN THE queue SHALL notify the player once, pause a download scheduled once with its error, and move a nightly one to the next night.
   Tests: queue › a download scheduled once that still fails at its stop time is paused with its error, and told; queue › a nightly download that still fails at its stop time is told and tried the next night; queue › a failure with no time left for another try ends the hours at once; queue › a last try that is cut by the stop time before it brought bytes is told as failed; queue › a try that brought bytes until the stop time is no failure
 - **DSCH-50** IF the partial files of a waiting download were deleted, THEN THE queue SHALL drop its schedule and pause it.
@@ -150,7 +153,7 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
 ### Keeping the console awake
 
 - **DSCH-22** WHILE a download waits for its first night, THE queue SHALL keep the console out of rest mode; for later nights, only from the number of hours before the start that the player chose in Settings (1, 2, 4, 8 or 12; 2 unless changed), and THE dialog SHALL say that number.
-  Tests: queue › the console stays awake for the first night, rests after it and is held again from two hours before; queue › a player who chose four hours has the console held that long before a later night; app/ui/settings-data.test.mjs › the hours to stay awake before a nightly download are offered from one to twelve; rules › keepsConsoleAwake: always before the first night, only from two hours ahead for later nights
+  Tests: queue › the console stays awake for the first night, rests after it and is held again from two hours before; queue › a player who chose four hours has the console held that long before a later night; settings › the hours to stay awake before a nightly download are offered from one to twelve; rules › keepsConsoleAwake: always before the first night, only from two hours ahead for later nights
 - **DSCH-23** WHILE downloads only wait for their start, THE background service SHALL still accept being stopped for an update.
   Tests: queue › the console stays awake for the first night, rests after it and is held again from two hours before; native › real headless engine: HTTPS pairing, catalogue, pause/resume and native transfer without a TV process
 
@@ -172,12 +175,13 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
 
 ## Open questions
 
-- `Power.keepAwake` has not been seen to hold a real console out of rest mode, in the app or in the
-  background service. The service logs `power_tick=` with the system's answer.
-- Whether the background service reads the console's time zone. It logs `scheduler started: console clock …` at its start.
-  The app sends the chosen hours and its own time zone with each schedule, so later nights keep them.
+- Whether `Power.keepAwake` holds a real console out of rest mode with Overdrive closed. With Overdrive
+  open a PS5 ran through a night's window, but the log of that night stops about 40 minutes before the
+  stop time, cause unknown. The service logs `power_tick=` with the system's answer.
+- Whether a schedule runs with Overdrive closed, and whether the console opens its browser then, or over
+  a game. None of this has been tried on a PS5.
 
-- Whether the console opens its browser from the background service while Overdrive is closed, or over a game.
+On a PS5 the background service did read the console's local time.
 
 ## Changes
 
@@ -188,3 +192,4 @@ THE queue opens the page and reads the link. It presses nothing on the page and 
 - 2026-12-29: brought up to Overdrive 1.2.0; scheduled pages keep opening in the console's browser, not the new built-in one.
 - 2026-12-29: later nights are held awake from two hours before instead of twelve, so the console rests longer.
 - 2026-12-29: the hours before a later night are a setting.
+- 2026-12-29: after review: a cancelled schedule no longer leads to a power-off, a page is opened after a restart and kept through a browser fallback, packages the console downloads cannot be scheduled, and a scheduled download's game page has its options.
