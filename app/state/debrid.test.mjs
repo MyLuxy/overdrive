@@ -19,3 +19,13 @@ test('only a source on a working host and within its limit is offered to TorBox'
   assert.equal(await state('https://down.example/x', 1e9), 'offline');
   assert.equal(await state('https://vikingfile.com/f/x', 1e9, { status: 503, text: async () => '' }), 'unknown');
 });
+
+test('an archive is not ruled out by the installed game\'s size', async () => {
+  const { leastBytes } = await import('./debrid-hosts.js');
+  // Spider-Man Remastered on DataNodes: listed as 130 GB, the 7z is 58 GB and the limit 107 GB.
+  const spider = { format: 'binary', sizeBytes: 129922760704 };
+  assert.equal(await state('https://vikingfile.com/f/x', leastBytes(spider)), 'yes');
+  assert.equal(await state('https://vikingfile.com/f/x', leastBytes({ ...spider, format: 'pkg' })), 'size');
+  assert.equal(await state('https://akirabox.com/x', leastBytes({ format: 'rar', sizeBytes: 90e9 })), 'size');
+  assert.equal(await state('https://akirabox.com/x', leastBytes({ format: 'rar' })), 'yes');
+});

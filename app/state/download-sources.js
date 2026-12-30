@@ -1,4 +1,5 @@
 import {createFreeHostResolver} from './free-host-download.js';
+import {MARGIN, SourceCooldown} from './retry-policy.js';
 
 // ../pub-game-store/native/state/download-sources.js
 // reconstructed from the esbuild bundle in eboot.bin
@@ -17,7 +18,8 @@ import {createFreeHostResolver} from './free-host-download.js';
     buzzheavier: ["buzzheavier.com"],
     vikingfile: ["vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"],
     datanodes: ["datanodes.to", "datanodes.co"],
-    filekeeper: ["filekeeper.net"]
+    filekeeper: ["filekeeper.net"],
+    rootz: ["rootz.so"]
   };
   var isHost = (host2, domain) => host2 === domain || host2.endsWith(`.${domain}`);
   // Archive.org answers 401 for a restricted item and 403 for one taken down. Neither is a
@@ -133,6 +135,29 @@ import {createFreeHostResolver} from './free-host-download.js';
       }
       throw new Error("AkiraBox exceeded its download redirect limit.");
     }
+    // Rootz answers its own download address with a redirect to a signed link, no check in between. It
+    // starts one download every two minutes for each connection and says how long is left (2026-12-30).
+    async function rootz(url, signal) {
+      const id = /^\/d\/([a-z0-9]{3,32})(?:[/?#]|$)/i.exec(webURL(url).path)?.[1];
+      if (!id) throw new Error("Source unavailable: not a Rootz file. Choose another source.");
+      const response = await http.request(`https://www.rootz.so/api/files/proxy-download/${id}`, { signal, maxBytes: 64 * 1024, followRedirects: false });
+      if ([301, 302, 303, 307, 308].includes(response.status) && response.headers?.location) {
+        const link = absolute(response.headers.location, "https://www.rootz.so/");
+        return { url: link, rejectHtml: true };
+      }
+      let answer = {};
+      try {
+        answer = JSON.parse(await response.text()) || {};
+      } catch {
+      }
+      if (answer.rateLimitExceeded || response.status === 429) {
+        const seconds = Number(answer.retryAfter) || Number(response.headers?.["retry-after"]) || 120;
+        throw new SourceCooldown({ status: 429, seconds: Math.min(3600, Math.max(1, seconds)) + MARGIN, kind: "rootz" });
+      }
+      if (response.status === 404 || response.status === 410 || /deleted|not found/i.test(answer.error || ""))
+        throw new Error("Source unavailable: the file was removed from Rootz. Choose another source.");
+      throw new Error(`Provider HTTP ${response.status}.`);
+    }
     async function resolve2(release, { signal, directURL } = {}) {
       if (directURL) return direct(directURL, signal);
       const url = release.browserUrl || release.url;
@@ -143,6 +168,7 @@ import {createFreeHostResolver} from './free-host-download.js';
       if (kind === "direct") return { url: webURL(url).url, rejectHtml: true, headers: release.headers };
       if (kind === "manifest") throw new Error("Split manifests must be resolved by the queue.");
       if (kind === "akirabox") return akiraBox(url, signal);
+      if (kind === "rootz") return rootz(url, signal);
       // Buzzheavier's pages sit behind a Cloudflare check only a browser passes (403 to the app,
       // 2026-10-17): its file link is captured from the console's browser.
       // VikingFile's check is Cloudflare's too: reading its page here never gave a file, and only made

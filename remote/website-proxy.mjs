@@ -20,7 +20,7 @@ export function createRemoteProxy(target,{trustProxy=false}={}){
         'x-overdrive-trace':/^[a-f0-9]{16}$/.test(String(req.headers['x-overdrive-trace']||''))?req.headers['x-overdrive-trace']:''}},response=>{
       res.writeHead(response.statusCode,response.headers);response.pipe(res);
     });
-    upstream.setTimeout(15000,()=>upstream.destroy());
+    upstream.setTimeout(75000,()=>upstream.destroy());
     upstream.on('error',()=>{if(res.destroyed||res.writableEnded)return;if(!res.headersSent)res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end('{"error":"The connection service is unavailable."}');});
     req.on('aborted',()=>upstream.destroy());
     res.once('close',()=>{if(!res.writableEnded)upstream.destroy();});

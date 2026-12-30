@@ -8,7 +8,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Controller, FocusScope, Image, Notifications, Path, Svg, Text, View, WebBrowser } from '@ps5-react/core';
 import { useT } from '../i18n/index.js';
 import { captureAnchor } from '../state/browser-links.js';
-import { pageHost, popupAction } from '../state/browser-popups.js';
+import { holdsWindows, pageHost, popupAction, stayOn } from '../state/browser-popups.js';
 import { downloadQueue } from '../state/downloads.js';
 import { useImmersive } from '../state/nav.jsx';
 import { Button2 } from '../ui/Button.jsx';
@@ -140,7 +140,7 @@ import { colors } from '../ui/colors.js';
         }
       };
       try {
-        page.current = WebBrowser.open(job.browserUrl, seen);
+        page.current = WebBrowser.open(job.browserUrl, seen, { stayOn: stayOn(job.browserUrl), holdWindows: holdsWindows(job.browserUrl) });
       } catch (error) {
         void fallBack(error.message);
       }

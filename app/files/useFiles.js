@@ -77,14 +77,16 @@ import { FileSystem, Http, Packages, Platform } from '@ps5-react/core';
       setInstalling({ path: file.path, fraction: 0 });
       task.subscribe((progress) => setInstalling((state) => state?.path === file.path ? { ...state, fraction: progress.total ? progress.written / progress.total : 0 } : state));
       task.done.then(
-        async () => {
-          setInstalling((state) => ({ ...state, fraction: 1, done: true }));
+        async (end) => {
+          // Still being read by the console, which won't say when it ends (an update over its base game).
+          const accepted = end?.status === "accepted";
+          setInstalling((state) => ({ ...state, fraction: 1, done: true, accepted }));
           try {
             downloadQueue().packageInstalled(file.path);
           } catch {
           }
           // The installed PKG goes when settings ask it, as after an install from the queue.
-          if (deletesPackages()) {
+          if (deletesPackages() && !accepted) {
             try {
               await Promise.all([file.path, `${file.path}.complete`].map((path) => FileSystem.removeAsync(path)));
               console.log(`[files] ${file.path}: installed, so deleted`);

@@ -51,6 +51,7 @@ where it was.
 import argparse
 import base64
 import collections
+import functools
 import hashlib
 import json
 import os
@@ -149,6 +150,19 @@ def decrypt(url):
 
 
 # --- Pippo's fields, hosts and tags -----------------------------------------
+
+VIKINGFILE_CODE = re.compile(r"^https?://(?:vikingfile\.com|vik1ngfile\.site)/f/([A-Za-z0-9]{10})$")
+
+
+@functools.lru_cache(maxsize=1)
+def vikingfile_dead():
+    """The codes tools/vikingfile-links.py found gone."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vikingfile-dead.json")
+    if not os.path.exists(path):
+        return frozenset()
+    with open(path, encoding="utf-8") as handle:
+        return frozenset(json.load(handle))
+
 
 MIRRORS = ("akia", "viki", "data", "filek", "vault", "filed", "buzz")
 # What each field group holds, and how it reads in a label.
@@ -573,7 +587,7 @@ def build_plan(args):
                 info["unknown_hosts"][host] += 1
                 info["warnings"].append("unknown host %r in %s.%s" % (host, title_id, field))
                 continue
-            if url in DEAD_LINKS:
+            if url in DEAD_LINKS or VIKINGFILE_CODE.sub(r"\1", url) in vikingfile_dead():
                 info["left_out"]["dead"] += 1
                 continue
             if url in known:

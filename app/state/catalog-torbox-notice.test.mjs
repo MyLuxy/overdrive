@@ -92,7 +92,7 @@ test('a file TorBox converts shows no fallback notice', async () => {
 });
 
 test('a release in parts says it once, not once per part', async () => {
-  const f = fixture({ limit: 500, parts: 2 });
+  const f = fixture({ limit: 300, parts: 2 });
   await until(() => f.transport.length >= 2);
   assert.equal(torboxNotices(f.notices).length, 1);
 });

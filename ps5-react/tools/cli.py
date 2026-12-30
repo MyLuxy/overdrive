@@ -76,6 +76,7 @@ def desktop(app, test=False, target="ps5-react-preview", resolution=None):
         run(["python3", ROOT / "tools/test_passthrough.py"], log=ROOT / ".build/passthrough-test.log")
         run(["python3", ROOT / "tools/test_browser_capture.py"], log=ROOT / ".build/browser-capture-test.log")
         run(["python3", ROOT / "tools/test_browser_capture_api.py"], log=ROOT / ".build/browser-capture-api-test.log")
+        run(["python3", ROOT / "tools/test_install_watch.py"], log=ROOT / ".build/install-watch-test.log")
         run(["python3", ROOT / "tools/test_browser_cookies.py"], log=ROOT / ".build/browser-cookies-test.log")
         run(["python3", ROOT / "tools/test_helper_reply.py"], log=ROOT / ".build/helper-reply-test.log")
         run(["python3", ROOT / "tools/test_service_resource_io.py"], log=ROOT / ".build/service-resource-test.log")

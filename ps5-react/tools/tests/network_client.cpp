@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
   }
   std::string error;
   request.compressed = std::getenv("NETWORK_TEST_COMPRESSED") != nullptr;
+  if (const char* seconds = std::getenv("NETWORK_TEST_TIMEOUT")) request.timeout_seconds = std::strtoull(seconds, nullptr, 10);
   // A long poll already waiting for its answer: the request measured must not queue behind it.
   if (const char* waiting = std::getenv("NETWORK_TEST_BEHIND")) {
     network::Request poll;

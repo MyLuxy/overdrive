@@ -622,6 +622,10 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           const percent = report && Number.isFinite(report.progress)
             ? ` ${Math.round(Math.max(0, Math.min(1, report.progress)) * 100)}%` : "";
           job2.message = report ? t("add.waitTitle", { service: report.service }) + percent : previous;
+          // The service is still fetching the file on its own servers: the screens say so instead of
+          // "Connecting", which looked like a stuck download.
+          if (report) job2.preparing = { service: report.service, progress: Math.max(0, Math.min(1, Number(report.progress) || 0)) };
+          else delete job2.preparing;
           emit2();
         }
       };
@@ -703,6 +707,9 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           clearCooldown(job2);
           ended = true;
         }
+        const held = heldUntil(job2);
+        // Another download of the same source met the refusal: this one waits too, and says so.
+        if (held && !job2.retryAt) job2.retryAt = held;
         if (job2.retryAt) {
           const left = job2.retryAt - now;
           const message = t("downloads.sourceWait", { count: Math.ceil(left / 6e4) });
@@ -710,7 +717,6 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
           job2.message = message;
           next = Math.min(next, (left - 1) % 6e4 + 1);
         }
-        const held = heldUntil(job2);
         if (held) next = Math.min(next, held - now, 6e4);
       }
       if (next < Infinity) cooldownTimer = setTimeout(() => pump(), next);
@@ -940,6 +946,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       const paths = job2.packages ?? [job2.downloadDestination || job2.artifact.destination];
       const backport = (path) => /backport/i.test(path);
       const installed = [];
+      let accepted = false;
       try {
         for (const path of [...paths.filter((path2) => !backport(path2)), ...paths.filter(backport)]) {
           job2.state = "installing";
@@ -957,8 +964,13 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
             emit2();
           });
           try {
-            await task.done;
-            if (!served || await fetchedWhole(served)) installed.push(path);
+            const end = await task.done;
+            // The console took it and won't say when it is done with it, as with a PS4 update over its base
+            // game: its file is still being read, so it stays. A served one tells by what was fetched.
+            if (!served && end?.status === "accepted") {
+              accepted = true;
+              console.log(`[download-queue] ${job2.id}: ${path} was handed to the console, which does not say when it ends; the PKG is kept`);
+            } else if (!served || await fetchedWhole(served)) installed.push(path);
           } catch (error2) {
             console.log(`[download-queue] install refused ${path}: ${consoleFailure(error2.message)}`);
             if (!backport(path) || paths.every(backport)) throw error2;
@@ -970,7 +982,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         job2.state = "installed";
         const freed = await deleteInstalled(job2, paths, installed);
         if (freed) job2.packagesDeleted = true;
-        job2.message = freed ? t("downloads.installedFreed", { size: formatBytes(freed) }) : t("downloads.installed");
+        job2.message = accepted ? t("downloads.installAccepted") : freed ? t("downloads.installedFreed", { size: formatBytes(freed) }) : t("downloads.installed");
         notifications.show(t("downloads.notice.installed"), job2.title);
       } catch (error2) {
         job2.state = "installer-required";
@@ -1554,6 +1566,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         await task.done;
         // A "binary" source is what its headers say it is: those it must have (finishedHeaders).
         if (job2.artifact.nextAction === "downloaded") route(job2, archives?.inspect && await (job2.release.format === "binary" ? finishedHeaders : optionalHeaders)(archives, [job2.downloadDestination], "downloaded"));
+        else await unmaskArchive(job2);
         job2.state = job2.artifact.nextAction === "shadowmount" ? "downloaded" : job2.artifact.nextAction === "downloaded" ? "file-downloaded" : job2.artifact.nextAction;
         job2.written = job2.total || job2.written;
         job2.bytesPerSecond = 0;
@@ -1682,6 +1695,24 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       job2.routing = artifact2;
       change();
       finishRouting(job2);
+    }
+    // A source listed as a game image or a PKG can turn out to be an archive holding it (issue #232): left
+    // under the listed name ShadowMount+ cannot mount it and the console refuses to install it. It moves
+    // to the archives folder under what it really is, and is extracted like any other. Only an archive is
+    // moved: a header check that fails, or names anything else, leaves the file as the catalog lists it.
+    async function unmaskArchive(job2) {
+      if (!["shadowmount", "installer-required"].includes(job2.artifact.nextAction) || !archives?.inspectAsync || !formats.archives) return;
+      const found = await optionalHeaders(archives, [job2.downloadDestination], `listed as ${job2.artifact.format}`);
+      if (!formats.archives.includes(found?.kind)) return;
+      const filename = job2.downloadDestination.split("/").pop().replace(/\.(?:ffpkg|exfat|ffpfsc?|f?pkg)$/i, "");
+      const artifact2 = formats.detected({ filename }, job2.root, found.kind);
+      if (fs.exists(artifact2.destination)) throw new Error("Destination already exists. Choose another release or inspect the existing file.");
+      console.log(`[download-queue] ${job2.id}: listed as ${job2.artifact.format}, but it is a ${found.kind} archive: extracting it`);
+      fs.mkdir(artifact2.directory, { recursive: true });
+      job2.routing = artifact2;
+      change();
+      finishRouting(job2);
+      if (found.refusal) throw new Error(found.refusal);
     }
     // A game image or package whose first bytes the header check does not know (a .ffpfsc that does
     // not open on "PFSC", a PS5 package) would stay a ".binary" ShadowMount+ never sees (issues #24,
@@ -2640,7 +2671,7 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         job2.captureState = "validating";
         change();
         console.log("[browser-capture] link captured:", linkForLog(result.url), "- validating one-byte range");
-        const validated = await validateVikingCapture(http, result.url, metadata, session.cancel.signal);
+        const validated = await validateVikingCapture(http, result.url, metadata, session.cancel.signal, wait);
         if (!current()) return;
         if (metadata.filename) job2.fileName = metadata.filename;
         source2.sizeBytes = validated.expectedBytes;

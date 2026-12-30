@@ -4,6 +4,7 @@ import test from 'node:test';
 
 register(new URL('../state/download-queue-test-loader.mjs', import.meta.url), import.meta.url);
 const {asksWhere, describeSource, preferredRelease, sourceSections} = await import('./sources.js');
+const {orderedReleases} = await import('./sources.js');
 const {PROVIDER_ENABLED} = await import('../state/paused-hosts.js');
 const {archiveAccount} = await import('../state/archive-account.js');
 const {isPackage} = await import('../state/firmware.js');
@@ -52,7 +53,7 @@ test('FileKeeper is the default when it has the whole game, else the order stays
   for (const more of [{label: 'EUR Update v1.12 5.05+ - FileKeeper'}, {label: '4.xx BackPort - Filek'}, {label: 'DLC - FileKeeper'},
     {label: 'Base', unavailableReason: 'File removed'}])
     assert.equal(preferredRelease([pkg, fk(more)]), 0, JSON.stringify(more));
-  assert.equal(preferredRelease([akira, pkg]), 1);
+  assert.equal(preferredRelease([pkg, akira]), 1, 'VikingFile comes after every other host, a PKG too');
 });
 
 test('whatever may be a PKG asks where to download, on every host', () => {
@@ -118,4 +119,19 @@ test('with an account the stored refusal no longer hides the source', () => {
   archiveAccount.setField('password', 'secret');
   assert.equal(describeSource(release).group, 'direct');
   assert.equal(describeSource(release).reason, null);
+});
+
+test('FileKeeper first, then AkiraBox and the new hosts, VikingFile last, in the list as well', () => {
+  const base = (provider, url) => ({...source(provider, url), format: 'binary', label: `USA Base - ${provider}`});
+  const v = base('VikingFile', 'https://vikingfile.com/f/Ab01234567'), a = base('AkiraBox', 'https://akirabox.to/abcdefghijkl/file');
+  const d = base('DataNodes', 'https://datanodes.to/abc123def456'), b = base('Buzzheavier', 'https://buzzheavier.com/x8rnfsgq4xsl');
+  const r = base('Rootz', 'https://www.rootz.so/d/uRzl2'), k = base('filekeeper.net', 'https://filekeeper.net/abc123def456');
+  const names = list => list.map(item => item.provider);
+  assert.deepEqual(names(orderedReleases([v, b, d, r, a, k])), ['filekeeper.net', 'AkiraBox', 'Rootz', 'Buzzheavier', 'DataNodes', 'VikingFile']);
+  assert.deepEqual(names(sourceSections([v, b, d, a]).find(section => section.group === 'browser').items.map(item => item.release)), ['AkiraBox', 'Buzzheavier', 'DataNodes', 'VikingFile']);
+  assert.equal(preferredRelease([v]), 0, 'still proposed when it is the only one');
+  // A patch or an update alone is not the game: VikingFile's whole game goes before it.
+  assert.equal(preferredRelease([{...a, label: 'USA 9.xx BackPort 4.xx - AkiraBox'}, v]), 1);
+  assert.equal(preferredRelease([{...a, label: 'USA Update v1.07 - AkiraBox'}, v]), 1);
+  assert.equal(preferredRelease([v, {...r, label: 'Game DUMP · Backport 4.xx+ - Rootz'}]), 1);
 });

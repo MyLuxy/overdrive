@@ -21,4 +21,20 @@ import { webURL } from './download-sources.js';
     return knownFileHost(host) ? "ask" : "block";
   }
 
-export { pageHost, popupAction };
+  // Buzzheavier's page opens ads by itself, so there the page and its frames load only the site and the
+  // human checks it may show. Every other host's page is
+  // left as it was: its checks were confirmed on the console that way.
+  var CHECKS = ["challenges.cloudflare.com", "google.com", "gstatic.com", "recaptcha.net", "hcaptcha.com"];
+  var STAYS = [["buzzheavier.com"]];
+  function stayOn(page) {
+    const host = pageHost(page);
+    const own = STAYS.find((domains) => domains.some((domain) => host === domain || host.endsWith(`.${domain}`)));
+    return own ? [...own, ...CHECKS] : [];
+  }
+
+  // DataNodes' Continue button does nothing until the ad's window has opened (110 presses, 2026-12-30).
+  function holdsWindows(page) {
+    return /(?:^|\.)datanodes\.(?:to|co)$/.test(pageHost(page));
+  }
+
+export { holdsWindows, pageHost, popupAction, stayOn };

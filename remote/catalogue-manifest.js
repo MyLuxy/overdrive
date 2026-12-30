@@ -1,4 +1,4 @@
-import {gameCard} from './catalogue.js';
+import {HERO_POOL,gameCard} from './catalogue.js';
 
 // Listing data only. Sources, passwords, device state and download links are
 // deliberately absent; details/actions always go back to the paired console.
@@ -11,10 +11,10 @@ export function catalogueRow(game,formats=game.formats||[]){
 }
 
 export function catalogueListing(games,formatsOf=game=>game.formats||[]){
-  const featured=new Set([...games].sort((a,b)=>(b.recommendations||0)-(a.recommendations||0)).filter(game=>game.art?.hero||game.hero).slice(0,5));
+  const featured=new Set([...games].sort((a,b)=>(b.recommendations||0)-(a.recommendations||0)).filter(game=>game.art?.hero||game.hero).slice(0,HERO_POOL));
   return games.map(game=>{
     // PS5 entries expose page summaries through a lazy filesystem getter.
-    // Home uses only five featured summaries; never load every detail page.
+    // Home uses only the summaries of the games its hero draws from; never load every detail page.
     const own=Object.getOwnPropertyDescriptor(game,'shortDescription')||Object.getOwnPropertyDescriptor(game,'summary');
     const summary=featured.has(game)?game.shortDescription||game.summary||'':own?.value||'';
     return catalogueRow({...gameCard(game),added:game.added,recommendations:game.recommendations,providers:game.providers,shortDescription:summary},formatsOf(game));

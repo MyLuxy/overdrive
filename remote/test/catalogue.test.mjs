@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cataloguePage,catalogueHome,gameDetail} from '../catalogue.js';
+import {cataloguePage,catalogueHome,gameDetail,homeReader} from '../catalogue.js';
 import {command,publicSnapshot} from '../protocol.js';
 
 test('source cards receive a known format from release metadata without exposing private fields',()=>{
@@ -56,4 +56,20 @@ test('the front page shows the chosen genres, in their order',()=>{
   const home=catalogueHome(names.map(name=>({id:name,title:name,genres:[name]})));
   assert.deepEqual(home.genreTiles.map(tile=>tile.genre),['Action','Adventure','Arcade','Casual','Racing','Fighting','Horror','Indie']);
   assert.equal(home.genres.length,names.length,'the filters keep them all');
+});
+
+test('the hero, "You might like" and "Top rated" change at every visit and stay among the best known games',()=>{
+  const all=Array.from({length:400},(_,i)=>({id:'g'+i,title:'Game '+i,platform:'ps5',genres:['Action'],recommendations:400-i,metacritic:i<97?97-i:null,
+    art:{cover:'https://example.test/c'+i,hero:'https://example.test/h'+i}}));
+  const read=homeReader(all),visits=Array.from({length:20},()=>read()),ids=list=>list.map(game=>game.id);
+  const section=(home,id)=>home.sections.find(item=>item.id===id).games,rank=id=>Number(id.slice(1));
+  for(const pick of [home=>home.featured,home=>section(home,'for-you'),home=>section(home,'rated')])
+    assert.ok(new Set(visits.map(home=>ids(pick(home)).sort().join())).size>10);
+  for(const home of visits){
+    const hero=ids(home.featured),liked=ids(section(home,'for-you')),rated=section(home,'rated');
+    assert.equal(new Set(hero).size,5);assert.equal(new Set(liked).size,18);assert.equal(rated.length,12);
+    assert.ok(hero.every(id=>rank(id)<40&&!liked.includes(id))&&liked.every(id=>rank(id)<150)&&ids(rated).every(id=>rank(id)<40));
+    assert.deepEqual(rated.map(game=>game.metacritic),rated.map(game=>game.metacritic).sort((a,b)=>b-a));
+    assert.deepEqual(home.charts,visits[0].charts);assert.deepEqual(section(home,'recent'),section(visits[0],'recent'));
+  }
 });

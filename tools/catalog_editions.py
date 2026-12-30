@@ -6,6 +6,7 @@ holds the other editions of a work. Entries of one work share a "work" number, a
 them as one game with its editions, so the PS5 edition of a PS4 game is a twin, never a second game.
 """
 import datetime
+import difflib
 import html
 import json
 import re
@@ -30,6 +31,23 @@ def edition_key(title):
     title = EDITION.sub(" ", title)
     title = re.sub(r"\biii\b", "3", re.sub(r"\bii\b", "2", title))
     return re.sub(r"[^a-z0-9]", "", title)
+
+
+ROMAN = {"ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11,
+         "xii": 12, "xiii": 13, "xiv": 14, "xv": 15, "xvi": 16}
+
+
+def numbers_of(title):
+    words = re.findall(r"[a-z]+|\d+", re.sub(r"[™®©]|\bps[45]\b", "", html.unescape(title).lower()))
+    return {str(ROMAN.get(word, word)) for word in words if word in ROMAN or word.isdigit()}
+
+
+def names_another(title, other):
+    """Whether two titles plainly name two games: another number ("Modern Warfare 4" and "3") or other words."""
+    if numbers_of(title) != numbers_of(other):
+        return True
+    a, b = edition_key(title), edition_key(other)
+    return bool(a and b) and a not in b and b not in a and difflib.SequenceMatcher(None, a, b).ratio() < 0.9
 
 
 def block_bounds(lines, name):

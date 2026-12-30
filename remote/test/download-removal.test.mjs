@@ -41,3 +41,9 @@ test('removal travels through the authenticated relay and updates every paired d
  for(const device of devices){const state=await send('GET','device/state',{},device.token);assert.deepEqual(state.snapshot.jobs,[]);assert.deepEqual(state.snapshot.capabilities,['downloads.remove']);}
  relay.close?.();
 });
+test('what a service is still getting reaches Link as its name and a percentage only',()=>{
+ const job={id:'a',title:'Game',state:'resolving',preparing:{service:'TorBox',percent:42.4,url:'https://private.invalid/token'}};
+ const [shown]=publicSnapshot({protocol:1,name:'PS5',drives:[],jobs:[job]}).jobs;
+ assert.deepEqual(shown.preparing,{service:'TorBox',percent:42});
+ assert.equal(publicSnapshot({protocol:1,name:'PS5',drives:[],jobs:[{...job,preparing:undefined}]}).jobs[0].preparing,undefined);
+});

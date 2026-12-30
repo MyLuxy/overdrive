@@ -16,6 +16,12 @@ const POLICIES = {
     maxWaits: 6,
     progressBytes: 32 * 1024 * 1024,
   },
+  // One download start every two minutes for each connection; its answer names the seconds left.
+  rootz: {
+    statuses: { 429: { action: 'wait', fallback: 120 } },
+    maxWaits: 6,
+    progressBytes: 32 * 1024 * 1024,
+  },
 };
 
 /** The longest wait sat out in place; a longer one leaves the queue's turn to other downloads. */

@@ -148,7 +148,7 @@ async function resolveWithSkip(h, entry) {
 test('a release over the host per-link limit skips TorBox before asking it and says why', async () => {
   const entries = [{ ...rows(true)[0], per_link_size_limit: 100 }];
   const h = harness({ entries });
-  const { result, skip } = await resolveWithSkip(h, { ...release(), sizeBytes: 101 });
+  const { result, skip } = await resolveWithSkip(h, { ...release(), format: 'exfat', sizeBytes: 101 });
   assert.equal(result.original, true);
   assert.equal(h.prepared.length, 0);
   assert.deepEqual(skip, { reason: 'size', host: 'datanodes.to', limitBytes: 100 });

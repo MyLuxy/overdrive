@@ -45,4 +45,9 @@ import { COMPLETE } from '../state/download-queue.js';
   // service, which need not know the app's language, so the screens word it themselves.
   var waitNote = (job2, t2 = t, now = Date.now()) => job2?.state === "queued" && job2.retryAt ? t2("downloads.sourceWait", { count: Math.max(1, Math.ceil((job2.retryAt - now) / 6e4)) }) : "";
 
-export { WAITING, clearAction, clientOf, hasStateLabel, shownState, stateLabel, waitNote };
+  // A service (TorBox) still getting the file on its servers, only while the download waits for it: one
+  // saved by an app that was closed meanwhile is over.
+  var preparingOf = (job2) => job2?.preparing && ["resolving", "connecting"].includes(job2.state) ? job2.preparing : null;
+  var preparingLabel = (preparing, t2 = t) => `${t2("add.waitTitle", { service: preparing.service })} \xB7 ${Math.round(preparing.progress * 100)}%`;
+
+export { preparingLabel, preparingOf, WAITING, clearAction, clientOf, hasStateLabel, shownState, stateLabel, waitNote };

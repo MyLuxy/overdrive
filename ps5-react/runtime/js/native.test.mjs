@@ -27,6 +27,12 @@ test('a web page reports its events until it closes, and no later page is driven
     next.scroll(1, 2, 0, 40);
     assert.deepEqual(calls, [['open', 'https://example.com/'], ['close'], ['open', 'https://example.org/'], ['scroll', 1, 2, 0, 40]]);
     next.close();
+    calls.length = 0;
+    WebBrowser.open('https://example.com/', () => {}, {stayOn: ['example.com']}).close();
+    assert.deepEqual(calls[0], ['open', 'https://example.com/', ['example.com'], false]);
+    calls.length = 0;
+    WebBrowser.open('https://example.com/', () => {}, {holdWindows: true}).close();
+    assert.deepEqual(calls[0], ['open', 'https://example.com/', [], true]);
   } finally {
     delete globalThis.__ps5ReactNative;
   }

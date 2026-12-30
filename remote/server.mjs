@@ -71,11 +71,14 @@ export function createRemoteServer(options={}) {
         heartbeat=setInterval(()=>{if(!res.destroyed)res.write(': heartbeat\n\n');},15000);heartbeat.unref();
         const cleanup=()=>{clearInterval(heartbeat);unsubscribe();};res.once('close',cleanup);if(res.destroyed)cleanup();return;
       }
+      // Consoles up to 1.2.0 drop any request after 30 seconds, connecting and sending included, so
+      // their wait counts from its arrival. Later ones say they can hold it for longer (quietWait).
+      const idleWait=()=>body.quietWait===true?60000:body.idleWait===true?Math.max(1000,25000-(Date.now()-started)):10000;
       let result;
       try{result=await relay.dispatch({method:req.method,path,headers:req.headers,body,ip,requestId,signal,
         since:url.searchParams.get('since'),
         waitMs:(req.method==='GET'&&url.searchParams.get('wait')==='1'&&(path.startsWith('/api/remote/device/result/')||path==='/api/remote/device/state')||
-          req.method==='POST'&&body.wait===true&&['/api/remote/console/exchange','/api/remote/keyboard/watch'].includes(path))?(body.idleWait===true?20000:10000):0});}
+          req.method==='POST'&&body.wait===true&&['/api/remote/console/exchange','/api/remote/keyboard/watch'].includes(path))?idleWait():0});}
       finally{res.removeListener('close',cancel);}
       if(res.destroyed)return;
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(result));
@@ -140,7 +143,12 @@ if(process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1
   const origin=process.env.OVERDRIVE_PUBLIC_ORIGIN||'https://overdriveps5.dev';
   if(new URL(origin).protocol!=='https:')throw new Error('Public origin must use HTTPS.');
   const file=process.env.OVERDRIVE_RELAY_STORE||resolve(directory,'.local/relay.json');
-  const server=createRemoteServer({origin,file,sqliteFile:process.env.OVERDRIVE_RELAY_SQLITE||file+'.sqlite',trustProxy:process.env.OVERDRIVE_TRUST_PROXY==='1'});
+  // Removes the consoles that have not connected for this many days: "30,60" is 30 with no linked device and
+  // 60 with one. Only once nearly everyone has 1.2.1: earlier versions cannot register again by themselves.
+  const days=/^(\d+),(\d+)$/.exec(process.env.OVERDRIVE_RELAY_CLEANUP_DAYS||'');
+  if(process.env.OVERDRIVE_RELAY_CLEANUP_DAYS&&(!days||Number(days[1])<30||Number(days[2])<30))throw new Error('OVERDRIVE_RELAY_CLEANUP_DAYS must be two numbers of 30 or more, as "30,60".');
+  const cleanup=days?{unlinkedDays:Number(days[1]),linkedDays:Number(days[2])}:null;
+  const server=createRemoteServer({origin,file,cleanup,sqliteFile:process.env.OVERDRIVE_RELAY_SQLITE||file+'.sqlite',trustProxy:process.env.OVERDRIVE_TRUST_PROXY==='1'});
   // overdrive-drain-signal: deployments close streams before stopping a writer.
   process.on('SIGUSR2',()=>server.drainConnections());
   server.requestTimeout=30000;server.headersTimeout=10000;

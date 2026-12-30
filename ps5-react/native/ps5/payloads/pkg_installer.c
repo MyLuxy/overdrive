@@ -10,14 +10,17 @@
 // installs, and the content ID of a link's PS4 package (empty otherwise). A link goes to the console's
 // own download queue, which fetches and installs it in the background.
 // Answers: "ready", then "started <content ID>", then "p <installed bytes> <total bytes> <status>"
-// once a second, then "ok" or "fail <code as eight hex digits> <reason>". A PS5 package whose ID the
-// service does not answer gets "started (unknown)" and "ok" as soon as the service takes it.
+// about once a second, then "ok" or "fail <code as eight hex digits> <reason>". "accepted" stands for "ok"
+// when the console took the package but nothing tells when it is done with it, so its file must stay: a PS5
+// package whose ID the service does not answer ("started (unknown)"), or an update to a game that was
+// already playable (install_watch.h).
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <ps5/kernel.h>
+#include "install_watch.h"
 
 int sceUserServiceInitialize(void*);
 int sceKernelLoadStartModule(const char*, size_t, const void*, unsigned, void*, int*);
@@ -153,21 +156,35 @@ int main(void) {
   meta.content_name = name; meta.icon_url = "";
   PkgInfo info;
   memset(&info, 0, sizeof info);
+  // How the game stands before: its base may be playable already.
+  InstallWatch watch;
+  memset(&watch, 0, sizeof watch);
+  InstallStatus before;
+  memset(&before, 0, sizeof before);
+  if (!content_id[0]) watch.doubtful = 1;
+  else if (!install_status(content_id, &before)) {
+    before.status[sizeof before.status - 1] = 0;
+    watch.doubtful = install_finished(before.status);
+  }
   if ((result = install(&meta, &info, &playgo))) return fail((unsigned)result, "The console refused the package.");
   info.content_id[sizeof info.content_id - 1] = 0;
   const char* installing = info.content_id[0] ? info.content_id : content_id;
   // Nothing to follow the install by (a PS5 package the service took without answering its ID):
   // it was accepted, and the console shows its progress on the home screen.
-  if (!installing[0]) { say("started (unknown)\nok\n"); return 0; }
+  if (!installing[0]) { say("started (unknown)\naccepted\n"); return 0; }
   snprintf(line, sizeof line, "started %s\n", installing);
   say(line);
 
   // The console installs in the background; its status names the stage until the game is playable.
   // A status that stays unreadable once the bytes are all in means the install finished and left the queue.
   int unreadable = 0;
+  unsigned looks = 0;
   uint64_t done = 0, total = 0;
   for (;;) {
-    sleep(1);
+    // Close looks at first: a small update is at work for a moment only.
+    const int close_look = looks < 10 && !unreadable;
+    ++looks;
+    if (close_look) usleep(200000); else sleep(1);
     InstallStatus status;
     memset(&status, 0, sizeof status);
     if ((result = install_status(installing, &status))) {
@@ -186,7 +203,8 @@ int main(void) {
       status.error.description[sizeof status.error.description - 1] = 0;
       return fail((unsigned)status.error.code, status.error.description[0] ? status.error.description : "The install failed.");
     }
-    if (!strcmp(status.status, "playable") || !strcmp(status.status, "completed")) { say("ok\n"); return 0; }
+    const int end = install_look(&watch, status.status, close_look ? 200 : 1000);
+    if (end != INSTALL_GOING) { say(end == INSTALL_DONE ? "ok\n" : "accepted\n"); return 0; }
     if (!strcmp(status.status, "error")) return fail(0, "The install failed.");
   }
 }

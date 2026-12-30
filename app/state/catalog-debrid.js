@@ -2,7 +2,7 @@
 // the service they picked, or "none" for the source itself. A picked service that cannot do it says
 // why, instead of quietly downloading some other way. A job with no choice (Overdrive Link, or one
 // queued by an older version) keeps the automatic conversion, which falls back to the source.
-import { DEBRID_NAMES, debridURL } from './debrid-hosts.js';
+import { DEBRID_NAMES, debridURL, leastBytes } from './debrid-hosts.js';
 import { createTorbox } from './torbox.js';
 import { cloudFile } from './torbox-cloud.js';
 import { formatBytes } from './size.js';
@@ -34,7 +34,7 @@ import { webURL } from './download-sources.js';
       if (!name) throw new Error("Unknown debrid service.");
       const settings = getSettings();
       if (!settings[service]) throw new Error(`${name} is not linked to this console any more.`);
-      const { state, host, limitBytes } = await hosts.check(service, url, release.sizeBytes, { signal: context.signal });
+      const { state, host, limitBytes } = await hosts.check(service, url, leastBytes(release), { signal: context.signal });
       if (state === "no") throw new Error(`${name} does not support ${host || "this source"}.`);
       if (state === "offline") throw new Error(`${name} cannot reach ${host} right now.`);
       if (state === "size") throw new Error(`${name} takes files up to ${formatBytes(limitBytes)} from ${host}, and this one is larger.`);

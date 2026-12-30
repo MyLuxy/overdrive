@@ -21,6 +21,7 @@ async function setup(options={}){
   await exchange();
   async function pair(){const code=await call('console/pair',{},console.token);const claim=await call('pair',{code:code.code});return call('pair/status',claim);}
   const device=await pair();
+  await exchange(); // The console learns of the new phone; from here on it waits.
   const enqueue=(id,method='catalog.home',args={})=>call('device/command',{id,method,args},device.token);
   return {relay,call,console,device,exchange,pair,enqueue,setTime:value=>time=value};
 }

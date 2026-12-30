@@ -75,12 +75,16 @@ HOSTS = {
     "datanodes.co": ("DataNodes", "datanodes", "DataNodes", "datanodes"),
     "akirabox.com": ("AkiraBox", "akirabox", "AkiraBox", "akirabox"),
     "akirabox.to": ("AkiraBox", "akirabox", "AkiraBox", "akirabox"),
+    "buzzheavier.com": ("Buzzheavier", "buzzheavier", "Buzzheavier", "buzzheavier"),
+    "rootz.so": ("Rootz", "rootz", "Rootz", "rootz.so"),
 }
 # The file's own id on its host, so the same file under another spelling counts once.
 FILE_IDS = (
     (("vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"), re.compile(r"^/[fd]/([A-Za-z0-9]+)")),
     (("filekeeper.net", "datanodes.to", "datanodes.co"), re.compile(r"^/([a-z0-9]{12})")),
     (("akirabox.com", "akirabox.to"), re.compile(r"^/([A-Za-z0-9]+)")),
+    (("buzzheavier.com",), re.compile(r"^/(?:d/)?([a-z0-9]{12})")),
+    (("rootz.so",), re.compile(r"^/d/([A-Za-z0-9]+)")),
 )
 # Links checked dead by hand: an import must not bring them back.
 DEAD_LINKS = frozenset()
@@ -154,11 +158,14 @@ def write_json(path, value):
 GAME_LINE = re.compile(r'^\s*\{ "id": "([^"]+)", "title": "((?:[^"\\]|\\.)*)", "platform": "(\w+)", "providers": \[([^\]]*)\]')
 PROVIDERS = re.compile(r'"providers": \[[^\]]*\]')
 # Hosts the app shows today (app/state/paused-hosts.js): a game whose providers are none of these is hidden.
-SHOWN = {"vikingfile", "datanodes", "filekeeper", "akirabox", "archive.org", "overdrive cdn", "github"}
+SHOWN = {"vikingfile", "datanodes", "filekeeper", "akirabox", "buzzheavier", "rootz.so", "archive.org", "overdrive cdn", "github"}
 
 
 # FileKeeper files found deleted by tools/filekeeper-links.py, as file_id writes them.
 FILEKEEPER_DEAD = os.path.join(ROOT, "tools", "filekeeper-dead.json")
+VIKINGFILE_DEAD = os.path.join(ROOT, "tools", "vikingfile-dead.json")
+# Rootz files that are gone, or by their own name not a whole game: backport files, DLC, parts (2026-12-30).
+ROOTZ_LEFT_OUT = os.path.join(ROOT, "tools", "rootz-left-out.json")
 
 
 # FileKeeper folders of a game and an optional fix: the app opens files only, so each is its game file.
@@ -178,6 +185,28 @@ def filekeeper_dead():
         return set()
     with open(FILEKEEPER_DEAD, encoding="utf-8") as handle:
         return {"filekeeper.net:" + code for code in json.load(handle)}
+
+
+def vikingfile_dead():
+    """VikingFile files found gone by tools/vikingfile-links.py, as file_id writes them."""
+    if not os.path.exists(VIKINGFILE_DEAD):
+        return set()
+    with open(VIKINGFILE_DEAD, encoding="utf-8") as handle:
+        return {"vikingfile.com:" + code for code in json.load(handle)}
+
+
+def left_out():
+    """Files read by hand that are not a whole game (backport files, one volume, another id), as file_id writes them."""
+    with open(os.path.join(ROOT, "tools", "left-out.json"), encoding="utf-8") as handle:
+        return set(json.load(handle))
+
+
+def rootz_dead():
+    """Rootz files gone or not a whole game, as file_id writes them."""
+    if not os.path.exists(ROOTZ_LEFT_OUT):
+        return set()
+    with open(ROOTZ_LEFT_OUT, encoding="utf-8") as handle:
+        return {"rootz.so:" + code for code in json.load(handle)}
 
 
 def title_key(title):
@@ -551,6 +580,12 @@ def crawl(args):
 # --- Import ---------------------------------------------------------------------
 
 
+def live_address(url):
+    """The first address of a link that holds two, and VikingFile's main one: vik1ngfile.site no longer exists (2026-12-29)."""
+    url = re.split(r"\s+(?=https?://)", url.strip())[0]
+    return re.sub(r"^https?://(?:www\.)?vik1ngfile\.site/", "https://vikingfile.com/", url, flags=re.I)
+
+
 def host_of(url):
     match = re.match(r"https?://([^/?#]+)(/[^?#]*)?", url, re.I)
     return (match.group(1).lower().removeprefix("www."), match.group(2) or "/") if match else ("", "")
@@ -667,7 +702,7 @@ def build_plan(args):
             title = json.loads('"%s"' % re.sub(r"\\(?![\x22\\/bfnrtu])", "", match.group(2)))
             ps5_by_edition.setdefault(edition_key(title), []).append(match.group(1))
     releases = read_releases()
-    seen, dead = known_files(releases), filekeeper_dead()
+    seen, dead, viking_dead = known_files(releases), filekeeper_dead(), vikingfile_dead() | rootz_dead() | left_out()
     previous_passwords = {}
     for rows in releases.values():
         for row in rows:
@@ -730,6 +765,7 @@ def build_plan(args):
             for _, url in section["links"]:
                 per_host[host_of(url)[0]] = per_host.get(host_of(url)[0], 0) + 1
             for text, url in section["links"]:
+                url = live_address(url)
                 if per_host[host_of(url)[0]] > 1 and any(host_of(url)[0].endswith(d) for d in HOSTS):
                     skipped["part or other section"] += 1
                     continue
@@ -742,7 +778,7 @@ def build_plan(args):
                     skipped["part or other section"] += 1
                     continue
                 url = FOLDER_FILES.get(url, url)
-                if url in DEAD_LINKS or is_filekeeper(url) and file_id(url) in dead:
+                if url in DEAD_LINKS or is_filekeeper(url) and file_id(url) in dead or file_id(url) in viking_dead:
                     skipped["dead"] += 1
                     continue
                 if file_id(url) in seen:

@@ -296,21 +296,29 @@ import { webURL } from './download-sources.js';
       return items;
     }
 
+    // `added` stays the ISO text TorBox gives, which sorts as it is: the console's engine has Date.now()
+    // and nothing else of Date, and Date.parse here emptied the whole list (issue #191).
     async function listed(kind, signal) {
       return (await rows(kind, signal)).filter((item) => item && Number.isSafeInteger(item.id) && item.download_present !== false && !failed(item) && ready(item))
-        .map((item) => ({ kind, id: item.id, name: String(item.name || item.id), sizeBytes: Number(item.size) || 0, added: Date.parse(item.created_at) || 0 }));
+        .map((item) => ({ kind, id: item.id, name: String(item.name || item.id), sizeBytes: Number(item.size) || 0, added: String(item.created_at ?? "") }));
     }
 
     /** What the account holds ready to download, newest first. One kind that does not answer hides only itself. */
     async function cloud({ signal } = {}) {
-      const answers = await Promise.all(Object.keys(CLOUD).map((kind) => listed(kind, signal).then((items) => ({ items }), (error) => ({ error }))));
-      if (answers.every((answer) => answer.error)) throw answers[0].error;
+      const answers = await Promise.all(Object.keys(CLOUD).map((kind) => listed(kind, signal).then((items) => ({ items }), (error) => {
+        // Said here, since the list shows the other kinds as if nothing were missing.
+        if (!signal?.aborted) console.log(`[torbox] ${kind} list not read: ${String(error.message).split(key).join("***").slice(0, 200)}`);
+        return { error };
+      })));
+      // Nothing found and a kind not read: "no files" would be a guess (issue #250).
+      const failure = answers.find((answer) => answer.error);
+      if (failure && !answers.some((answer) => answer.items?.length)) throw failure.error;
       const seen = new Set();
       return answers.flatMap((answer) => answer.items || []).filter((item) => {
         // An answer may carry one item more than asked for, which the next page then repeats.
         const key = `${item.kind}:${item.id}`;
         return !seen.has(key) && seen.add(key);
-      }).sort((a, b) => b.added - a.added);
+      }).sort((a, b) => a.added < b.added ? 1 : a.added > b.added ? -1 : 0);
     }
 
     /** The files of one of the account's items, by name. */

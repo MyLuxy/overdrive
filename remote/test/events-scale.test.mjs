@@ -10,7 +10,7 @@ import {catalogueRow,catalogueListing,catalogueDigest} from '../catalogue-manife
 import {createSharedCatalogue} from '../shared-catalogue.mjs';
 import {snapshotDelta,applySnapshotDelta} from '../state-delta.js';
 import WebSocket from 'ws';
-import {cataloguePage,catalogueHome} from '../catalogue.js';
+import {HERO_POOL,cataloguePage,catalogueHome} from '../catalogue.js';
 import {createDisconnectSignal} from '../disconnect.mjs';
 const quiet={emit(){},error(){}},snapshot={protocol:1,version:'test',jobs:[],drives:[]};
 test('disconnect cancellation is immediate and idempotent and removes completed wait listeners',()=>{
@@ -32,8 +32,8 @@ test('portable manifest hash matches Node SHA-256 including Unicode and padded b
 test('manifest publication reads only featured summaries and never loads release/detail pages for every game',()=>{
   let summaries=0;const prototype={get shortDescription(){summaries++;return 'Summary '+this.id;},get releases(){throw new Error('Release pages must remain lazy.');}};
   const games=Array.from({length:4000},(_,i)=>Object.assign(Object.create(prototype),{id:'g'+i,title:'Game '+i,platform:'ps5',genres:['Action'],providers:['synthetic'],recommendations:i,art:{cover:'https://example.test/cover',hero:'https://example.test/hero'}}));
-  const rows=catalogueListing(games,()=>['pkg']);assert.equal(summaries,5);assert.equal(rows.length,4000);
-  assert.deepEqual(catalogueHome(rows),catalogueHome(games));assert.equal(summaries,10);
+  const rows=catalogueListing(games,()=>['pkg']);assert.equal(summaries,HERO_POOL);assert.equal(rows.length,4000);
+  assert.deepEqual(catalogueHome(rows,()=>0.5),catalogueHome(games,()=>0.5));assert.equal(summaries,HERO_POOL+5);
 });
 test('public catalogue requires canonical bytes and hash, shares listings, excludes private source details',()=>{
   const store=createSharedCatalogue(),rows=[catalogueRow({id:'game',title:'Game',platform:'ps5',genres:['Action'],providers:['vikingfile'],recommendations:5,releases:[{url:'https://private',archivePassword:'secret'}]},['pkg'])];

@@ -21,3 +21,11 @@ test("a source's wait is worded in the interface's language, not the queue's", (
   assert.equal(waitNote({state: 'paused', retryAt: now}, undefined, now), '');
   assert.equal(waitNote(null), '');
 });
+
+test('a file TorBox is still getting says so, with its own progress, and only while the download waits for it', async () => {
+  const {preparingLabel, preparingOf} = await import('./labels.js');
+  const job = {state: 'resolving', preparing: {service: 'TorBox', progress: 0.424}};
+  assert.match(preparingLabel(preparingOf(job), (key, values) => `${key} ${values.service}`), /^add\.waitTitle TorBox · 42%$/);
+  for (const state of ['downloading', 'paused', 'failed']) assert.equal(preparingOf({...job, state}), null, state);
+  assert.equal(preparingOf({state: 'resolving'}), null);
+});

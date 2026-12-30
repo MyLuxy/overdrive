@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync,renameSync,mkdirSync,chmodSync} from 'node:fs
 import {dirname} from 'node:path';
 import {command,publicSnapshot,PROTOCOL,record,text} from './protocol.js';
 import {createDiagnostics} from './diagnostics.js';
-import {openRelayStore} from './sqlite-store.mjs';
+import {openRelayStore,dayOf,SEEN_GAP_DAYS} from './sqlite-store.mjs';
 import {createReadCache} from './read-cache.mjs';
 import {openAsyncStore} from './async-store.mjs';
 import {createCommandIndex} from './command-index.mjs';
@@ -15,11 +15,11 @@ const token=()=>randomBytes(32).toString('base64url');
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const equal=(a,b)=>typeof a==='string' && typeof b==='string' && a.length===b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const failure=(status,message)=>Object.assign(new Error(message),{status});
-const PAIR_MS=5*60*1000, RESULT_MS=10*60*1000, ONLINE_MS=15000;
+const PAIR_MS=5*60*1000, RESULT_MS=10*60*1000, ONLINE_MS=15000, IDLE_ONLINE_MS=35000, OBSERVED_WAIT_MS=20000, MAX_WAIT_MS=60000, MAINTENANCE_MS=20000, CLEANUP_MS=3600000;
 
 // A single relay process owns this store. Atomic persistence survives ordinary restarts;
 // horizontal deployment requires a shared transactional store, not multiple JSON writers.
-export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin='https://overdriveps5.dev',now=Date.now,maxConsoles=50000,diagnostics=createDiagnostics('relay',{now})}={}) {
+export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin='https://overdriveps5.dev',now=Date.now,maxConsoles=50000,maxRegistered=Math.max(500000,maxConsoles),cleanup=null,diagnostics=createDiagnostics('relay',{now})}={}) {
   const database=sqliteFile?(asyncWrites?openAsyncStore:openRelayStore)(sqliteFile,{legacyFile:file,now}):null;
   let state={consoles:[],devices:[],commands:[]},storeFailed=false;
   if(database)state=database.state;
@@ -62,6 +62,42 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     const ops=[];for(const item of commands.values())if(item.deviceId===deviceId){commands.remove(item);forgetRead(item);if(durable(item))ops.push({kind:'commands',id:item.consoleId+':'+item.id});}
     return ops;
   };
+  // The last day each console connected, and only the day. One write a console a day, gathered: thousands
+  // of consoles change day in the same minute, each of them a pending write of the store otherwise.
+  const newlySeen=new Set();let seenDay=dayOf(now()),seenSince=database?.seenSince??seenDay,nextCleanup=0;
+  const markSeen=row=>{const today=dayOf(now());if(row.seen>=today)return;row.seen=today;newlySeen.add(row);};
+  async function saveSeen(){
+    const ops=[],today=dayOf(now());
+    if(today!==seenDay){
+      if(Math.abs(today-seenDay)>SEEN_GAP_DAYS){seenSince=today;ops.push({meta:'seen_since',data:String(today)});}
+      seenDay=today;ops.push({meta:'seen_day',data:String(today)});
+    }
+    for(const row of newlySeen)if(credentials.consoles.get(row.hash)===row)ops.push(rowOp('consoles',row));
+    newlySeen.clear();
+    if(database&&ops.length)await save(ops);
+  }
+  // Consoles gone for good leave the database: `cleanup` says after how many days without connecting, with
+  // no linked device and with at least one. Off unless configured. Such a console links again as a new one.
+  async function removeAbsent(){
+    if(!cleanup||now()<nextCleanup)return 0;nextCleanup=now()+CLEANUP_MS;
+    const today=dayOf(now()),gone=new Set(),ops=[];let linked=0;
+    for(const row of state.consoles){
+      const devices=devicesByConsole.get(row.id)?.size||0;
+      if(today-Math.max(row.seen??0,seenSince)<=(devices?cleanup.linkedDays:cleanup.unlinkedDays)||live.has(row.id)&&online(live.get(row.id)))continue;
+      gone.add(row.id);if(devices)linked++;
+      if(gone.size>=5000)break;
+    }
+    if(!gone.size)return 0;
+    for(const row of state.consoles)if(gone.has(row.id)){credentials.consoles.delete(row.hash);newlySeen.delete(row);ops.push({kind:'consoles',id:row.id});}
+    state.consoles=state.consoles.filter(row=>!gone.has(row.id));
+    for(const row of state.devices)if(gone.has(row.consoleId)){credentials.devices.delete(row.hash);ops.push({kind:'devices',id:row.id},...removeCommands(row.id));}
+    state.devices=state.devices.filter(row=>!gone.has(row.consoleId));
+    for(const id of gone){devicesByConsole.delete(id);live.delete(id);readCache.invalidate(id);checkSubscribers(id);}
+    for(const grants of [pairs,claims,approvals])for(const [key,grant] of grants)if(gone.has(grant.consoleId))grants.delete(key);
+    await save(ops);diagnostics.emit('consoles.removed',{count:gone.size,linked});return gone.size;
+  }
+  const maintain=async()=>{if(storeFailed)return 0;await saveSeen();return removeAbsent();};
+  const maintenance=setInterval(()=>{void maintain().catch(()=>{});},MAINTENANCE_MS);maintenance.unref();
   let nextSweep=0;
   const waiters=new Set();
   const waiterGroups=new Map(),waiterCounts=new Map();
@@ -72,7 +108,7 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
       const waiter={deviceId:device.id,consoleId:device.consoleId,id,kind,done:null};
       let finished=false;
       const done=()=>{if(finished)return;finished=true;clearTimeout(timer);signal?.removeEventListener('abort',done);waiters.delete(waiter);const group=waiterGroups.get(device.consoleId);group?.delete(waiter);if(!group?.size)waiterGroups.delete(device.consoleId);const count=(waiterCounts.get(countKey)||1)-1;if(count)waiterCounts.set(countKey,count);else waiterCounts.delete(countKey);resolve();};
-      const timer=setTimeout(done,Math.min(20000,ms));waiter.done=done;waiters.add(waiter);
+      const timer=setTimeout(done,Math.min(MAX_WAIT_MS,ms));waiter.done=done;waiters.add(waiter);
       if(!waiterGroups.has(device.consoleId))waiterGroups.set(device.consoleId,new Set());waiterGroups.get(device.consoleId).add(waiter);waiterCounts.set(countKey,(waiterCounts.get(countKey)||0)+1);
       signal?.addEventListener('abort',done,{once:true});
     });
@@ -164,15 +200,15 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     if(method==='POST' && path==='/api/remote/consoles') {
       rate('register:'+ip,5);
       if(body.protocol!==PROTOCOL)throw failure(409,'Update the console service.');
-      if(state.consoles.length>=maxConsoles)throw failure(503,'The pairing service is full.');
+      if(state.consoles.length>=maxRegistered)throw failure(503,'The pairing service is full.');
       const secret=token(),id=token();
-      const row={id,hash:digest(secret),name:text(body.name,60)?body.name:'My PS5',created:now()};
+      const row={id,hash:digest(secret),name:text(body.name,60)?body.name:'My PS5',created:now(),seen:dayOf(now())};
       state.consoles.push(row);await save([rowOp('consoles',row)]);credentials.consoles.set(row.hash,row);
       audit('console.registered',{consoleId:id,protocol:PROTOCOL});
       return {id,token:secret,protocol:PROTOCOL};
     }
     if(path.startsWith('/api/remote/console/')) {
-      let console;try{console=auth(headers,'consoles');}catch(error){rate('ip:'+ip,300);throw error;}rate(console.id,120);
+      let console;try{console=auth(headers,'consoles');}catch(error){rate('ip:'+ip,300);throw error;}rate(console.id,120);markSeen(console);
       if(method==='POST' && path==='/api/remote/console/exchange') {
         const previous=live.get(console.id);
         let snapshot;
@@ -184,7 +220,7 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
         if(!previouslyOnline)audit('console.online',{consoleId:console.id,reused:!!previous});
         const encodedSnapshot=JSON.stringify(snapshot),revision=digest(encodedSnapshot);
         live.set(console.id,{snapshot,seen:now(),revision,catalogueId:sharedCatalogue.has(body.catalogue)?body.catalogue:null,
-          onlineMs:body.idleWait===true?35000:ONLINE_MS,observedUntil:previous?.observedUntil||0});
+          onlineMs:body.idleWait===true?IDLE_ONLINE_MS:ONLINE_MS,observedUntil:previous?.observedUntil||0});
         if(previous?.snapshot.version!==snapshot.version||!previouslyOnline)readCache.invalidate(console.id);
         if(previous?.revision!==revision||!previouslyOnline)wake(console.id,'state');
         publish(console.id);
@@ -207,22 +243,28 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
         }
         if(changed){trimResults();await save(writes);for(const row of completed){row._writing=false;for(const subscriber of subscribers.get(console.id)||[])if(subscriber.deviceId===row.deviceId)subscriber.send('result',{id:row.id,result:row.result});}wake(console.id,'result');}
         let waited=false,pending=[...commands.group(console.id)].filter(c=>!c.result&&!c.leaderId&&!c._writing);
-        if(!pending.length&&waitMs>0&&!body.results.length){
-          // During an active transfer keep progress at the existing two-second
-          // cadence. Idle consoles can wait without delaying incoming actions.
+        // A phone linked while the console was between two exchanges found nobody to wake.
+        const linked=()=>[...approvals.values()].find(p=>p.consoleId===console.id&&p.device&&devicesFor(console.id).some(d=>d.id===p.device.id));
+        const unannounced=linked();
+        if(!pending.length&&waitMs>0&&!body.results.length&&(!unannounced||unannounced.announced)){
+          // While someone watches, an active transfer keeps its two-second cadence. When nobody does,
+          // the console stays quiet for as long as its version can hold a request open, whatever its
+          // downloads are doing: opening the page wakes it, and so does an incoming action.
           const active=snapshot.jobs.some(job=>!['completed','failed','cancelled','sent','installed','downloaded','file-downloaded','installer-required','extraction-required','extracted'].includes(job.state));
           const observed=(subscribers.get(console.id)?.size||0)>0||(live.get(console.id)?.observedUntil||0)>now();
-          const waitingSince=Date.now();
-          await waitResult({id:console.id,consoleId:console.id},null,active?Math.min(waitMs,body.idleWait===true&&!observed?10000:2000):waitMs,signal,'exchange');
+          const waitingSince=Date.now(),quiet=body.idleWait===true&&!observed,holding=live.get(console.id);
+          if(quiet&&holding){holding.quiet=true;holding.onlineMs=Math.max(IDLE_ONLINE_MS,waitMs+ONLINE_MS);}
+          await waitResult({id:console.id,consoleId:console.id},null,quiet?waitMs:Math.min(waitMs,active?2000:OBSERVED_WAIT_MS),signal,'exchange');
+          if(quiet&&holding){holding.quiet=false;holding.onlineMs=Math.min(holding.onlineMs,IDLE_ONLINE_MS);}
           waited=Date.now()-waitingSince>=900;
           auth(headers,'consoles');sweep();
           const current=live.get(console.id);if(current&&!signal?.aborted)current.seen=now();
           pending=[...commands.group(console.id)].filter(c=>!c.result&&!c.leaderId&&!c._writing);
         }
         const devices=devicesFor(console.id).map(({id,name,created})=>({id,name,created}));
-        const paired=[...approvals.values()].find(p=>p.consoleId===console.id&&p.device&&devices.some(d=>d.id===p.device.id));
+        const paired=linked();if(paired&&!signal?.aborted)paired.announced=true;
         return {commands:pending.slice(0,8).map(c=>({id:c.id,...c.command})),
-          pairing:[],devices,waited,snapshotRevision:revision,catalogueSupported:true,catalogueReady:sharedCatalogue.has(body.catalogue),...(paired?{pairingResult:{code:paired.code,...paired.device}}:{})};
+          pairing:[],devices,waited,snapshotRevision:revision,catalogueSupported:true,...(body.catalogue?{catalogueReady:sharedCatalogue.has(body.catalogue)}:{}),...(paired?{pairingResult:{code:paired.code,...paired.device}}:{})};
       }
       if(method==='POST'&&path==='/api/remote/console/catalogue')return sharedCatalogue.upload(console.id,body);
       if(method==='POST' && path==='/api/remote/console/pair') {
@@ -290,7 +332,11 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
       }
       if(method==='GET' && path==='/api/remote/device/state') {
         let current=live.get(device.consoleId);
-        if(current){if((current.observedUntil||0)<=now())wake(device.consoleId,'exchange');current.observedUntil=now()+15000;}
+        if(current){
+          // A console that was turned off while quiet must not look on for the rest of its long wait:
+          // once someone looks, it has a few seconds to answer.
+          if(current.quiet&&online(current)){current.quiet=false;current.seen=now();current.onlineMs=ONLINE_MS;}
+          if((current.observedUntil||0)<=now())wake(device.consoleId,'exchange');current.observedUntil=now()+15000;}
         const version=()=>((online(current))?'online:':'offline:')+(current?.revision||'');
         if(waitMs>0&&since===version()){
           const remaining=online(current)?Math.max(1,(current.onlineMs||ONLINE_MS)-(now()-current.seen)+1):waitMs;
@@ -349,5 +395,5 @@ export function createRelay({file=null,sqliteFile=null,asyncWrites=false,origin=
     group.add(subscriber);subscriberCount++;subscribers.set(device.consoleId,group);signal?.addEventListener('abort',close,{once:true});
     const initial=deviceState(device.consoleId);published.set(device.consoleId,initial);send('state',initial);return close;
   }
-  return {dispatch,subscribe,drain(){for(const group of subscribers.values())for(const subscriber of [...group]){subscriber.send('reconnect',{});subscriber.close();}for(const waiter of [...waiters])waiter.done();},async close(){clearInterval(onlineTimer);for(const group of subscribers.values())for(const subscriber of [...group])subscriber.close();for(const waiter of [...waiters])waiter.done();await database?.close();},stats:()=>({waiters:waiters.size,subscribers:subscriberCount,readCache:readCache.stats(),sharedCatalogue:sharedCatalogue.stats(),readResults:{entries:readResults.size,bytes:resultBytes},commands:commands.size(),storage:database?.stats?.()})};
+  return {dispatch,subscribe,maintain,drain(){for(const group of subscribers.values())for(const subscriber of [...group]){subscriber.send('reconnect',{});subscriber.close();}for(const waiter of [...waiters])waiter.done();},async close(){clearInterval(onlineTimer);clearInterval(maintenance);if(newlySeen.size&&!storeFailed)await saveSeen().catch(()=>{});for(const group of subscribers.values())for(const subscriber of [...group])subscriber.close();for(const waiter of [...waiters])waiter.done();await database?.close();},stats:()=>({waiters:waiters.size,subscribers:subscriberCount,readCache:readCache.stats(),sharedCatalogue:sharedCatalogue.stats(),readResults:{entries:readResults.size,bytes:resultBytes},commands:commands.size(),storage:database?.stats?.()})};
 }

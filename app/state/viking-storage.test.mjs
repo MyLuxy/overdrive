@@ -38,3 +38,23 @@ test('the Black Ops names of SuperPSX pass the name check, the plus included', (
     for (const link of [encodeURIComponent(name), encodeURIComponent(name).replace('%2B', '+')])
       assert.equal(matchingVikingURL(`https://vik1ngf1le.online/d/Abc123XyZ9/${link}`, name), true, link);
 });
+
+test('a server too busy for the file is asked again, a minute in all, and any other refusal is final', async () => {
+  const storage = 'https://quick-thales.s3.ca-east-tor.io.cloud.ovh.net/key?sig=secret';
+  const served = http(storage);
+  const busy = (times, status = 503) => {
+    let left = times;
+    return {request: async url => url === page ? served.request(url) : left-- > 0
+      ? {ok: false, status, headers: {'content-type': 'application/xml'}, text: async () => '<Error><Code>SlowDown</Code></Error>'} : served.request(url)};
+  };
+  const waits = [], wait = async ms => { waits.push(ms); };
+  const metadata = {filename, expectedBytes: 1024};
+  assert.deepEqual(await validateVikingCapture(busy(3), page, metadata, undefined, wait), {url: page, expectedBytes: 1024});
+  assert.deepEqual(waits.splice(0), [5e3, 10e3, 15e3]);
+  await assert.rejects(validateVikingCapture(busy(9), page, metadata, undefined, wait), /failed validation/);
+  assert.deepEqual(waits.splice(0), [5e3, 10e3, 15e3, 30e3]);
+  await assert.rejects(validateVikingCapture(busy(9, 403), page, metadata, undefined, wait), /failed validation/);
+  assert.deepEqual(waits, []);
+  const signal = {aborted: false};
+  await assert.rejects(validateVikingCapture(busy(9), page, metadata, signal, async () => { signal.aborted = true; }), /cancelled/);
+});

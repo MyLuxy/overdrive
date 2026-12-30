@@ -1,7 +1,7 @@
 // What the screens and the background service ask about the debrid services: which are linked here,
 // and whether one can fetch a release.
 import { Http } from '@ps5-react/core';
-import { DEBRID, createDebridHosts, debridURL } from './debrid-hosts.js';
+import { DEBRID, createDebridHosts, debridURL, leastBytes } from './debrid-hosts.js';
 import { debridMode } from './debrid-mode.js';
 import { services } from './download-services.js';
 
@@ -25,7 +25,7 @@ import { services } from './download-services.js';
       timer = setTimeout(() => resolve(null), WAIT);
     });
     try {
-      const answer = await Promise.race([hosts.check(service, url, release.sizeBytes), late]);
+      const answer = await Promise.race([hosts.check(service, url, leastBytes(release)), late]);
       return answer?.state === "yes" ? service : "";
     } catch {
       return "";

@@ -88,9 +88,22 @@ import { sourceKind, webURL } from './download-sources.js';
       console.log("[browser-capture] the file is served by", webURL(url).host);
     }
   }
-  async function validateVikingCapture(http, url, metadata, signal) {
+  // The storage behind a link answers 503 SlowDown while it is overloaded (issue #248): asked again after
+  // each of these pauses, a minute in all, before the capture fails.
+  var BUSY_PAUSES = [5e3, 10e3, 15e3, 30e3];
+  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function patientProbe(http, url, signal, wait) {
+    for (let attempt = 0; ; attempt++) {
+      const response = await rangeProbe(http, url, signal);
+      if (![429, 503].includes(response.status) || attempt >= BUSY_PAUSES.length) return response;
+      console.log(`[browser-capture] the file's server is busy (HTTP ${response.status}); asking again in ${BUSY_PAUSES[attempt] / 1e3} s`);
+      await wait(BUSY_PAUSES[attempt]);
+      if (signal?.aborted) throw new Error("cancelled");
+    }
+  }
+  async function validateVikingCapture(http, url, metadata, signal, wait = pause) {
     if (!matchingVikingURL(url, metadata.filename)) throw new Error("Captured link does not match the selected file.");
-    const response = await rangeProbe(http, url, signal);
+    const response = await patientProbe(http, url, signal, wait);
     const header = (name) => response.headers?.[name] || "";
     const range = /^bytes 0-0\/(\d+)$/i.exec(header("content-range"));
     const bytes = Number(range?.[1]);

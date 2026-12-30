@@ -63,7 +63,8 @@
 //              unlimited (ABI v17; exempt from setRateLimit)
 //   network.request(url, options)  task ID; queues bounded HTTP text I/O
 //     options: method, body, maxBytes, headers, followRedirects (default true),
-//              compressed (accept a gzipped answer; maxBytes counts it unpacked)
+//              compressed (accept a gzipped answer; maxBytes counts it unpacked),
+//              timeoutSeconds (whole request, 1-120, default 30)
 //     terminal snapshots: status, body, effective url, allowlisted lowercase headers
 //   network.cancel(id)             requests cancellation
 //   network.poll()                 progress/results; consumes terminal snapshots

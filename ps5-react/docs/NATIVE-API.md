@@ -569,7 +569,9 @@ shipped in the app folder, to the payload loader on `127.0.0.1:9021`; a jailbrok
 console without that loader fails with an error naming the port. The snapshot
 carries the console's install `status` (`transferring`, `promoting`,
 `playable`), `written`/`total` bytes and the package's `contentId`; the task
-completes once the title is playable. One install runs at a time. `cancel()`
+completes once the title is playable, or with `status` `accepted` when the console
+took the package but cannot tell when it is done with it (an update to a game that
+was already playable): keep the file then. One install runs at a time. `cancel()`
 stops reporting only: the console finishes an install it accepted. The preview
 fails each request. Fake packages need a kernel setup that accepts them (kstuff);
 package format alone does not establish a firmware compatibility limit.
@@ -839,7 +841,11 @@ libraries visible to the app until it closes.
 
 A page is 1280x720. `move`, `press(down, x, y)`, `scroll(x, y, dx, dy)`, `back`, `reload`, `navigate` and
 `close` drive it. A `download` event names the final address and, in `links`, the ones the click went
-through; a `page` event lists the same for a page that opened. A window the page asks for never opens: `popup` carries its address. Certificates that fail are
+through; a `page` event lists the same for a page that opened. A window the page asks for never opens: `popup` carries its address.
+`open(url, listener, {stayOn: ['example.com']})` keeps the page and its frames on those domains and their
+subdomains (at most 32): any other address is not loaded and arrives as a `popup` too.
+`{holdWindows: true}` gives the page a hidden, empty window
+instead of none, for one that waits for its ad to open. Certificates that fail are
 refused, and cookies last until the app closes. How the engine is driven follows Pegasus DL+
 (GPL-3.0-or-later).
 

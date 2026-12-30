@@ -23,6 +23,16 @@ import { webURL } from './download-sources.js';
     return source?.browserUrl || source?.url || "";
   }
 
+  // The catalog's size of an archive is mostly the installed game's: 130 GB for a 58 GB 7z (Spider-Man
+  // Remastered, 2026-12-30). Only a package's or an image's is the file's own.
+  var SAME_SIZE = /^(?:pkg|fpkg|ffpkg|exfat|ffpfsc?)$/i;
+  var PACKED = 3;
+  /** The least a release's file may weigh, for a service's size limit: over it, the service says so itself. */
+  function leastBytes({ sizeBytes, format }) {
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) return null;
+    return SAME_SIZE.test(format || "") ? sizeBytes : Math.floor(sizeBytes / PACKED);
+  }
+
   function createDebridHosts({ http, now = Date.now }) {
     const lists = {};
     async function list(service, signal) {
@@ -62,4 +72,4 @@ import { webURL } from './download-sources.js';
     return { check };
   }
 
-export { createDebridHosts, DEBRID, DEBRID_NAMES, debridURL };
+export { createDebridHosts, DEBRID, DEBRID_NAMES, debridURL, leastBytes };

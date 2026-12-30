@@ -8,6 +8,11 @@ const { addLink } = await import('./link-download.js');
 const { createCatalogDebridResolver } = await import('./catalog-debrid.js');
 const { createDownloadQueue } = await import('./download-queue.js');
 
+// The console's engine has Date.now() and nothing else of Date (embedded-react's er_runtime.c): these
+// tests run with the same, since Date.parse passed here and broke the list there.
+const now = Date.now.bind(Date);
+globalThis.Date = Object.assign(function Date() { throw new TypeError('Date objects need ER_JS_INTRINSIC_DATE'); }, { now });
+
 // Issue #191: what the player's TorBox account already holds, downloaded from there. The answers
 // follow TorBox's API description (2026-12-27); no account was used.
 const reply = (data, status = 200) => ({ ok: status < 400, status, headers: {}, text: async () => JSON.stringify(status < 400 ? { success: true, data } : { success: false, error: 'DATABASE_ERROR' }) });
@@ -42,6 +47,11 @@ test('a kind that does not answer hides only itself; none answering is an error'
   const one = account([['/usenet/mylist', () => reply(null, 500)], ['/webdl/mylist', () => reply([{ ...done, id: 1, name: 'Web' }])]]);
   assert.deepEqual((await one.client.cloud()).map(item => item.name), ['Web']);
   await assert.rejects(account([['mylist', () => reply(null, 401)]]).client.cloud(), /rejected the API key/);
+});
+
+test('a kind that does not answer is an error when the others are empty', async () => {
+  await assert.rejects(account([['/webdl/mylist', () => reply(null, 500)]]).client.cloud());
+  assert.deepEqual(await account([]).client.cloud(), []);
 });
 
 test('a long account is read page by page, a repeated item once', async () => {

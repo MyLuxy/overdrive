@@ -5,7 +5,7 @@ register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.me
 const {createDownloadQueue} = await import('./download-queue.js');
 const {BrowserRequired} = await import('./download-sources.js');
 const {createPageCapture} = await import('./page-capture.js');
-const {popupAction} = await import('./browser-popups.js');
+const {holdsWindows, popupAction, stayOn} = await import('./browser-popups.js');
 
 const vikingPage = 'https://vikingfile.com/f/Ab01234567';
 const vikingFile = 'https://vikingfile.com/d/Zz98765432/PPSA99900.bin';
@@ -96,4 +96,18 @@ test('a window is captured, asked about or blocked by where it leads', () => {
   assert.equal(popupAction('https://www.datanodes.to/faq', page, 'PPSA99900'), 'ask');
   assert.equal(popupAction(vikingPage, 'https://link-vault.org/x', 'PPSA99900'), 'ask');
   for (const url of ['https://ads.example/win', 'http://datanodes.to/faq', '', 'about:blank']) assert.equal(popupAction(url, page, 'PPSA99900'), 'block');
+});
+
+test('only Buzzheavier keeps its page on the site and its human checks', () => {
+  assert.ok(stayOn('https://buzzheavier.com/abc123def456').includes('buzzheavier.com'));
+  assert.deepEqual(stayOn('https://datavaults.co/abc123def456'), []);
+  assert.ok(stayOn('https://buzzheavier.com/abc123def456').includes('challenges.cloudflare.com'));
+  for (const page of ['https://vikingfile.com/f/Ab01234567', 'https://akirabox.com/abcdefghijkl/file',
+    'https://datanodes.to/abc123def456', 'https://datavaults.co.evil.example/', 'not a url']) assert.deepEqual(stayOn(page), [], page);
+});
+
+test('only DataNodes gets the window its Continue button waits for', () => {
+  for (const page of ['https://datanodes.to/3uulm13u0r60', 'https://datanodes.co/download?f=a']) assert.equal(holdsWindows(page), true, page);
+  for (const page of ['https://vikingfile.com/f/Ab01234567', 'https://akirabox.com/abcdefghijkl/file', 'https://datavaults.co/a',
+    'https://datanodes.to.evil.example/', '']) assert.equal(holdsWindows(page), false, page);
 });

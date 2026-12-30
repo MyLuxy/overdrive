@@ -55,7 +55,7 @@ struct Rect { Point origin; Size size; };
 
 constexpr std::size_t kFrameBytes = std::size_t{web_browser::kWidth} * web_browser::kHeight * 4;
 constexpr const char* kFolder = "/data/ps5-react/" PS5_REACT_TITLE "/browser";
-constexpr std::int64_t kBlankTimeout = 20'000'000, kFrameGap = 30'000;
+constexpr std::int64_t kBlankTimeout = 20'000'000, kFrameGap = 30'000, kHeldFor = 10'000'000;
 // WebKit's own code for a load a policy decision ended, which every captured download is.
 constexpr int kPolicyInterrupted = 102, kFrameLoadInterrupted = 302;
 
@@ -102,6 +102,7 @@ struct Api {
   Ref (*PageConfigurationCreate)();
   void (*PageConfigurationSetContext)(Ref, Ref);
   void (*PageConfigurationSetPreferences)(Ref, Ref);
+  void (*PageConfigurationSetRelatedPage)(Ref, Ref);
   void (*PageConfigurationSetWebsiteDataStore)(Ref, Ref);
   Ref (*ViewCreate)(Ref);
   Ref (*ViewGetPage)(Ref);
@@ -180,6 +181,8 @@ struct PolicyClient { std::int32_t version, pad; const void* info; void* calls[6
 struct UiClient { std::int32_t version, pad; const void* info; void* calls[43]; };
 static_assert(sizeof(UiClient) == 360);
 
+// A window the page believes it opened (Options::hold_windows), closed a little later.
+struct Held { Ref preferences, view, page; std::string address; std::int64_t until; };
 struct Session {
   Ref preferences = nullptr, view = nullptr, page = nullptr;
   std::string address; // opened once the blank page is there
@@ -187,7 +190,9 @@ struct Session {
   bool blank = true, dirty = false, pressed = false, loading = false;
   std::int64_t opened_at = 0, painted_at = 0;
   std::vector<std::string> trail; // addresses navigated to since the last page, newest first
-  unsigned downloads = 0, popups = 0, frames = 0;
+  web_browser::Options options;
+  std::vector<Held> held;
+  unsigned downloads = 0, popups = 0, frames = 0, kept_out = 0, windows = 0;
   std::int64_t slowest_paint = 0, slowest_turn = 0; // what held the app's frame, for the log
 };
 struct Cancel { Ref download; };
@@ -262,13 +267,32 @@ void popup(const std::string& url) {
   emit({.type = "popup", .url = web(url) ? url : ""});
 }
 
+// An address outside the domains the app asked the page to stay on: an ad's redirect or frame.
+bool kept_out(const std::string& url) {
+  if (!session || session->blank || session->options.stay_on.empty() || !web(url)) return false;
+  std::string host = host_of(url);
+  host = host.substr(host.rfind('@') + 1); // npos + 1 is 0
+  host = host.substr(0, host.find(':'));
+  for (char& c : host) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  const auto within = [&host](const std::string& domain) {
+    return host == domain || (host.size() > domain.size() && host.ends_with(domain) && host[host.size() - domain.size() - 1] == '.');
+  };
+  const auto& domains = session->options.stay_on;
+  if (std::any_of(domains.begin(), domains.end(), within)) return false;
+  if (++session->kept_out <= 20) async_log::write("[web-browser] kept out %s", host.c_str());
+  popup(url);
+  return true;
+}
+
 // ---- callbacks ----
 void on_needs_display(Ref, Rect, const void*) { if (session) session->dirty = true; }
 
 void on_action(Ref, Ref action, Ref listener, Ref, const void*) {
   if (Ref request = api.NavigationActionCopyRequest(action)) {
-    remember(take_url(api.URLRequestCopyURL(request)));
+    const std::string url = take_url(api.URLRequestCopyURL(request));
     api.Release(request);
+    if (kept_out(url)) return api.FramePolicyListenerIgnore(listener);
+    remember(url);
   }
   if (api.NavigationActionShouldPerformDownload && api.NavigationActionShouldPerformDownload(action))
     return api.FramePolicyListenerDownload(listener);
@@ -280,7 +304,11 @@ void on_response(Ref, Ref navigation, Ref listener, Ref, const void*) {
   if (response) api.Release(response);
 }
 void on_legacy_action(Ref, Ref, std::uint32_t, std::uint32_t, std::int32_t, Ref, Ref request, Ref listener, Ref, const void*) {
-  if (request) remember(take_url(api.URLRequestCopyURL(request)));
+  if (request) {
+    const std::string url = take_url(api.URLRequestCopyURL(request));
+    if (kept_out(url)) return api.FramePolicyListenerIgnore(listener);
+    remember(url);
+  }
   api.FramePolicyListenerUse(listener);
 }
 void on_legacy_window(Ref, Ref, std::uint32_t, std::uint32_t, std::int32_t, Ref request, Ref, Ref listener, Ref, const void*) {
@@ -290,10 +318,75 @@ void on_legacy_window(Ref, Ref, std::uint32_t, std::uint32_t, std::int32_t, Ref 
 void on_legacy_response(Ref, Ref, Ref response, Ref, bool can_show, Ref listener, Ref, const void*) {
   decide_response(response, can_show, listener);
 }
+// The held window's own loads: only its blank page. An address it is sent to later is a popup's too.
+void on_held_action(Ref page, Ref action, Ref listener, Ref, const void*) {
+  std::string url;
+  if (Ref request = api.NavigationActionCopyRequest(action)) {
+    url = take_url(api.URLRequestCopyURL(request));
+    api.Release(request);
+  }
+  if (url == "about:blank") return api.FramePolicyListenerUse(listener);
+  api.FramePolicyListenerIgnore(listener);
+  if (!session || !web(url)) return;
+  for (auto& window : session->held)
+    if (window.page == page && std::exchange(window.address, url) != url) popup(url);
+}
+void on_held_response(Ref, Ref, Ref listener, Ref, const void*) { api.FramePolicyListenerIgnore(listener); }
+
+void on_challenge(Ref, Ref challenge, const void*);
+
+void close_held(const Held& window) {
+  api.PageSetPageUIClient(window.page, nullptr);
+  api.PageSetPageNavigationClient(window.page, nullptr);
+  api.PageClose(window.page);
+  api.Release(window.view);
+  api.Release(window.preferences);
+}
+// As Pegasus DL+ does: the opener's own process gets a page of its own, never seen and with scripts off.
+Ref hold_window(Ref opener, const std::string& url) {
+  if (!session || !session->options.hold_windows || opener != session->page || session->held.size() >= 2 ||
+      !api.PageConfigurationSetRelatedPage || profile.legacy_policy) return nullptr;
+  Held window{api.PreferencesCreate(), nullptr, nullptr, url, hui::sys::monotonic_us() + kHeldFor};
+  if (!window.preferences) return nullptr;
+  api.PreferencesSetJavaScriptEnabled(window.preferences, false);
+  api.PreferencesSetAcceleratedCompositingEnabled(window.preferences, false);
+  api.PreferencesSetAcceleratedDrawingEnabled(window.preferences, false);
+  api.PreferencesSetCanvasUsesAcceleratedDrawing(window.preferences, false);
+  api.PreferencesSetThreadedScrollingEnabled(window.preferences, false);
+  if (Ref configuration = api.PageConfigurationCreate()) {
+    api.PageConfigurationSetContext(configuration, context);
+    api.PageConfigurationSetWebsiteDataStore(configuration, data_store);
+    api.PageConfigurationSetPreferences(configuration, window.preferences);
+    api.PageConfigurationSetRelatedPage(configuration, opener);
+    window.view = api.ViewCreate(configuration);
+    api.Release(configuration);
+  }
+  if (window.view) window.page = api.ViewGetPage(window.view);
+  if (!window.page) {
+    if (window.view) api.Release(window.view);
+    api.Release(window.preferences);
+    return nullptr;
+  }
+  api.ViewSetSize(window.view, {double(web_browser::kWidth), double(web_browser::kHeight)});
+  api.ViewSetVisible(window.view, false);
+  api.ViewSetActive(window.view, false);
+  api.ViewSetFocus(window.view, false);
+  NavigationClient navigation{};
+  navigation.calls[0] = reinterpret_cast<void*>(on_held_action);
+  navigation.calls[1] = reinterpret_cast<void*>(on_held_response);
+  navigation.calls[14] = reinterpret_cast<void*>(on_challenge);
+  api.PageSetPageNavigationClient(window.page, &navigation);
+  const UiClient ui{}; // a window it asks for in turn never opens
+  api.PageSetPageUIClient(window.page, &ui);
+  session->held.push_back(window);
+  if (++session->windows <= 5) async_log::write("[web-browser] window held for %s", url.empty() ? "a blank page" : host_of(url).c_str());
+  return api.Retain(window.page); // the engine keeps this reference
+}
 // Returning no page keeps a window from opening; the app decides what to do with the address.
-Ref on_new_page(Ref, Ref request, Ref, std::uint32_t, std::int32_t, const void*) {
-  popup(request ? take_url(api.URLRequestCopyURL(request)) : "");
-  return nullptr;
+Ref on_new_page(Ref opener, Ref request, Ref, std::uint32_t, std::int32_t, const void*) {
+  const std::string url = request ? take_url(api.URLRequestCopyURL(request)) : "";
+  popup(url);
+  return hold_window(opener, url);
 }
 Ref on_early_new_page(Ref, Ref, std::uint32_t, std::int32_t, const void*) { return nullptr; }
 
@@ -412,6 +505,7 @@ template <class T> bool find(const WebModuleInfo& module, void (*import)(), T& o
   NEED(PreferencesSetCanvasUsesAcceleratedDrawing); NEED(PreferencesSetThreadedScrollingEnabled);
   NEED(PreferencesSetJavaScriptEnabled); WANT(PreferencesSetJavaScriptCanOpenWindowsAutomatically);
   NEED(PageConfigurationCreate); NEED(PageConfigurationSetContext); NEED(PageConfigurationSetPreferences);
+  WANT(PageConfigurationSetRelatedPage);
   NEED(PageConfigurationSetWebsiteDataStore); NEED(ViewCreate); NEED(ViewGetPage); NEED(ViewSetSize); NEED(ViewSetVisible);
   NEED(ViewSetActive); NEED(ViewSetFocus); NEED(ViewSetViewClient); NEED(PageSetCustomBackingScaleFactor);
   NEED(PageSetPageUIClient); NEED(PageSetPageNavigationClient); WANT(PageSetPagePolicyClient); NEED(PageLoadURL);
@@ -602,6 +696,8 @@ void end_page() {
   if (!session) return;
   flush_cancels();
   if (session->preferences) api.PreferencesSetJavaScriptEnabled(session->preferences, false);
+  for (const Held& window : session->held) close_held(window);
+  session->held.clear();
   if (session->page) {
     api.PageSetPageUIClient(session->page, nullptr);
     api.PageSetPageNavigationClient(session->page, nullptr);
@@ -745,7 +841,7 @@ void started() {
   if (unlink(marker) != 0) async_log::write("[web-browser] start marker not removed, errno=%d", errno);
 }
 
-bool open(const std::string& url, std::string& error) {
+bool open(const std::string& url, const Options& options, std::string& error) {
   if (current.state != "ready") { error = current.detail.empty() ? "the engine is " + current.state : current.detail; return false; }
   if (session) { error = "a page is open already"; return false; }
   for (auto& frame : frames) {
@@ -757,6 +853,7 @@ bool open(const std::string& url, std::string& error) {
   events.clear();
   session = new Session;
   session->address = url;
+  session->options = options;
   async_log::write("[web-browser] opening %s", host_of(url).c_str());
   if (begin(error)) return true;
   async_log::write("[web-browser] could not open: %s", error.c_str());
@@ -866,6 +963,13 @@ void tick() {
     }
     return;
   }
+  // Closed here and not in a callback, which may still be using them.
+  const std::int64_t now = hui::sys::monotonic_us();
+  std::erase_if(session->held, [now](const Held& window) {
+    if (now < window.until) return false;
+    close_held(window);
+    return true;
+  });
   if (session->page) paint();
 }
 
@@ -877,7 +981,7 @@ void stop() {
 #else
 namespace web_browser {
 Status status() { return {}; }
-bool open(const std::string&, std::string& error) { error = "webBrowser is off in app.json"; return false; }
+bool open(const std::string&, const Options&, std::string& error) { error = "webBrowser is off in app.json"; return false; }
 bool showing() { return false; }
 void navigate(const std::string&) {}
 void close() {}

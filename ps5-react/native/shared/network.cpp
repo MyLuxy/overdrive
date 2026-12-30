@@ -1246,7 +1246,9 @@ bool Service::configure(Transfer& t) {
     const std::string range = std::to_string(begin)+"-"+std::to_string(begin+t.length-1);
     set(CURLOPT_RANGE, range.c_str());
   } else if (job.request.destination.empty()) {
-    set(CURLOPT_TIMEOUT, 30L);
+    // A long poll receives nothing until there is news, so silence alone must not end it earlier.
+    set(CURLOPT_TIMEOUT, static_cast<long>(job.request.timeout_seconds));
+    if (job.request.timeout_seconds > 30) set(CURLOPT_LOW_SPEED_TIME, static_cast<long>(job.request.timeout_seconds));
     if (job.request.compressed) set(CURLOPT_ACCEPT_ENCODING, "gzip");
     set(CURLOPT_CUSTOMREQUEST, job.request.method.c_str());
     if (job.request.method == "HEAD") set(CURLOPT_NOBODY, 1L);

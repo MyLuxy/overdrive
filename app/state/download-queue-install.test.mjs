@@ -19,7 +19,7 @@ const RELEASE = {id: 'source-1', filename: 'game.pkg', url: 'https://cdn.example
  * A PKG downloaded in Overdrive and installed from where it lies. `fetched(look)` is how many bytes
  * the console has read of the served link at each look; `refuse` makes the install service say no.
  */
-function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fetched = () => SIZE, probe = 206, idleMs = 0, requests = look => look === 0 ? 1 : 3, hang = false} = {}) {
+function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fetched = () => SIZE, probe = 206, idleMs = 0, requests = look => look === 0 ? 1 : 3, hang = false, end = {}} = {}) {
   const store = new Map();
   const dirs = new Set(['/data', root]);
   const events = [], installs = [], proxied = [], probes = [], logs = [];
@@ -73,7 +73,7 @@ function harness({root = EXT, head = PS5_HEAD, files = true, refuse = false, fet
       setTimeout(() => {
         if (hang) return;
         if (refuse) fail(new Error(`Packages.install ${request.url ?? request.path}: The console refused the package. (0x80B2150F)`));
-        else finish({});
+        else finish(end);
       }, 5);
       return task;
     },
@@ -193,6 +193,23 @@ test('a PKG under /data installs by its path', async () => {
   assert.equal(job.state, 'installed', job.error);
   assert.deepEqual(fixture.installs, [{path: '/data/downloads/files/game.pkg', name: 'Titanfall 2'}]);
   assert.equal(fixture.proxied.length, 0);
+});
+
+test('a PKG the console is still reading stays on the drive', async () => {
+  const kept = harness({root: '/data', end: {status: 'accepted'}}), done = harness({root: '/data', end: {status: 'playable'}});
+  const job = await settled(kept);
+  kept.restore();
+  assert.equal(job.state, 'installed', job.error);
+  assert.ok(!kept.events.some(event => event.startsWith('delete')), kept.events.join('\n'));
+  assert.equal(job.packagesDeleted, undefined);
+  await settled(done);
+  assert.ok(done.events.includes('delete /data/downloads/files/game.pkg'), done.events.join('\n'));
+  // A served package tells by itself when the console has read it all.
+  const served = harness({end: {status: 'accepted'}});
+  await settled(served);
+  assert.ok(served.events.includes(`delete ${PKG}`));
+  served.restore();
+  done.restore();
 });
 
 test('a PKG under /mnt/usb installs by its path', async () => {

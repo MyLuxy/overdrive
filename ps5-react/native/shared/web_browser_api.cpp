@@ -44,7 +44,24 @@ JSValue status(JSContext* ctx, JSValueConst, int, JSValueConst*) {
 JSValue open(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   std::string url, error;
   if (!argc || !address(ctx, argv[0], url)) return JS_ThrowTypeError(ctx, "webBrowser.open: expected an http(s) address");
-  if (!web_browser::open(url, error)) return JS_ThrowPlainError(ctx, "webBrowser.open: %s", error.c_str());
+  web_browser::Options options;
+  options.hold_windows = argc > 2 && JS_ToBool(ctx, argv[2]) > 0;
+  if (argc > 1 && JS_IsArray(argv[1])) {
+    JSValue size = JS_GetPropertyStr(ctx, argv[1], "length");
+    std::uint32_t count = 0;
+    const bool sized = JS_ToUint32(ctx, &count, size) == 0;
+    JS_FreeValue(ctx, size);
+    if (!sized || count > 32) return JS_ThrowTypeError(ctx, "webBrowser.open: expected at most 32 domains");
+    for (std::uint32_t i = 0; i < count; ++i) {
+      JSValue item = JS_GetPropertyUint32(ctx, argv[1], i);
+      const char* domain = JS_IsString(item) ? JS_ToCString(ctx, item) : nullptr;
+      if (domain) options.stay_on.emplace_back(domain);
+      JS_FreeCString(ctx, domain);
+      JS_FreeValue(ctx, item);
+      if (!domain) return JS_ThrowTypeError(ctx, "webBrowser.open: expected domains");
+    }
+  }
+  if (!web_browser::open(url, options, error)) return JS_ThrowPlainError(ctx, "webBrowser.open: %s", error.c_str());
   return JS_UNDEFINED;
 }
 

@@ -2,6 +2,12 @@ import {DatabaseSync} from 'node:sqlite';
 import {existsSync,readFileSync,mkdirSync,chmodSync} from 'node:fs';
 import {dirname} from 'node:path';
 
+export const DAY_MS=86400000;
+export const dayOf=time=>Math.floor(time/DAY_MS);
+// Days nobody recorded (an older relay, a machine turned off, a clock that jumped) say nothing about a
+// console: past this many, everyone counts as seen on the day recording goes on.
+export const SEEN_GAP_DAYS=2;
+
 // One process owns the database. JSON is an import source only, never a second writer.
 export function openRelayStore(file,{legacyFile,now=Date.now}={}) {
   mkdirSync(dirname(file),{recursive:true,mode:0o700});
@@ -11,10 +17,14 @@ export function openRelayStore(file,{legacyFile,now=Date.now}={}) {
   const upsert=db.prepare('INSERT INTO rows VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data');
   const remove=db.prepare('DELETE FROM rows WHERE kind=? AND id=?');
   const encodings=new WeakMap();
-  let stored=new Map(db.prepare('SELECT kind,id,data FROM rows').all().map(row=>[row.kind+':'+row.id,row.data]));
+  // Row by row: a second copy of every console, kept only for save(), stopped the relay from starting
+  // once a few hundred thousand of them had registered.
+  const rows=db.prepare('SELECT kind,id,data FROM rows');
+  let stored=null;
   const state={consoles:[],devices:[],commands:[]};
-  for(const [key,data] of stored){const kind=key.slice(0,key.indexOf(':'));if(!state[kind])throw new Error('Invalid relay database.');state[kind].push(JSON.parse(data));}
+  for(const row of rows.iterate()){if(!state[row.kind])throw new Error('Invalid relay database.');state[row.kind].push(JSON.parse(row.data));}
   function save(value,initialize=false){
+    if(!stored){stored=new Map();for(const row of rows.iterate())stored.set(row.kind+':'+row.id,row.data);}
     const next=new Map();
     for(const kind of Object.keys(state))for(const item of value[kind]){
       // Read requests may safely run again after a restart. Large catalogue DTOs
@@ -42,7 +52,7 @@ export function openRelayStore(file,{legacyFile,now=Date.now}={}) {
   // The marker is committed only after the complete import. Existing JSON is
   // untouched so operators can retain an independent, private rollback backup.
   if(!db.prepare("SELECT value FROM metadata WHERE key='initialized'").get()){
-    if(stored.size)throw new Error('Uninitialized relay database is not empty.');
+    if(Object.values(state).some(list=>list.length))throw new Error('Uninitialized relay database is not empty.');
     if(legacyFile&&existsSync(legacyFile)){
       const previous=JSON.parse(readFileSync(legacyFile,'utf8'));
       if(!['consoles','devices','commands'].every(key=>Array.isArray(previous[key])))throw new Error('Invalid relay import.');
@@ -50,11 +60,18 @@ export function openRelayStore(file,{legacyFile,now=Date.now}={}) {
     }
     save(state,true);
   }
-  return {state,save,apply(ops){
+  // Not in `rows`: a relay from before this refuses a kind it does not know, and a rollback must start.
+  const putMeta=db.prepare('INSERT INTO metadata VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  const meta=key=>{const value=db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value;return value===undefined?null:Number(value);};
+  const today=dayOf(now()),recorded=meta('seen_day');
+  let seenSince=meta('seen_since');
+  if(seenSince===null||recorded===null||today-recorded>SEEN_GAP_DAYS){seenSince=today;putMeta.run('seen_since',String(today));}
+  if(recorded!==today)putMeta.run('seen_day',String(today));
+  return {state,seenSince,save,apply(ops){
     if(!ops.length)return;db.exec('BEGIN IMMEDIATE');
     try{
-      for(const op of ops)op.data===undefined?remove.run(op.kind,op.id):upsert.run(op.kind,op.id,op.data);
-      db.exec('COMMIT');
+      for(const op of ops)op.meta?putMeta.run(op.meta,op.data):op.data===undefined?remove.run(op.kind,op.id):upsert.run(op.kind,op.id,op.data);
+      db.exec('COMMIT');stored=null;
     }catch(error){db.exec('ROLLBACK');throw error;}
   },close:()=>db.close()};
 }

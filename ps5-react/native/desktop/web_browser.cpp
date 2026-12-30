@@ -6,7 +6,7 @@
 // The page is drawn by the console's WebKit, which the preview does not have.
 namespace web_browser {
 Status status() { return {}; }
-bool open(const std::string&, std::string& error) {
+bool open(const std::string&, const Options&, std::string& error) {
   error = "WebBrowser requires a PS5";
   return false;
 }

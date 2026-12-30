@@ -34,8 +34,8 @@ test('code-only relay pairing updates the running service and preserves a second
   }
   bridge.start();
   try{
-    await until(()=>wake);
-    const first=await bridge.pair();await connect(first,'Phone');
+    // The code starts the connection: before it, a console without a device keeps none.
+    const first=await bridge.pair();await until(()=>wake);await connect(first,'Phone');
     assert.equal(bridge.snapshot().linked,true);assert.equal(bridge.snapshot().code,null);
     assert.deepEqual(values.get('paired-device'),{linked:true,name:'Phone'});
     const second=await bridge.pair();await cycle();

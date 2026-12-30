@@ -11,7 +11,7 @@ import {vikingAccount} from '../../app/state/viking-account.js';
 import {VERSION} from '../../app/version.js';
 import {formats as formatIndex} from '../../app/data/formats.js';
 import {pausedSource} from '../../app/state/paused-hosts.js';
-import {asksWhere,preferredRelease} from '../../app/game/sources.js';
+import {asksWhere,orderedReleases,preferredRelease} from '../../app/game/sources.js';
 import {pkgMode,setPkgMode} from '../../app/state/pkg-mode.js';
 import {setDebridMode} from '../../app/state/debrid-mode.js';
 import {activeMode,debridFor,linkedDebrid} from '../../app/state/debrid.js';
@@ -45,7 +45,7 @@ const debrid={linked:()=>linkedDebrid()[0]||'',mode:()=>activeMode(),setMode:set
   serviceFor:debridFor};
 const dispatcher=createDispatcher({queue,listGames:()=>filterGames({filters:NO_FILTERS,query:'',wishlist:[]}),getGame,editionsOf,
   storageRoots,freeBytes,driveName,diskUsage:root=>FileSystem.diskUsage(root),formatsOf:game=>formatIndex[game.id]||[],
-  availableReleases:game=>game.releases.filter(release=>!pausedSource(release)),recommended:preferredRelease,asksWhere,pkgMode,setPkgMode,debrid,debridMode:()=>activeMode(),version:VERSION,journal});
+  availableReleases:game=>orderedReleases(game.releases.filter(release=>!pausedSource(release))),recommended:preferredRelease,asksWhere,pkgMode,setPkgMode,debrid,debridMode:()=>activeMode(),version:VERSION,journal});
 const settings=store.get('settings')||{enabled:false,origin:'https://overdriveps5.dev'};
 if(globalThis.__overdriveStandalone===true){settings.enabled=true;store.set('settings',settings);}
 const bridge=createBridge({http:Http,store,dispatcher,origin:settings.origin});
@@ -55,8 +55,10 @@ if(globalThis.__overdriveStandalone===true) {
   // place on the console's browser using a short-lived, pairing-only grant.
   void (async()=>{
     for(let i=0;i<30;i++){
-      if(bridge.snapshot().connected){
-        try{const code=await bridge.pair();Linking.openURL(code.approvalUrl);diagnostics.emit('approval.browser_opened');}catch(error){diagnostics.error('approval.browser_failed',error);}
+      // The code itself starts the connection: a console without a linked device keeps none.
+      let code=null;try{code=await bridge.pair();}catch(error){diagnostics.error('approval.pair_failed',error);}
+      if(code){
+        try{Linking.openURL(code.approvalUrl);diagnostics.emit('approval.browser_opened');}catch(error){diagnostics.error('approval.browser_failed',error);}
         return;
       }
       await new Promise(resolve=>setTimeout(resolve,2000));

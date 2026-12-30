@@ -19,6 +19,7 @@ export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game
       cover:getGame(j.gameId)?.art?.cover,format:j.artifact?.format||j.release?.format,provider:j.release?.provider,root:j.root,
       written:j.written||j.progress?.written||0,total:j.total||j.progress?.total||0,
       speed:j.bytesPerSecond||j.progress?.bytesPerSecond||0,
+      ...(j.preparing&&['resolving','connecting'].includes(j.state)?{preparing:{service:j.preparing.service,percent:j.preparing.progress*100}}:{}),
       needsBrowser:j.state==='awaiting-browser',captureState:j.captureState,streamed:j.state==='installed'&&j.streamed===true,link:linkOf(j),
       needsConfirmation:j.captureState==='confirm',capturedFile:j.captureFile}))});
   async function execute(value) {
@@ -84,17 +85,20 @@ export function createDispatcher({queue,listGames,getGame,editionsOf=game=>[game
     await queue[fn](a.id,...method==='downloads.confirmCapturedFile'?[a.accepted]:method==='downloads.continueWithURL'?[a.url]:[]);
     return {ok:true};
   }
+  // Reading a page changes nothing, so asking twice is harmless: only actions are journalled. Every record
+  // is a synced rewrite of the whole journal, on the drive a download may be keeping busy.
+  const reads=new Set(['catalog.home','catalog.list','catalog.game','downloads.debrid']);
   async function dispatch(value) {
-    const started=Date.now(),fields={commandId:value.id,method:value.method};
+    const started=Date.now(),fields={commandId:value.id,method:value.method},record=(...entry)=>{if(!reads.has(value.method))journal.set(...entry);};
     const previous=journal.get(value.id);
     if(previous){diagnostics.emit('command.replayed',{...fields,duplicate:true,ok:previous.state==='done'});return previous.state==='done'?previous.result:{id:value.id,ok:false,error:'A previous attempt was interrupted. Check Downloads before trying again.'};}
     diagnostics.emit('command.started',fields);
     // Persist before executing so redelivery after a lost response never repeats a destructive action.
-    journal.set(value.id,{state:'started'});
+    record(value.id,{state:'started'});
     let result;
     try{result={id:value.id,ok:true,value:await execute(value)};}
     catch(error){diagnostics.error('command.failed',error,fields);result={id:value.id,ok:false,error:'The console could not complete this action. Refresh Downloads and try again.'};}
-    journal.set(value.id,{state:'done',result});diagnostics.emit('command.complete',{...fields,ok:result.ok,durationMs:Date.now()-started});return result;
+    record(value.id,{state:'done',result});diagnostics.emit('command.complete',{...fields,ok:result.ok,durationMs:Date.now()-started});return result;
   }
   return {snapshot,dispatch,catalogueManifest(){const rows=catalogueListing(listGames(),formatsOf);return {rows,revision:catalogueDigest(JSON.stringify(rows))};}};
 }

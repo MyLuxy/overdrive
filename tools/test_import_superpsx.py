@@ -130,6 +130,17 @@ class ImportPasswordTest(unittest.TestCase):
         self.assertEqual(plan["records"]["CUSA00001"][0]["archivePassword"], "Keep Case [42]!")
         self.assertEqual(plan["passwordConflicts"], [])
 
+    def test_the_closed_viking_address_is_written_as_the_main_one(self):
+        main = URL.replace("vik1ngfile.site", "vikingfile.com")
+        with patch.dict(globals(), URL=main.replace("vikingfile.com", "vik1ngfile.site")):
+            row = self.plan(version_card())["records"]["CUSA00001"][0]
+        self.assertEqual((row["url"], row["browserUrl"]), (main, main))
+
+    def test_a_file_found_gone_does_not_come_back(self):
+        with patch.object(spx, "vikingfile_dead", return_value={spx.file_id(URL)}):
+            plan = self.plan(version_card())
+        self.assertEqual((plan["records"], plan["skipped"]["dead"]), ({}, 1))
+
     def test_existing_verified_alternative_is_preserved(self):
         previous = [{"source": "superpsx", "url": URL, "archivePassword": "ByAlvRo"}]
         plan = self.plan(version_card(password="hako or ByAlvRo"), previous)

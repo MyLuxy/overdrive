@@ -33,8 +33,15 @@ struct Event {
 };
 
 Status status();
-// Opens the one page; false with `error` when the engine is not ready or a page is open.
-bool open(const std::string& url, std::string& error);
+// Opens the one page; false with `error` when the engine is not ready or a page is open. With `stay_on`,
+// the page and its frames only load those domains and their subdomains: any other address is not loaded
+// and arrives as a "popup" event. With `hold_windows` a window the page opens is given to it hidden, without scripts and
+// without its address being loaded: a page that waits for its ad to open goes on.
+struct Options {
+  std::vector<std::string> stay_on{};
+  bool hold_windows = false;
+};
+bool open(const std::string& url, const Options& options, std::string& error);
 bool showing(); // a page is open
 void navigate(const std::string& url);
 void close();

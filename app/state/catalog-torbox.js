@@ -1,6 +1,7 @@
 // Automatically prepare supported catalog hosts through the user's saved TorBox
 // account. A failed/offline service leaves the original source available.
 import { createTorbox } from './torbox.js';
+import { leastBytes } from './debrid-hosts.js';
 import { webURL } from './download-sources.js';
 
 const HOSTERS = 'https://api.torbox.app/v1/api/webdl/hosters';
@@ -67,7 +68,7 @@ function createCatalogTorboxResolver({ http, getKey, fallback, now = Date.now,
       log('[torbox-auto] Host list unavailable; using the original source');
       return fallback.resolve(release, context);
     }
-    const limitBytes = overLinkLimit(entry, release.sizeBytes);
+    const limitBytes = overLinkLimit(entry, leastBytes(release));
     if (limitBytes) {
       log(`[torbox-auto] ${host} links are limited to ${limitBytes} bytes at TorBox and this file is ${release.sizeBytes}; using the original source`);
       return skipped(release, context, { reason: 'size', host, limitBytes });

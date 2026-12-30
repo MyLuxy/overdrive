@@ -686,12 +686,16 @@ export const WebBrowser = Object.freeze({
    * @param {string} url
    * @param {(event: {type: 'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed',
    *   url: string, links: string[], filename: string, mime: string, image: string, error: string}) => void} listener
+   * @param {{stayOn?: string[], holdWindows?: boolean}} [options] `stayOn`: the only domains the page and its frames may load;
+   *   any other address arrives as a `popup` event instead. `holdWindows`: a window the page opens is
+   *   given to it hidden and empty instead of refused, for a page that waits for its ad to open.
    */
-  open(url, listener) {
+  open(url, listener, {stayOn, holdWindows} = {}) {
     if (typeof listener !== 'function') throw new TypeError('WebBrowser.open: expected a function');
     const browser = host().webBrowser;
     if (!browser) throw new Error('WebBrowser.open: this host has no web browser');
-    browser.open(url);
+    if (stayOn?.length || holdWindows) browser.open(url, stayOn ?? [], Boolean(holdWindows));
+    else browser.open(url);
     webPage = listener;
     stopWebPolling ??= onFrameUnbatched(pollWebPage);
     const own = action => (...values) => { if (webPage === listener) action(...values); };

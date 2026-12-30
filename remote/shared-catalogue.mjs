@@ -1,7 +1,7 @@
 import {platformsOf} from './catalogue.js';
 import {createHash} from 'node:crypto';
 import {catalogueRow} from './catalogue-manifest.js';
-import {catalogueHome,gameCard,fold} from './catalogue.js';
+import {homeReader,gameCard,fold} from './catalogue.js';
 import {createReadCache} from './read-cache.mjs';
 
 const fail=message=>Object.assign(new Error(message),{status:400});
@@ -15,7 +15,7 @@ function listingReader(rows){
     return {total:matched.length,games:matched.slice(args.offset||0,(args.offset||0)+40).map(gameCard)};
   };
 }
-export function createSharedCatalogue({now=Date.now,maxBytes=16*1024*1024,maxPacks=4}={}){
+export function createSharedCatalogue({now=Date.now,maxBytes=24*1024*1024,maxPacks=8}={}){
   const packs=new Map(),uploads=new Map(),cache=createReadCache({now,ttl:300000,maxEntries:128,maxBytes:2*1024*1024});let bytes=0;
   const valid=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
   return {
@@ -50,8 +50,10 @@ export function createSharedCatalogue({now=Date.now,maxBytes=16*1024*1024,maxPac
     },
     read(id,command){
       const pack=packs.get(id);if(!pack||!['catalog.home','catalog.list'].includes(command.method))return;
+      // Never kept: every visit draws other games, from lists sorted once.
+      if(command.method==='catalog.home')return {ok:true,value:(pack.home??=homeReader(pack.rows))()};
       let result=cache.get(id,'public',command);if(result)return result;
-      const value=command.method==='catalog.home'?catalogueHome(pack.rows):pack.page(command.args);
+      const value=pack.page(command.args);
       result={ok:true,value};cache.set(id,'public',command,result);return result;
     },
     stats:()=>({packs:packs.size,bytes,uploads:uploads.size,queryCache:cache.stats()})

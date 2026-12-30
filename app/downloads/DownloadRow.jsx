@@ -9,7 +9,7 @@ import { RowProgress, ROW } from './RowProgress.jsx';
 import { StatsStrip } from './StatsStrip.jsx';
 import { PANEL_KEY } from './SummaryPanel.jsx';
 import { STALE_PARTIAL, cause, explainError } from './errors.js';
-import { WAITING, clearAction, clientOf, shownState, stateLabel, waitNote } from './labels.js';
+import { WAITING, clearAction, clientOf, preparingLabel, preparingOf, shownState, stateLabel, waitNote } from './labels.js';
 import { shapeOf } from './useQueue.js';
 import { isOverdriveCdn } from '../game/sources.js';
 import { focusEnd, useLocale, useT } from '../i18n/index.js';
@@ -103,6 +103,7 @@ import { Text, View } from '@ps5-react/core';
     const t2 = useT();
     const { state, release } = job2;
     const shown = shownState(job2);
+    const preparing = preparingOf(job2);
     const complete = COMPLETE.includes(state);
     const openGame = () => onOpenGame(job2);
     const main = primary(job2, (name) => run(job2, name), openGame);
@@ -120,7 +121,7 @@ import { Text, View } from '@ps5-react/core';
     const problem = job2.error && explainError(job2.error, Boolean(release.parts));
     // The files' own title id differs from the game chosen: said before anything else but an error.
     const mismatch = job2.titleMismatch ? t2("downloads.titleMismatch", { found: job2.titleMismatch, expected: job2.titleId }) : "";
-    const note = problem ? problem.action ? t2("downloads.problem", { title: problem.title, action: problem.action }) : problem.title : waitNote(job2, t2) || mismatch || (state === "downloaded" ? job2.message || t2("downloads.installHint") : state === "extracted" || job2.streamed ? job2.message || "" : "");
+    const note = problem ? problem.action ? t2("downloads.problem", { title: problem.title, action: problem.action }) : problem.title : waitNote(job2, t2) || (preparing ? t2("downloads.preparing", { service: preparing.service }) : "") || mismatch || (state === "downloaded" ? job2.message || t2("downloads.installHint") : state === "extracted" || job2.streamed ? job2.message || "" : "");
     const cdn = isOverdriveCdn(release.provider);
     return /* @__PURE__ */ (0, jsxs)(View, { style: cdn ? { position: "relative", borderRadius: 18, backgroundColor: "#17171a" } : { overflow: "hidden", borderRadius: 18, borderWidth: 2, borderColor: "#2a2a2f", backgroundColor: "#17171a" }, children: [
       cdn ? /* @__PURE__ */ (0, jsx)(CdnAura, { radius: 12, width: 904 }) : null,
@@ -138,7 +139,8 @@ import { Text, View } from '@ps5-react/core';
             RowProgress,
             {
               id: job2.id,
-              label: stateLabel(shown),
+              label: preparing ? preparingLabel(preparing, t2) : stateLabel(shown),
+              prepared: preparing?.progress,
               moving: BUSY.includes(state) && state !== "pausing",
               // An extraction past its size estimate has no total left to fill: the label shimmers instead.
               waiting: WAITING.includes(shown) || (shown === "extracting" && !job2.total),

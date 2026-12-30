@@ -29,3 +29,13 @@ private database snapshot and start the new writer before releasing the gate.
 Restore direct routing, signal SIGUSR2 to the temporary handoff to close its
 upgrades, and drain remaining requests before stopping it. Never replay POSTs.
 Keep the handoff within existing client deadlines and retain an automatic rollback.
+
+## Consoles that no longer connect
+
+The relay keeps the last day (only the day) each console connected, written once a day per console. To see
+how many a cleanup would remove, beside the running relay: `node store-admin.mjs absent <sqlite>`.
+
+`OVERDRIVE_RELAY_CLEANUP_DAYS=30,60` removes a console after 30 days without connecting when no device is
+linked to it, and after 60 when at least one is; without the variable nothing is removed. Set it only when
+nearly every console runs 1.2.1 or later: earlier versions cannot register again. Consoles from before the
+recording count from the day it started, and so does everyone after more than two days nobody recorded.

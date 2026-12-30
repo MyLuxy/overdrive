@@ -5,7 +5,9 @@ import { t } from '../i18n/core.js';
 
   // "partial download" is the queue's own wording for a partial it adopted from an earlier session
   // (issue #111): its Retry is the one that deletes it and starts over.
-  var STALE_PARTIAL = /partial (?:file|download)|checkpoint/i;
+  // Not curl's "Transferred a partial file", nor a tail the server did not send again: there the connection
+  // was cut and the partial is sound, and starting over would delete it (seen by CharbelMahfouz, PR #245).
+  var STALE_PARTIAL = /^(?!.*(?:transferred a|re-read the) partial file).*(?:partial (?:file|download)|checkpoint)/i;
   var TASK = /^\w+\.\w+ \/.*?: /;
   var cause = (message) => message.replace(TASK, "");
   var INCOMPLETE_PART = /Volume (\d+) of \d+ looks incomplete/;
@@ -45,7 +47,7 @@ import { t } from '../i18n/core.js';
     [/storage (disconnected|changed|identity)|reconnect|original storage root/i, "driveDisconnected", "reconnect"],
     [/HTTP (404|410|403|401)\b/, "linkGone", "otherSource"],
     [/HTTP (429|5\d\d)\b/, "serverBusy", "retryLater"],
-    [/resolve|connect|timeout|timed out|unreachable|receiving data|SSL|network/i, "noConnection", "checkConnection"],
+    [/resolve|connect|timeout|timed out|unreachable|receiving data|SSL|network|transferred a partial file|re-read the partial file/i, "noConnection", "checkConnection"],
     [/SHA|hash|verification|mismatch|changed the resource|truncated/i, "damaged", "restartFromZero"]
   ];
   var PLAIN = /ShadowMount|from another source holds this name/;

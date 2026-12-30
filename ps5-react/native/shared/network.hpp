@@ -25,6 +25,8 @@ struct Request {
   bool follow_redirects = true, reject_html = false;
   // A page or JSON answer may come gzipped; never a file or a byte range.
   bool compressed = false;
+  // Whole time a bounded request may take, connecting included.
+  std::uint64_t timeout_seconds = 30;
   // Exempt from set_rate_limit (an app's own update).
   bool unlimited = false;
 };

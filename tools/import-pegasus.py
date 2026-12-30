@@ -5,7 +5,7 @@
     python -P tools/import-pegasus.py import [--cache <dir>] [--new] [--write] [--force] [--report <file>]
 
 Pegasus (https://pegasus-dl.dev) publishes open catalogs, listed at /api/catalogs: DLPSGame, Pippo,
-PFS and ZER0GAME, each a JSON feed of packages {titleId, title, version, category, sizeBytes,
+PFS (GFS), ZER0GAME, SuperPSX's PS5 games and Padrino, each a JSON feed of packages {titleId, title, version, category, sizeBytes,
 originalPosterUrl, description, downloadLinks: [{name, url}]}. The catalog's pegasus-0..3 records
 come from older copies of them (pegasus-1 is Pippo's, pegasus-2 PFS's, pegasus-3 ZER0GAME's); they
 are left as they are.
@@ -15,13 +15,15 @@ site is slow, so a feed has minutes to arrive, and one that arrives cut or broke
 good copy.
 
 import reads only the cache. It keeps the links on hosts the app downloads from (VikingFile,
-FileKeeper, DataNodes, AkiraBox), leaves out DLC, the parts of multi-part sets ("... part 2") and
+FileKeeper, DataNodes, AkiraBox, Buzzheavier, Rootz), leaves out DLC, the parts of multi-part sets ("... part 2") and
 links whose file the catalog already has (the same file on its host, whatever the URL's spelling),
 and writes the rest as release records tagged source "pegasus-<feed>". A package goes to the catalog
 game with its title id, or, for another region's, to the one game of the same title and platform, or
 of the same title but for its edition's words ("Persona 5 Royal" is "Persona 5 Royal Ultimate
 Edition"); --new adds the games the catalog lacks, and the other platform's edition of a catalog game
-as its twin (tools/catalog_editions.py), never as a second game. Every run rebuilds the "pegasus-<feed>" records from the
+as its twin (tools/catalog_editions.py), never as a second game. A package whose title plainly names
+another game than its title id's is left out, since either can be the wrong one, but for the pairs in
+MOVED and SAME_GAME, which were checked by hand; the run prints the ones it left out. Every run rebuilds the "pegasus-<feed>" records from the
 cache, so a link gone upstream goes here too, and keeps the other sources' records byte for byte. A
 run that would take away more than 5% of them stops unless --force: a feed that shrank by mistake
 must not empty the catalog. Without --write it only prints, and --report saves, what it would change.
@@ -49,7 +51,29 @@ SITE = "https://pegasus-dl.dev"
 UA = "Mozilla/5.0 (catalog tool)"
 PREFIX = "pegasus-"
 # The feeds this tool reads; pegasus-0..3, the catalog's older Pegasus sources, are not among them.
-FEEDS = ("dlps", "pippo", "pfs", "zer0")
+FEEDS = ("dlps", "pippo", "pfs", "zer0", "superpsx", "padrino-store")
+# (title id, edition_key of the package's title): the catalog game it belongs to. PPSA01649 is the one app
+# Modern Warfare 3 and 4 are both played from; the others are packages listed under another game's id.
+MOVED = {
+    ("PPSA01649", "callofdutymodernwarfare3"): "PPSA24263",
+    ("PPSA02100", "banishersghostsofneweden"): "PPSA10053",
+    ("PPSA03463", "laikaagedthroughblood"): "PPSA17775",
+    ("PPSA24662", "nosleepforkanamedatefromaithesomniumfiles"): "PPSA22652",
+    ("PPSA28420", "suicidesquadkillthejusticeleague"): "PPSA02182",
+    ("PPSA33627", "toystoryretrorounduptoystory3doublepack"): "PPSA33626",
+    ("PPSA36543", "poppyplaytimechapter4"): "PPSA25063",
+}
+SHARED_APP = "PPSA01649"
+# Title ids whose packages write the catalog game's title another way (a translation, a year, a bundle of
+# it): the same game, whatever names_another says.
+SAME_GAME = {
+    "PPSA01317", "PPSA01903", "PPSA02154", "PPSA02633", "PPSA03073", "PPSA03150", "PPSA03524", "PPSA03527",
+    "PPSA03530", "PPSA04334", "PPSA04451", "PPSA04452", "PPSA04734", "PPSA05143", "PPSA06406", "PPSA06699",
+    "PPSA08668", "PPSA10662", "PPSA14363", "PPSA14396", "PPSA14404", "PPSA15209", "PPSA15319", "PPSA16535",
+    "PPSA17350", "PPSA17952", "PPSA17995", "PPSA18154", "PPSA19411", "PPSA19936", "PPSA20955", "PPSA21004",
+    "PPSA21185", "PPSA22606", "PPSA24560", "PPSA24662", "PPSA25646", "PPSA26575", "PPSA26893", "PPSA29264", "PPSA29714",
+    "PPSA31333", "PPSA31334", "PPSA34356", "PPSA38464", "PPSA99903",
+}
 BRAKE = 0.05
 
 # provider, flow, catalog "providers" key: as import-pippo.py and import-superpsx.py write them.
@@ -62,20 +86,44 @@ HOSTS = {
     "datanodes.co": ("DataNodes", "datanodes", "datanodes"),
     "akirabox.com": ("AkiraBox", "akirabox", "akirabox"),
     "akirabox.to": ("AkiraBox", "akirabox", "akirabox"),
+    "buzzheavier.com": ("Buzzheavier", "buzzheavier", "buzzheavier"),
+    "rootz.so": ("Rootz", "rootz", "rootz.so"),
 }
 FILE_IDS = (
     (("vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"), re.compile(r"^/[fd]/([A-Za-z0-9]+)")),
     (("filekeeper.net", "datanodes.to", "datanodes.co"), re.compile(r"^/([a-z0-9]{12})")),
     (("akirabox.com", "akirabox.to"), re.compile(r"^/([A-Za-z0-9]+)")),
+    (("buzzheavier.com",), re.compile(r"^/(?:d/)?([a-z0-9]{12})")),
+    (("rootz.so",), re.compile(r"^/d/([A-Za-z0-9]+)")),
 )
 TITLE_ID = re.compile(r"^(?:CUSA|PPSA)\d{5}$")
 REGIONS = ("USA", "EUR", "JPN", "ASIA", "HK", "KOR")
 RAW_COVER = "%s?w=440&thumb=false"
 # "USA 4.xx Base - Akirabox part 2", "FPKG · Akirabox - pt.3".
 PART = re.compile(r"\b(?:part|pt\.?)\s*\d+\b", re.I)
+# SuperPSX's and Padrino's names, read more closely than the older feeds': SuperPSX's fixes, backports and
+# original files are only files to copy over a game, whose own are "Game ..." or "File ..."; "Base RAR #2"
+# is a part; and "DLCs Merged" is the game with its DLC, words the app would take for an add-on.
+CLOSELY = ("superpsx", "padrino-store")
+VARIANT = re.compile(r"^\s*version\s*\d+\s*-\s*", re.I)
+MERGED = re.compile(r"\s*·\s*(?:\+\s*)?DLCs?(?:\s+(?:merged|deluxe edition))?(?=\s*(?:·|-|$))|\s*\[ALLDLC\]|\s*\((?:bundle DLCs|DLC deluxe edition)\)|\s*\+\s*DLC\b", re.I)
+
+
+def full_game(slug, name):
+    """The link's name without the words the app would misread, or None when it is not a whole game."""
+    if slug not in CLOSELY:
+        return name
+    name = VARIANT.sub("", name)
+    if slug == "superpsx" and not re.match(r"(?:game|file)\b", name, re.I):
+        return None
+    if re.search(r"#\s*\d", name):
+        return None
+    name = MERGED.sub("", name)
+    return None if re.search(r"\bDLCs?\b", name, re.I) else name
+
 # The label's host suffix, as the app reads it (app/game/sources.js:19 strips a suffix that starts
 # with the provider's first four letters): "AKIA (exFAT)" would stay in the edition it shows.
-SUFFIX = {"VikingFile": "Vikingfile", "AkiraBox": "AkiraBox", "DataNodes": "DataNodes", "filekeeper.net": "FileKeeper"}
+SUFFIX = {"VikingFile": "Vikingfile", "AkiraBox": "AkiraBox", "DataNodes": "DataNodes", "filekeeper.net": "FileKeeper", "Buzzheavier": "Buzzheavier", "Rootz": "Rootz"}
 
 
 # --- Fetch ----------------------------------------------------------------------
@@ -124,6 +172,9 @@ PROVIDERS = re.compile(r'"providers": \[[^\]]*\]')
 
 # FileKeeper files found deleted by tools/filekeeper-links.py, as file_id writes them.
 FILEKEEPER_DEAD = os.path.join(ROOT, "tools", "filekeeper-dead.json")
+VIKINGFILE_DEAD = os.path.join(ROOT, "tools", "vikingfile-dead.json")
+# Rootz files that are gone, or by their own name not a whole game: backport files, DLC, parts (2026-12-30).
+ROOTZ_LEFT_OUT = os.path.join(ROOT, "tools", "rootz-left-out.json")
 
 
 def is_filekeeper(url):
@@ -136,6 +187,28 @@ def filekeeper_dead():
         return set()
     with open(FILEKEEPER_DEAD, encoding="utf-8") as handle:
         return {"filekeeper.net:" + code for code in json.load(handle)}
+
+
+def vikingfile_dead():
+    """VikingFile files found gone by tools/vikingfile-links.py, as file_id writes them."""
+    if not os.path.exists(VIKINGFILE_DEAD):
+        return set()
+    with open(VIKINGFILE_DEAD, encoding="utf-8") as handle:
+        return {"vikingfile.com:" + code for code in json.load(handle)}
+
+
+def left_out():
+    """Files read by hand that are not a whole game (backport files, one volume, another id), as file_id writes them."""
+    with open(os.path.join(ROOT, "tools", "left-out.json"), encoding="utf-8") as handle:
+        return set(json.load(handle))
+
+
+def rootz_dead():
+    """Rootz files gone or not a whole game, as file_id writes them."""
+    if not os.path.exists(ROOTZ_LEFT_OUT):
+        return set()
+    with open(ROOTZ_LEFT_OUT, encoding="utf-8") as handle:
+        return {"rootz.so:" + code for code in json.load(handle)}
 
 
 def title_key(title):
@@ -153,10 +226,10 @@ def catalog_games():
         match = LINE.match(line)
         if not match:
             continue
-        title = json.loads('"%s"' % re.sub(r"\\(?![\x22\\/bfnrtu])", "", match.group(2)))
+        title = json.loads('"%s"' % re.sub(r"\\(?![\x22\\/bfnrtu])", "", re.sub(r"\\x([0-9A-Fa-f]{2})", r"\\u00\1", match.group(2))))
         providers = [item.strip().strip('"') for item in match.group(4).split(",") if item.strip()]
         games[match.group(1)] = {"title": title, "platform": match.group(3), "providers": providers, "index": index,
-                                 "ours": bool(re.search(r'"source": "%s[a-z0-9]+" \},?$' % PREFIX, line.rstrip()))}
+                                 "ours": bool(re.search(r'"source": "%s[a-z0-9-]+" \},?$' % PREFIX, line.rstrip()))}
     return games, lines
 
 
@@ -174,6 +247,12 @@ def ours(record):
 
 
 # --- Import ---------------------------------------------------------------------
+
+
+def live_address(url):
+    """The first address of a link that holds two, and VikingFile's main one: vik1ngfile.site no longer exists (2026-12-29)."""
+    url = re.split(r"\s+(?=https?://)", url.strip())[0]
+    return re.sub(r"^https?://(?:www\.)?vik1ngfile\.site/", "https://vikingfile.com/", url, flags=re.I)
 
 
 def host_of(url):
@@ -273,7 +352,7 @@ def build_plan(args):
         by_title.setdefault((game["platform"], title_key(game["title"])), []).append(game_id)
         by_edition.setdefault((game["platform"], edition_key(game["title"])), []).append(game_id)
     releases = read_releases()
-    seen, dead = known_files(releases), filekeeper_dead()
+    seen, dead, viking_dead = known_files(releases), filekeeper_dead(), vikingfile_dead() | rootz_dead() | left_out()
     passwords = {}
     for rows in releases.values():
         for row in rows:
@@ -282,7 +361,7 @@ def build_plan(args):
                 for field in ("url", "browserUrl"):
                     if row.get(field):
                         passwords.setdefault(file_id(row[field]), set()).add(password)
-    records, new_games, feeds, skipped = {}, {}, {}, {}
+    records, new_games, feeds, skipped, conflicts = {}, {}, {}, {}, []
     skip = lambda why: skipped.__setitem__(why, skipped.get(why, 0) + 1)
     for slug in FEEDS:
         path = os.path.join(args.cache, f"{slug}.json")
@@ -307,23 +386,39 @@ def build_plan(args):
             if len(same) != 1 and len(by_edition.get((platform, edition_key(title)), [])) == 1:
                 same = by_edition[(platform, edition_key(title))]
             target = title_id if title_id in games or title_id in new_games else (same[0] if len(same) == 1 else None)
+            moved = MOVED.get((title_id, edition_key(title)))
+            if moved in games:
+                target = moved
+                # The one app two games share keeps its id; any other id was the wrong one.
+                if title_id != SHARED_APP:
+                    package["titleId"] = title_id = moved
+            elif title_id not in SAME_GAME and title_id == target:
+                known = games.get(title_id) or new_games[title_id]
+                if editions.names_another(title, known["title"]):
+                    skip("title and id name two games")
+                    conflicts.append((title_id, known["title"], title, slug))
+                    continue
+            # Two files under one name on one host are a set, or two versions nobody can tell apart.
+            names = [(link.get("name") or "", host_of(link.get("url") or "")[0]) for link in package.get("downloadLinks") or []]
             # Single files only: multi-part sets are left out (the user's choice), as in import-superpsx.py.
             links = []
             for link in package.get("downloadLinks") or []:
-                name, url = (link.get("name") or "").strip(), (link.get("url") or "").strip()
+                name, url = (link.get("name") or "").strip(), live_address((link.get("url") or "").strip())
                 if re.search(r"\bDLC\b", name, re.I):
                     skip("dlc link")
-                elif PART.search(name):
+                elif PART.search(name) or slug in CLOSELY and names.count((link.get("name") or "", host_of(url)[0])) > 1:
                     skip("part of a set")
+                elif full_game(slug, name) is None:
+                    skip("not a whole game")
                 elif not spec_of(url):
                     skip("other host")
-                elif is_filekeeper(url) and file_id(url) in dead:
+                elif is_filekeeper(url) and file_id(url) in dead or file_id(url) in viking_dead:
                     skip("dead")
                 elif file_id(url) in seen:
                     skip("known")
                 else:
                     seen.add(file_id(url))
-                    links.append((name, url))
+                    links.append((full_game(slug, name), url))
             if not links:
                 continue
             if not target:
@@ -355,7 +450,7 @@ def build_plan(args):
     before = sum(1 for rows in releases.values() for r in rows if ours(r) and r["source"] not in kept_feeds)
     after = sum(len(rows) for rows in records.values())
     return {"games": games, "lines": lines, "releases": releases, "records": records, "new": new_games,
-            "kept_feeds": kept_feeds, "before": before, "after": after, "skipped": skipped}
+            "kept_feeds": kept_feeds, "before": before, "after": after, "skipped": skipped, "conflicts": conflicts}
 
 
 def keys_of(rows):
@@ -418,6 +513,8 @@ def run_import(args):
     print(f"games with Pegasus links of ours: {len(records)} (new to the catalog: {len(new)})")
     print(f"records: {plan['after']} (now {plan['before']}) by feed {by_feed}, by host {by_host}")
     print("links left out:", plan["skipped"])
+    for title_id, ours_title, title, slug in plan["conflicts"]:
+        print(f"  two games under {title_id}, to check by hand: {ours_title} here, {title} in {slug}")
     if plan["kept_feeds"]:
         print("feeds not in the cache, their records kept:", sorted(plan["kept_feeds"]))
     print(f"  of which other platforms' editions of a catalog game (twins): {sum(1 for g in new.values() if g['twin'])}")

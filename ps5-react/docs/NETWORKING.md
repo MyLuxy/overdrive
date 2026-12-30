@@ -221,7 +221,8 @@ const catalog = await response.json();
 `method` supports uppercase GET, HEAD, POST, PUT, PATCH and DELETE. `body` is a
 UTF-8 string up to 1 MiB. `maxBytes` defaults to 1 MiB and accepts 1 byte–4 MiB.
 `compressed: true` lets the server gzip the answer; `maxBytes` counts it unpacked. Up to three requests run at once.
-Requests have a 30-second total timeout. The result exposes `status`, `ok`,
+Requests have a 30-second total timeout; `timeoutSeconds` (1–120) changes it, for a
+server that answers only when it has news. The result exposes `status`, `ok`,
 the effective `url`, a frozen `headers` object with lowercase names, async
 `text()` and async `json()`. Non-2xx responses resolve normally;
 transport and response-size failures reject. Only content-type, content-length, content-disposition, content-range, location,

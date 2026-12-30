@@ -44,7 +44,7 @@ int submit(Job& job, std::string& error) {
   return payload_loader::send("pkg-installer.elf", "PKI2\n" + job.path + "\n" + job.name + "\n" + job.content_id + "\n", 30'000'000, "Packages.install", error);
 }
 
-// Lines: "ready", "started <content ID>", "p <written> <total> <status>", "ok", "fail <hex code> <reason>".
+// Lines: "ready", "started <content ID>", "p <written> <total> <status>", "ok", "accepted", "fail <hex code> <reason>".
 // Anything else is the install library's own output and is skipped.
 bool handle(Job& job, const std::string& line) {
   std::lock_guard lock(job.mutex);
@@ -55,6 +55,8 @@ bool handle(Job& job, const std::string& line) {
     unsigned long long written = 0, total = 0;
     if (std::sscanf(line.c_str() + 2, "%llu %llu %31s", &written, &total, status) >= 2) { s.written = written; s.total = total; s.status = status; }
   } else if (line == "ok") { s.state = "completed"; s.written = s.total; s.status = "playable"; return true; }
+  // Taken by the console, which does not say when it is done: `status` tells it from an install that ended.
+  else if (line == "accepted") { s.state = "completed"; s.status = "accepted"; return true; }
   else if (line.starts_with("fail ")) {
     s.state = job.cancelled ? "cancelled" : "failed";
     s.error = "Packages.install " + job.path + ": " + (line.size() > 14 ? line.substr(14) : std::string("refused")) +

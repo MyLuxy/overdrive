@@ -71,6 +71,7 @@ export function publicSnapshot(value) {
       gameId:clean(j.gameId,100),cover:typeof j.cover==='string'&&j.cover.startsWith('https://')?clean(j.cover,2048):'',
       format:clean(j.format,24),provider:clean(j.provider,80),root:j.root==='/data'||/^\/mnt\/(usb|ext)\d+$/.test(j.root)?clean(j.root,128):'',
       state:clean(j.state,40),written:number(j.written),total:number(j.total),speed:number(j.speed),
+      ...(record(j.preparing)?{preparing:{service:clean(j.preparing.service,20),percent:Math.min(100,Math.round(number(j.preparing.percent)))}}:{}),
       needsBrowser:j.needsBrowser===true,captureState:clean(j.captureState,40),
       needsConfirmation:j.needsConfirmation===true,
       ...(j.streamed===true?{streamed:true}:{}),

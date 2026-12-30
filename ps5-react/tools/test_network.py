@@ -141,7 +141,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/hold": time.sleep(3)  # A long poll with nothing to say yet.
-        if path in ("/page", "/hold"):
+        if path == "/quiet": time.sleep(33)  # One held past the default 30-second limit.
+        if path in ("/page", "/hold", "/quiet"):
             body = b"<p>page</p>" * 4096
             packed = path == "/page" and self.headers.get("Accept-Encoding") == "gzip"
             if packed: body = gzip.compress(body)
@@ -381,6 +382,16 @@ def main():
         # Overdrive Link's long poll must not hold back the page a download needs.
         behind = run("/json", behind="/hold")
         assert json.loads(behind["body"]) == {"value": 42} and behind["milliseconds"] < 1500, behind
+        # A request that asks for longer is answered after more than 30 silent seconds; any other gives up
+        # at 30 and asks again on a new connection, so it has nothing yet when the first would have ended.
+        def quiet(**settings):
+            return subprocess.Popen([str(binary), origin+"/quiet", "-"], stdout=subprocess.PIPE, text=True, env={**os.environ, **settings})
+        patient = quiet(NETWORK_TEST_TIMEOUT="45", NETWORK_TEST_DEADLINE_MS="50000")
+        usual = quiet(NETWORK_TEST_DEADLINE_MS="36000")
+        answered = json.loads(patient.communicate(timeout=55)[0])
+        assert answered["body"] == page and answered["retries"] == 0, answered
+        gave_up = json.loads(usual.communicate(timeout=20)[0])
+        assert gave_up["state"] == "cancelled" and gave_up["retries"] == 1, gave_up
         metadata = run("/redirect", method="HEAD")
         assert metadata["url"] == origin + "/file", metadata
         assert "content-length" in metadata["headers"]

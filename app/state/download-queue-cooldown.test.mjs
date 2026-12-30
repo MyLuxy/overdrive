@@ -98,7 +98,12 @@ test('other sources download meanwhile, the same source waits, and nothing runni
   await settle();
   assert.equal(w.job(other).state, 'resolving');
   assert.equal(w.job(second).state, 'queued');
+  assert.equal(w.job(second).retryAt, w.job(first).retryAt, 'it shows the wait it is held by');
+  assert.match(w.job(second).message, /10 minutes/);
+  assert.equal(w.job(other).retryAt, undefined);
   await pass(11 * MINUTE);
+  assert.equal(w.job(second).retryAt, undefined);
+  assert.equal(w.job(second).message, '');
   assert.equal(w.resolved.length, 2);
   assert.equal(w.job(first).state, 'queued');
   assert.equal(w.job(first).message, '');

@@ -82,11 +82,24 @@ import { formatBytes } from '../state/size.js';
   var GROUP_RANK = { direct: 0, page: 1, browser: 2, unavailable: 3 };
   var HEALTH_RANK = { ok: 0, flaky: 2 };
   var isBackport = ({ label }) => /\bback\s*port\b/i.test(label || "");
-  // After the direct hosts, prefer the browser hosts confirmed on the console (VikingFile and AkiraBox),
-  // then MediaFire: its files are often removed (most of the PS4 ones taken from DLPSGAME in October 2026)
-  // and it answers a busy address with HTTP 429. Then the other available hosts.
-  var CONFIRMED = /^(?:vik[i1]ngfile|akirabox)$/i;
-  var hostRank = ({ provider }) => isOverdriveCdn(provider) ? 0 : provider.toLowerCase() === "archive.org" ? 1 : CONFIRMED.test(provider) ? 2 : provider.toLowerCase() === "mediafire" ? 3 : 4;
+  // After the direct hosts AkiraBox, then the hosts back since 1.2.1, all confirmed on the console.
+  // VikingFile comes last: its new check does not work on the PS5 (2026-12-30), only TorBox gets its files.
+  var isViking = ({ provider }) => /^vik[i1]ngfile/i.test(provider || "");
+  var hostRank = (release) => {
+    const host = (release.provider || "").toLowerCase();
+    if (isOverdriveCdn(release.provider)) return 0;
+    if (host === "archive.org") return 1;
+    if (host === "akirabox") return 2;
+    if (/^(?:rootz|datanodes|buzzheavier)/.test(host)) return 3;
+    return isViking(release) ? 5 : 4;
+  };
+  // An update alone, or a backport that may be only the files to copy over the game ("Game DUMP ·
+  // Backport 4.xx" is the whole game): VikingFile's whole game is still proposed before one of these.
+  var maybeNotWhole = (release) => {
+    const label = release.label || "";
+    if (isPackage(release) && !/\bupdate\b/i.test(label)) return false;
+    return !/\b(?:base|game)\b/i.test(label) && (/\bupdate\b/i.test(label) || isBackport(release));
+  };
   // FileKeeper is the default wherever it has the whole game (the user's choice, 2026-12-25): it starts
   // without the browser. An update alone, or a backport that may be only the files to copy over the
   // game, is not the game: those keep the order below.
@@ -114,6 +127,7 @@ import { formatBytes } from '../state/size.js';
     blocked(release) ? 1 : 0,
     isPatchOnly(release) ? 1 : 0,
     isDefaultHost(release) ? 0 : 1,
+    maybeNotWhole(release) ? 2 : isViking(release) ? 1 : 0,
     // Prefer installable PKG/FPKG sources before host and backport preferences.
     // Availability and full-game checks above still exclude unsuitable defaults.
     isPackage(release) ? 0 : 1,
@@ -132,6 +146,8 @@ import { formatBytes } from '../state/size.js';
       .filter(({release}) => !pausedSource(release))
       .map(({release, index}) => ranked(release, index)).sort(compare)[0]?.index ?? -1;
   }
+  // The sources in the recommendation's order, for Overdrive Link's single list.
+  var orderedReleases = (releases) => releases.map(ranked).sort(compare).map(({ release }) => release);
   function sourceSections(releases) {
     const sections = ["direct", "page", "browser", "dlc", "unavailable"].map((group) => ({ group, items: [] }));
     releases.forEach((release, index) => {
@@ -140,9 +156,13 @@ import { formatBytes } from '../state/size.js';
       const into = group !== "unavailable" && isDlc(release) ? "dlc" : group;
       sections.find((section) => section.group === into).items.push({ release, index });
     });
+    // Each group reads in the order the recommendation follows, and sets of many links come last.
     const links = ({ release }) => release.parts?.length ?? 1;
-    sections[2].items.sort((a, b) => links(a) - links(b));
+    for (const section of sections) section.items = section.items
+      .map(({ release, index }) => ranked(release, index))
+      .sort((a, b) => links(a) - links(b) || compare(a, b))
+      .map(({ release, index }) => ({ release, index }));
     return sections.filter((section) => section.items.length);
   }
 
-export { asksWhere, describeSource, isDlc, isOverdriveCdn, preferredRelease, requiredFirmware, sourceSections };
+export { asksWhere, describeSource, isDlc, isOverdriveCdn, orderedReleases, preferredRelease, requiredFirmware, sourceSections };

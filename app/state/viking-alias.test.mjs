@@ -48,8 +48,10 @@ test('lookalike aliases cannot be used as metadata pages or captured downloads',
 });
 
 test('the newer GTA VI file comes first and goes through the same verification', () => {
-  const [newer] = releases;
-  assert.equal(releases.length, 2);
+  assert.deepEqual(releases.map(({provider, version}) => `${provider} ${version}`),
+    ['AkiraBox 01.003.001', 'Rootz 01.003.001', 'VikingFile 01.003.001', 'VikingFile 01.002']);
+  assert.ok(releases.every(item => !pausedSource(item)));
+  const newer = releases.find(item => item.provider === 'VikingFile');
   assert.equal(newer.version, '01.003.001');
   assert.equal(sourceKind(newer), 'vikingfile');
   assert.equal(pausedSource(newer), false);

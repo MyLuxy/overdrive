@@ -6,7 +6,7 @@ import {hiddenHomebrew} from './homebrew-visibility.js';
 register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.meta.url);
 const {FileSystem,Http}=await import('@ps5-react/core');
 const record=(id,name)=>({id,titleid:id,name,status:'available',format:'zip',released:'2026-12-03',category:'utilities'});
-const excluded=[record('PPSA11453','BlackBox'),record('PPSA98520','FuckDLPSTeam'),record('PPSA99000','ProsperoStore')];
+const excluded=[record('PPSA11453','BlackBox'),record('PPSA98520','FuckDLPSTeam'),record('PPSA99000','ProsperoStore'),record('PPSA99059','Padrino Store')];
 const allowed=[record('PPSA47989','ProsperoSunshine'),record('PPSA93475','Prospero Disk')];
 const index={apps:[...excluded,...allowed]};
 FileSystem.exists=path=>path.endsWith('/homebrew.json');
@@ -16,7 +16,7 @@ let reads=0;
 Http.request=async()=>{reads++;return {ok:true,json:async()=>index};};
 const {getHomebrew,homebrewApps,loadDetails,refresh,relatedHomebrew}=await import('./homebrew.js');
 
-test('cached homebrew hides only the three selected IDs and excludes direct lookup and suggestions',()=>{
+test('cached homebrew hides only the selected IDs and excludes direct lookup and suggestions',()=>{
   assert.deepEqual(homebrewApps().map(app=>app.titleId).sort(),allowed.map(app=>app.titleid).sort());
   for(const item of excluded)assert.equal(getHomebrew('hb-'+item.id),undefined);
   const first=homebrewApps()[0];
@@ -41,4 +41,11 @@ test('stale hidden entries cannot request details while unrelated apps remain vi
   assert.equal(reads,before,'hidden detail requests do not reach the catalogue API');
   assert.equal(hiddenHomebrew(record('PPSA99999','BlackBox tools')),false,'titles are not matched by substring');
   assert.equal(hiddenHomebrew(null),false);
+});
+
+test('every app filed under store is hidden, also one that is not listed by ID',async()=>{
+  index.apps=[{...record('PPSA13099','NextPort Store'),category:'store'},...allowed];
+  await refresh(true);
+  assert.deepEqual(homebrewApps().map(app=>app.titleId).sort(),allowed.map(app=>app.titleid).sort());
+  assert.equal(getHomebrew('hb-PPSA13099'),undefined);
 });
