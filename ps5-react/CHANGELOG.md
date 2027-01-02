@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased - 1.2.1
+## Unreleased - 1.2.2
+
+- Workers of a page opened inside the app can use WebAssembly, which the console's own engine is built
+  without: they run in a program of their own, which turns the modules into code for the processor, or
+  interprets them where the console gives no memory for that. `working` and `idle` events say when they
+  compute, since the whole console slows down meanwhile. The app asks for it on VikingFile, whose human
+  check computes with it. Tried on one console: the check took 25 to 41 seconds, 92 and 99 interpreted.
+
+## 1.2.1
 
 - When FileKeeper's quota runs out (HTTP 429), the download waits as long as it asks, ten minutes as a
   rule, and goes on by itself with what it has, instead of failing. The time left shows on the download,

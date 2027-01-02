@@ -683,6 +683,7 @@
   "browser.help": "確認を済ませてページのダウンロードボタンを押すと、Overdriveでダウンロードが始まります。",
   "browser.loading": "ページを開いています…",
   "browser.failed": "ページを開けませんでした。△ボタンでやり直せます。",
+  "browser.working": "確認には1分ほどかかることがあります。その間、PS5の動作が遅くなる場合があります。",
   "browser.blocked": "ブロックしたウィンドウ：{count}",
   "browser.popup.title": "このページを開きますか？",
   "browser.popup.detail": "サイトが{host}を開こうとしています。",

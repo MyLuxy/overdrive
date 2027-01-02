@@ -683,6 +683,7 @@
   "browser.help": "যাচাই শেষ করে পেজের ডাউনলোড বোতাম চাপুন: ডাউনলোড Overdrive-এ শুরু হবে।",
   "browser.loading": "পেজ খোলা হচ্ছে…",
   "browser.failed": "পেজ খোলেনি। আবার চেষ্টা করতে ত্রিভুজ চাপুন।",
+  "browser.working": "যাচাইয়ে প্রায় এক মিনিট লাগতে পারে। এই সময়ে PS5 ধীর হতে পারে।",
   "browser.blocked": "আটকানো উইন্ডো: {count}",
   "browser.popup.title": "এই পেজটি খুলবেন?",
   "browser.popup.detail": "সাইটটি {host} খুলতে চায়।",

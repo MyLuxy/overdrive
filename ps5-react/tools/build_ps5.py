@@ -20,6 +20,7 @@ from rar_worker import build as build_rar_worker, unrar_source
 from common import layouts, layout_directory, resource_files, ROOT, DEPS, LOCK, run, digest, verify, fetch, app_files, bundle, dependency, stb_image, refresh_rate_mask
 from network_ports import ports, copy_notices
 from ca_bundle import ca_bundle
+import embed_text
 import ffmpeg
 from text_fonts import harfbuzz, sheenbidi
 
@@ -145,6 +146,8 @@ def main():
     run(["cmake", "--build", cross, "--target", "er-bridge-quickjs", "er-software", "-j", "6"],
         env=env, log=BUILD / "runtime-build.log")
 
+    embed_text.embed(generated)
+
     # native/ps5/layouts.h: each layout's bundle, and its baked assets under their own register function.
     app_layouts = layouts(config)
     layout_dirs = [layout_directory(generated, layout) for layout in app_layouts]
@@ -169,7 +172,7 @@ def main():
                ROOT / "native/ps5/title_folder.cpp",
                ROOT / "native/ps5/elevation_transport.cpp",
                ROOT / "native/shared/host_api.cpp", ROOT / "native/shared/removals.cpp", ROOT / "native/shared/network.cpp",
-               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/web_browser_api.cpp", ROOT / "native/ps5/web_browser.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
+               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/web_browser_api.cpp", ROOT / "native/ps5/web_browser.cpp", ROOT / "native/ps5/page_workers.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
                ROOT / "native/shared/image_loader.cpp", ROOT / "native/shared/image_api.cpp",
                ROOT / "native/shared/sound_api.cpp", layout_dirs[0] / "sounds.generated.c",
                ROOT / "native/shared/audio_sink.cpp", ROOT / "native/shared/audio_output_api.cpp", ROOT / "native/ps5/bitstream_output.cpp",
@@ -286,6 +289,15 @@ def main():
     if config.get("webBrowser"):
         run([sdk / "bin/prospero-clang", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", browser_map,
              ROOT / "native/ps5/payloads/browser_map.c", "-lkernel_sys"], env=env, log=BUILD / "browser-map.log")
+    # Runs the WebAssembly workers of that browser's page, which the console's engine cannot: a program of
+    # its own, apart from the app's memory and access.
+    page_worker = BUILD / "page-worker.elf"
+    if config.get("webBrowser"):
+        run([sdk / "bin/prospero-clang++", "-std=c++20", "-O2", "-march=znver2", "-fexceptions", "-Wall", "-Wextra",
+             "-Wno-missing-field-initializers", "-Wno-unused-parameter", "-Wno-cast-function-type",
+             "-I", generated, "-isystem", quickjs, "-o", page_worker,
+             *[ROOT / "native/page_worker" / f"{name}.cpp" for name in ("page_worker", "worker", "wasm_js", "wasm_compile", "wasm_native", "wasm_run")],
+             cross / "_deps/quickjs-build/libqjs.a", builtins], env=env, log=BUILD / "page-worker.log")
     # The package server as a payload of its own: the console keeps fetching a streamed PKG after the
     # app has closed (native/ps5/payloads/pkg_helper.cpp), with the app's own curl and OpenSSL.
     pkg_helper = BUILD / "pkg-helper.elf"
@@ -308,6 +320,8 @@ def main():
     shutil.copy2(capture, app / "browser-capture.elf")
     (app / "browser-map.elf").unlink(missing_ok=True)
     if config.get("webBrowser"): shutil.copy2(browser_map, app / "browser-map.elf")
+    (app / "page-worker.elf").unlink(missing_ok=True)
+    if config.get("webBrowser"): run([sdk / "bin/prospero-strip", "-o", app / "page-worker.elf", page_worker], env=env)
     (app / "pkg-helper.elf").unlink(missing_ok=True)
     if network_ports: run([sdk / "bin/prospero-strip", "-o", app / "pkg-helper.elf", pkg_helper], env=env)
     param = json.loads((hui / "sce_sys/param.json").read_text())

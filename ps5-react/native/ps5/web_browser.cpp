@@ -8,6 +8,7 @@
 // so a firmware without one still opens the app, and a site whose certificate fails is refused.
 #include "web_browser.hpp"
 #include "app_config.hpp"
+#include "host_api.hpp"
 #include "async_log.hpp"
 #include "platform/ps5/system.hpp"
 #ifndef PS5_REACT_WEB_BROWSER
@@ -15,13 +16,16 @@
 #endif
 
 #if PS5_REACT_WEB_BROWSER
+#include "page_workers.hpp"
 #include "payload_loader.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <climits>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -92,6 +96,9 @@ struct Api {
   Ref (*ContextCreateWithConfiguration)(Ref);
   void (*ContextSetDownloadClient)(Ref, const void*);
   Ref (*WebsiteDataStoreCreateNonPersistentDataStore)();
+  Ref (*WebsiteDataStoreConfigurationCreate)();
+  void (*WebsiteDataStoreConfigurationSetCookieStorageFile)(Ref, Ref);
+  Ref (*WebsiteDataStoreCreateWithConfiguration)(Ref);
   Ref (*PreferencesCreate)();
   void (*PreferencesSetAcceleratedCompositingEnabled)(Ref, bool);
   void (*PreferencesSetAcceleratedDrawingEnabled)(Ref, bool);
@@ -104,6 +111,10 @@ struct Api {
   void (*PageConfigurationSetPreferences)(Ref, Ref);
   void (*PageConfigurationSetRelatedPage)(Ref, Ref);
   void (*PageConfigurationSetWebsiteDataStore)(Ref, Ref);
+  void (*PageConfigurationSetUserContentController)(Ref, Ref);
+  Ref (*UserContentControllerCreate)();
+  void (*UserContentControllerAddUserScript)(Ref, Ref);
+  Ref (*UserScriptCreateWithSource)(Ref, std::int32_t, bool);
   Ref (*ViewCreate)(Ref);
   Ref (*ViewGetPage)(Ref);
   void (*ViewSetSize)(Ref, Size);
@@ -117,6 +128,7 @@ struct Api {
   void (*PageSetPagePolicyClient)(Ref, const void*);
   void (*PageLoadURL)(Ref, Ref);
   void (*PageLoadHTMLString)(Ref, Ref, Ref);
+  void (*PageRunJavaScriptInMainFrame)(Ref, Ref, void*, void (*)(Ref, Ref, void*));
   void (*PageClose)(Ref);
   void (*PageGoBack)(Ref);
   void (*PageReload)(Ref);
@@ -187,10 +199,12 @@ struct Session {
   Ref preferences = nullptr, view = nullptr, page = nullptr;
   std::string address; // opened once the blank page is there
   std::string home;    // the address the app asked for last
-  bool blank = true, dirty = false, pressed = false, loading = false;
+  bool blank = true, dirty = false, pressed = false, loading = false, working = false;
   std::int64_t opened_at = 0, painted_at = 0;
   std::vector<std::string> trail; // addresses navigated to since the last page, newest first
   web_browser::Options options;
+  Ref store = nullptr; // Options::own_cookies: this page's own, in place of data_store
+  std::string token;   // in front of what a script of run() answers
   std::vector<Held> held;
   unsigned downloads = 0, popups = 0, frames = 0, kept_out = 0, windows = 0;
   std::int64_t slowest_paint = 0, slowest_turn = 0; // what held the app's frame, for the log
@@ -355,7 +369,7 @@ Ref hold_window(Ref opener, const std::string& url) {
   api.PreferencesSetThreadedScrollingEnabled(window.preferences, false);
   if (Ref configuration = api.PageConfigurationCreate()) {
     api.PageConfigurationSetContext(configuration, context);
-    api.PageConfigurationSetWebsiteDataStore(configuration, data_store);
+    api.PageConfigurationSetWebsiteDataStore(configuration, session->store ? session->store : data_store);
     api.PageConfigurationSetPreferences(configuration, window.preferences);
     api.PageConfigurationSetRelatedPage(configuration, opener);
     window.view = api.ViewCreate(configuration);
@@ -389,6 +403,18 @@ Ref on_new_page(Ref opener, Ref request, Ref, std::uint32_t, std::int32_t, const
   return hold_window(opener, url);
 }
 Ref on_early_new_page(Ref, Ref, std::uint32_t, std::int32_t, const void*) { return nullptr; }
+// prompt() is how the scripts of page_workers and of run() reach the app; the page's own get no answer, as
+// without this.
+Ref on_prompt(Ref page, Ref message, Ref, Ref, const void*) {
+  if (!session || page != session->page || !message || (!session->options.web_assembly && session->token.empty())) return nullptr;
+  const std::string text = take_text(api.Retain(message), 32u << 20);
+  if (!session->token.empty() && text.starts_with(session->token)) {
+    emit({.type = "answer", .text = text.substr(session->token.size(), 256u << 10)});
+    return api.StringCreateWithUTF8CString("");
+  }
+  if (!session->options.web_assembly || !page_workers::mine(text)) return nullptr;
+  return api.StringCreateWithUTF8CString(page_workers::answer(text).c_str());
+}
 
 void on_start(Ref, Ref, Ref, const void*) {
   if (!session || session->blank) return;
@@ -403,6 +429,13 @@ void on_commit(Ref, Ref, Ref, const void*) {
     event.links = std::move(session->trail);
     session->trail.clear();
     emit(std::move(event));
+    // In case this engine took no user script: before the page's own scripts have loaded.
+    if (session->options.web_assembly && api.PageRunJavaScriptInMainFrame) {
+      if (Ref script = api.StringCreateWithUTF8CString(page_workers::script("commit").c_str())) {
+        api.PageRunJavaScriptInMainFrame(session->page, script, nullptr, [](Ref, Ref, void*) {});
+        api.Release(script);
+      }
+    }
   }
   session->dirty = true;
 }
@@ -501,15 +534,17 @@ template <class T> bool find(const WebModuleInfo& module, void (*import)(), T& o
   NEED(ContextConfigurationCreate); NEED(ContextConfigurationSetWebProcessPath); NEED(ContextConfigurationSetNetworkProcessPath);
   NEED(ContextConfigurationSetUserId); NEED(ContextCreateWithConfiguration); NEED(ContextSetDownloadClient);
   NEED(WebsiteDataStoreCreateNonPersistentDataStore); NEED(PreferencesCreate);
+  WANT(WebsiteDataStoreConfigurationCreate); WANT(WebsiteDataStoreConfigurationSetCookieStorageFile); WANT(WebsiteDataStoreCreateWithConfiguration);
   NEED(PreferencesSetAcceleratedCompositingEnabled); NEED(PreferencesSetAcceleratedDrawingEnabled);
   NEED(PreferencesSetCanvasUsesAcceleratedDrawing); NEED(PreferencesSetThreadedScrollingEnabled);
   NEED(PreferencesSetJavaScriptEnabled); WANT(PreferencesSetJavaScriptCanOpenWindowsAutomatically);
   NEED(PageConfigurationCreate); NEED(PageConfigurationSetContext); NEED(PageConfigurationSetPreferences);
-  WANT(PageConfigurationSetRelatedPage);
+  WANT(PageConfigurationSetRelatedPage); WANT(PageConfigurationSetUserContentController); WANT(UserContentControllerCreate);
+  WANT(UserContentControllerAddUserScript); WANT(UserScriptCreateWithSource);
   NEED(PageConfigurationSetWebsiteDataStore); NEED(ViewCreate); NEED(ViewGetPage); NEED(ViewSetSize); NEED(ViewSetVisible);
   NEED(ViewSetActive); NEED(ViewSetFocus); NEED(ViewSetViewClient); NEED(PageSetCustomBackingScaleFactor);
   NEED(PageSetPageUIClient); NEED(PageSetPageNavigationClient); WANT(PageSetPagePolicyClient); NEED(PageLoadURL);
-  NEED(PageLoadHTMLString); NEED(PageClose); WANT(PageGoBack); WANT(PageReload); WANT(PageGetBackForwardList); WANT(BackForwardListGetBackItem);
+  NEED(PageLoadHTMLString); NEED(PageClose); WANT(PageRunJavaScriptInMainFrame); WANT(PageGoBack); WANT(PageReload); WANT(PageGetBackForwardList); WANT(BackForwardListGetBackItem);
   WANT(BackForwardListItemCopyURL); WANT(PageHandleMouseEvent); WANT(PageHandleWheelEvent); WANT(ViewHandleMouseEvent);
   WANT(ViewHandleWheelEvent); NEED(FramePolicyListenerUse); NEED(FramePolicyListenerDownload); NEED(FramePolicyListenerIgnore);
   WANT(NavigationActionShouldPerformDownload); WANT(NavigationActionCopyRequest); WANT(NavigationResponseCanShowMIMEType);
@@ -597,6 +632,45 @@ void release_context() {
   context = data_store = nullptr;
 }
 
+// ---- a page with cookies of its own ----
+// The engine keeps them in a file of the title's temporary folder, which the console empties when the app
+// closes; here it goes with the page. The engine's processes see that folder from the sandbox's root.
+constexpr const char* kJarFolder = "/download0/page-cookies";
+std::string jar_folder() {
+  char real[PATH_MAX];
+  return host::resolve_path(kJarFolder, real, sizeof real) ? real : "";
+}
+void drop_jar() {
+  const std::string folder = jar_folder();
+  if (folder.empty()) return;
+  for (const char* name : {"/jar.db", "/jar.db-wal", "/jar.db-shm", "/jar.db-journal"}) unlink((folder + name).c_str());
+  rmdir(folder.c_str());
+}
+Ref own_store() {
+  if (!api.WebsiteDataStoreConfigurationCreate || !api.WebsiteDataStoreConfigurationSetCookieStorageFile || !api.WebsiteDataStoreCreateWithConfiguration) {
+    async_log::write("[web-browser] this firmware keeps a page's cookies to itself");
+    return nullptr;
+  }
+  const std::string folder = jar_folder();
+  if (folder.empty()) return nullptr;
+  drop_jar();
+  // The engine's network process may run as another user.
+  if ((mkdir(folder.c_str(), 0777) && errno != EEXIST) || chmod(folder.c_str(), 0777)) {
+    async_log::write("[web-browser] no folder for the page's cookies, errno=%d", errno);
+    return nullptr;
+  }
+  Ref configuration = api.WebsiteDataStoreConfigurationCreate();
+  Ref file = api.StringCreateWithUTF8CString(((path_index == 0 ? std::string(kJarFolder) : folder) + "/jar.db").c_str());
+  Ref store = nullptr;
+  if (configuration && file) {
+    api.WebsiteDataStoreConfigurationSetCookieStorageFile(configuration, file);
+    store = api.WebsiteDataStoreCreateWithConfiguration(configuration);
+  }
+  for (Ref item : {configuration, file}) if (item) api.Release(item);
+  async_log::write("[web-browser] the page %s", store ? "has cookies of its own" : "got no store for its cookies");
+  return store;
+}
+
 void drop_images() {
   for (auto& name : shown) {
     if (!name.empty()) er_image_unload(name.c_str());
@@ -628,6 +702,7 @@ void install_clients() {
   navigation.calls[15] = reinterpret_cast<void*>(on_crash);
   api.PageSetPageNavigationClient(session->page, &navigation);
   UiClient ui{};
+  ui.calls[8] = reinterpret_cast<void*>(on_prompt);
   if (profile.legacy_policy) {
     PolicyClient policy{};
     policy.version = 1;
@@ -643,6 +718,24 @@ void install_clients() {
   api.PageSetPageUIClient(session->page, &ui);
 }
 static_assert(offsetof(UiClient, calls) + 39 * sizeof(void*) == 328);
+
+// Gives the page about to be made the WebAssembly this engine lacks.
+void add_web_assembly(Ref configuration) {
+  page_workers::open();
+  if (!api.PageConfigurationSetUserContentController || !api.UserContentControllerCreate || !api.UserContentControllerAddUserScript ||
+      !api.UserScriptCreateWithSource) {
+    async_log::write("[web-browser] this firmware takes no user script%s", api.PageRunJavaScriptInMainFrame ? "" : ", so its pages have no WebAssembly");
+    return;
+  }
+  Ref source = api.StringCreateWithUTF8CString(page_workers::script("start").c_str());
+  Ref script = source ? api.UserScriptCreateWithSource(source, 0, true) : nullptr; // at the document's start, main frame only
+  Ref controller = script ? api.UserContentControllerCreate() : nullptr;
+  if (controller) {
+    api.UserContentControllerAddUserScript(controller, script);
+    api.PageConfigurationSetUserContentController(configuration, controller);
+  }
+  for (Ref item : {source, script, controller}) if (item) api.Release(item);
+}
 
 // Opens the blank page every session starts from: it proves the child programs run.
 bool begin(std::string& error) {
@@ -660,7 +753,9 @@ bool begin(std::string& error) {
   if (!configuration) { error = "no page configuration"; return false; }
   api.PageConfigurationSetContext(configuration, context);
   api.PageConfigurationSetPreferences(configuration, session->preferences);
-  api.PageConfigurationSetWebsiteDataStore(configuration, data_store);
+  if (session->options.own_cookies) session->store = own_store();
+  api.PageConfigurationSetWebsiteDataStore(configuration, session->store ? session->store : data_store);
+  if (session->options.web_assembly) add_web_assembly(configuration);
   session->view = api.ViewCreate(configuration);
   api.Release(configuration);
   session->page = session->view ? api.ViewGetPage(session->view) : nullptr;
@@ -694,6 +789,7 @@ void flush_cancels() {
 
 void end_page() {
   if (!session) return;
+  page_workers::close();
   flush_cancels();
   if (session->preferences) api.PreferencesSetJavaScriptEnabled(session->preferences, false);
   for (const Held& window : session->held) close_held(window);
@@ -712,7 +808,8 @@ void end_page() {
   if (session->page) api.PageClose(session->page);
   if (session->view) api.Release(session->view);
   if (session->preferences) api.Release(session->preferences);
-  session->view = session->page = session->preferences = nullptr;
+  if (session->store) { api.Release(session->store); drop_jar(); }
+  session->view = session->page = session->preferences = session->store = nullptr;
 }
 
 void paint() {
@@ -928,6 +1025,31 @@ void scroll(double x, double y, double dx, double dy) {
   }
 }
 
+bool run(const std::string& script) {
+  if (!session || !session->page || session->blank || !api.PageRunJavaScriptInMainFrame) return false;
+  if (session->token.empty()) {
+    unsigned char random[16];
+    arc4random_buf(random, sizeof random);
+    session->token = "ps5-react-answer-";
+    for (const unsigned char byte : random) { session->token += "0123456789abcdef"[byte >> 4]; session->token += "0123456789abcdef"[byte & 15]; }
+    session->token += '/';
+  }
+  Ref source = api.StringCreateWithUTF8CString(("(answer=>{" + script + "\n})(value=>{prompt(\"" + session->token + "\"+value);});").c_str());
+  if (!source) return false;
+  api.PageRunJavaScriptInMainFrame(session->page, source, nullptr, [](Ref, Ref, void*) {});
+  api.Release(source);
+  return true;
+}
+
+bool cookies(std::vector<browser_cookies::Cookie>& out, std::string& error) {
+  out.clear();
+  if (!session || !session->store) { error = "the page has no cookies of its own"; return false; }
+  const std::string file = jar_folder() + "/jar.db";
+  struct stat info;
+  if (stat(file.c_str(), &info)) { error = "the engine wrote none, errno " + std::to_string(errno); return false; }
+  return browser_cookies::read_jar(file, std::time(nullptr), out, error);
+}
+
 std::vector<Event> poll() {
   std::vector<Event> out(events.begin(), events.end());
   events.clear();
@@ -963,6 +1085,10 @@ void tick() {
     }
     return;
   }
+  if (const bool working = page_workers::working(); working != session->working) {
+    session->working = working;
+    emit({.type = working ? "working" : "idle"});
+  }
   // Closed here and not in a callback, which may still be using them.
   const std::int64_t now = hui::sys::monotonic_us();
   std::erase_if(session->held, [now](const Held& window) {
@@ -975,6 +1101,7 @@ void tick() {
 
 void stop() {
   close();
+  page_workers::stop();
   if (run_loop) release_context();
 }
 }
@@ -990,6 +1117,8 @@ void reload() {}
 void move(double, double) {}
 void press(bool, double, double) {}
 void scroll(double, double, double, double) {}
+bool run(const std::string&) { return false; }
+bool cookies(std::vector<browser_cookies::Cookie>&, std::string& error) { error = "webBrowser is off in app.json"; return false; }
 std::vector<Event> poll() { return {}; }
 void prepare() {}
 void started() {}

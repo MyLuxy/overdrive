@@ -684,17 +684,24 @@ export const WebBrowser = Object.freeze({
    * Opens the page; throws when the engine is not ready or another page is open. `listener` receives
    * its events, a `frame` with the image name to draw among them.
    * @param {string} url
-   * @param {(event: {type: 'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed',
-   *   url: string, links: string[], filename: string, mime: string, image: string, error: string}) => void} listener
-   * @param {{stayOn?: string[], holdWindows?: boolean}} [options] `stayOn`: the only domains the page and its frames may load;
+   * @param {(event: {type: 'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed' | 'working' | 'idle' | 'answer',
+   *   url: string, links: string[], filename: string, mime: string, image: string, error: string, text: string}) => void} listener
+   * @param {{stayOn?: string[], holdWindows?: boolean, webAssembly?: boolean, ownCookies?: boolean}} [options] `stayOn`: the only domains the page and its frames may load;
    *   any other address arrives as a `popup` event instead. `holdWindows`: a window the page opens is
    *   given to it hidden and empty instead of refused, for a page that waits for its ad to open.
+   *   `webAssembly`: the workers the page makes from a Blob can use WebAssembly, which the engine lacks.
+   *   They take much of the console's processor: `working` and `idle` say when.
+   *   `ownCookies`: the page shares no cookie with the other pages, and the returned `cookies()` reads
+   *   Vikingfile's. The returned `run(script)` runs the app's own script in the page, where `answer(value)`
+   *   sends a text back as an `answer` event; it is false when this engine takes none.
    */
-  open(url, listener, {stayOn, holdWindows} = {}) {
+  open(url, listener, {stayOn, holdWindows, webAssembly, ownCookies} = {}) {
     if (typeof listener !== 'function') throw new TypeError('WebBrowser.open: expected a function');
     const browser = host().webBrowser;
     if (!browser) throw new Error('WebBrowser.open: this host has no web browser');
-    if (stayOn?.length || holdWindows) browser.open(url, stayOn ?? [], Boolean(holdWindows));
+    if (ownCookies) browser.open(url, stayOn ?? [], Boolean(holdWindows), Boolean(webAssembly), true);
+    else if (webAssembly) browser.open(url, stayOn ?? [], Boolean(holdWindows), true);
+    else if (stayOn?.length || holdWindows) browser.open(url, stayOn ?? [], Boolean(holdWindows));
     else browser.open(url);
     webPage = listener;
     stopWebPolling ??= onFrameUnbatched(pollWebPage);
@@ -708,6 +715,9 @@ export const WebBrowser = Object.freeze({
       move: own((x, y) => browser.move(x, y)),
       press: own((down, x, y) => browser.press(down, x, y)),
       scroll: own((x, y, dx, dy) => browser.scroll(x, y, dx, dy)),
+      run: script => webPage === listener && browser.run(script),
+      /** @returns {{error: string, cookies: {name: string, value: string, domain: string, path: string, secure: boolean}[]}} */
+      cookies: () => webPage === listener ? browser.cookies() : {error: 'the page is closed', cookies: []},
       close: own(() => {
         webPage = null;
         stopWebPolling?.();

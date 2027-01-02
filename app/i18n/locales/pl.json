@@ -782,6 +782,7 @@
     "browser.help": "Przejdź weryfikację, a potem naciśnij przycisk pobierania na stronie: pobieranie zacznie się w Overdrive.",
     "browser.loading": "Otwieranie strony…",
     "browser.failed": "Strona się nie otworzyła. Naciśnij trójkąt, aby spróbować ponownie.",
+    "browser.working": "Weryfikacja może potrwać około minuty. W tym czasie PS5 może działać wolniej.",
     "browser.blocked": "Zablokowane okna: {count}",
     "browser.popup.title": "Otworzyć tę stronę?",
     "browser.popup.detail": "Strona chce otworzyć {host}.",

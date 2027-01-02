@@ -80,5 +80,7 @@ bool write(int socket, const char* data, std::size_t size) { return send_all(soc
 
 void receive_timeout(int socket, int timeout_us) { sceNetSetsockopt(socket, 0xffff, 0x1106, &timeout_us, sizeof timeout_us); }
 
+void no_delay(int socket) { const int on = 1; sceNetSetsockopt(socket, 6, 1, &on, sizeof on); }
+
 void close(int socket) { sceNetSocketClose(socket); }
 }

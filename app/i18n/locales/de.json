@@ -683,6 +683,7 @@
   "browser.help": "Bestehe die Prüfung und drücke dann den Download-Knopf der Seite: Der Download startet in Overdrive.",
   "browser.loading": "Seite wird geöffnet…",
   "browser.failed": "Die Seite wurde nicht geöffnet. Dreieck drücken, um es erneut zu versuchen.",
+  "browser.working": "Die Prüfung kann etwa eine Minute dauern. Die PS5 kann währenddessen langsamer werden.",
   "browser.blocked": "Blockierte Fenster: {count}",
   "browser.popup.title": "Diese Seite öffnen?",
   "browser.popup.detail": "Die Website möchte {host} öffnen.",

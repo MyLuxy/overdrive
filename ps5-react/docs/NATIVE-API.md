@@ -845,8 +845,25 @@ through; a `page` event lists the same for a page that opened. A window the page
 `open(url, listener, {stayOn: ['example.com']})` keeps the page and its frames on those domains and their
 subdomains (at most 32): any other address is not loaded and arrives as a `popup` too.
 `{holdWindows: true}` gives the page a hidden, empty window
-instead of none, for one that waits for its ad to open. Certificates that fail are
-refused, and cookies last until the app closes. How the engine is driven follows Pegasus DL+
+instead of none, for one that waits for its ad to open.
+`{webAssembly: true}` gives the page's workers WebAssembly, which the console's engine is built without.
+A worker made from a `blob:` address whose script names `WebAssembly` then runs in `page-worker.elf`, a
+program with a worker's usual scope (messages, `MessageChannel`, timers, text encoding, SHA-256) and
+no network; one that needs more stays with the browser. The page itself can check and compile modules but
+runs none. The page's own code runs as it is, and nothing hides that this browser differs from others.
+Modules become code for the processor where the system gives memory for it, and are interpreted, about
+four times slower, where it does not or once the program has ended by itself. Such workers can take all the
+processor the console gives: `working` arrives when the first one starts and `idle` when none is left,
+so that the app can say so. Tried both ways on one console, whose system software reports 13.59. Certificates that fail are
+refused, and cookies last until the app closes.
+
+`page.run(script)` runs a script of the app's in the page; `answer(value)` in it sends a text back (up to
+256 KiB) as an `answer` event. It is how the app types in a field, since the engine is given no keyboard.
+`{ownCookies: true}` gives the page cookies no other page shares, kept in a file of `/download0` that is
+deleted with the page, and `page.cookies()` reads Vikingfile's from it: `{error, cookies}`, never another site's.
+The values are credentials: send them only to Vikingfile over HTTPS, and never log them. Where the engine
+has no function for that, or cannot write there, the list is empty. Neither call has been tried on a console yet.
+How the engine is driven follows Pegasus DL+
 (GPL-3.0-or-later).
 
 Native shape: `browser.capture(prefix, suffix, timeoutSeconds, rejected, resume)` returns a task

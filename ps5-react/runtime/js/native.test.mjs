@@ -12,6 +12,7 @@ test('a web page reports its events until it closes, and no later page is driven
   const record = name => (...values) => calls.push([name, ...values]);
   globalThis.__ps5ReactNative = {webBrowser: {
     width: 1280, height: 720, status: () => ({state: 'ready', detail: ''}), poll: () => events.splice(0),
+    run: script => { calls.push(['run', script]); return true; }, cookies: () => ({error: '', cookies: [{name: 'a'}]}),
     ...Object.fromEntries(['open', 'navigate', 'close', 'back', 'reload', 'move', 'press', 'scroll'].map(name => [name, record(name)])),
   }};
   try {
@@ -33,6 +34,17 @@ test('a web page reports its events until it closes, and no later page is driven
     calls.length = 0;
     WebBrowser.open('https://example.com/', () => {}, {holdWindows: true}).close();
     assert.deepEqual(calls[0], ['open', 'https://example.com/', [], true]);
+    calls.length = 0;
+    WebBrowser.open('https://example.com/', () => {}, {webAssembly: true}).close();
+    assert.deepEqual(calls[0], ['open', 'https://example.com/', [], false, true]);
+    calls.length = 0;
+    const own = WebBrowser.open('https://example.com/', () => {}, {ownCookies: true});
+    assert.equal(own.run('answer(1)'), true);
+    assert.deepEqual(own.cookies(), {error: '', cookies: [{name: 'a'}]});
+    own.close();
+    assert.equal(own.run('answer(2)'), false);
+    assert.deepEqual(own.cookies().cookies, []);
+    assert.deepEqual(calls, [['open', 'https://example.com/', [], false, false, true], ['run', 'answer(1)'], ['close']]);
   } finally {
     delete globalThis.__ps5ReactNative;
   }

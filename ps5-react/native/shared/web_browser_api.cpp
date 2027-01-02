@@ -46,6 +46,8 @@ JSValue open(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (!argc || !address(ctx, argv[0], url)) return JS_ThrowTypeError(ctx, "webBrowser.open: expected an http(s) address");
   web_browser::Options options;
   options.hold_windows = argc > 2 && JS_ToBool(ctx, argv[2]) > 0;
+  options.web_assembly = argc > 3 && JS_ToBool(ctx, argv[3]) > 0;
+  options.own_cookies = argc > 4 && JS_ToBool(ctx, argv[4]) > 0;
   if (argc > 1 && JS_IsArray(argv[1])) {
     JSValue size = JS_GetPropertyStr(ctx, argv[1], "length");
     std::uint32_t count = 0;
@@ -97,6 +99,34 @@ JSValue scroll(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return JS_UNDEFINED;
 }
 
+JSValue run(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  const char* script = argc && JS_IsString(argv[0]) ? JS_ToCString(ctx, argv[0]) : nullptr;
+  if (!script) return JS_ThrowTypeError(ctx, "webBrowser.run: expected a script");
+  const bool started = web_browser::run(script);
+  JS_FreeCString(ctx, script);
+  return JS_NewBool(ctx, started);
+}
+
+JSValue cookies(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  std::vector<browser_cookies::Cookie> found;
+  std::string error;
+  web_browser::cookies(found, error);
+  JSValue out = JS_NewObject(ctx), list = JS_NewArray(ctx);
+  std::uint32_t index = 0;
+  for (const auto& cookie : found) {
+    JSValue item = JS_NewObject(ctx);
+    text(ctx, item, "name", cookie.name);
+    text(ctx, item, "value", cookie.value);
+    text(ctx, item, "domain", cookie.domain);
+    text(ctx, item, "path", cookie.path);
+    JS_SetPropertyStr(ctx, item, "secure", JS_NewBool(ctx, cookie.secure));
+    JS_SetPropertyUint32(ctx, list, index++, item);
+  }
+  text(ctx, out, "error", error);
+  JS_SetPropertyStr(ctx, out, "cookies", list);
+  return out;
+}
+
 JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   JSValue out = JS_NewArray(ctx);
   std::uint32_t index = 0;
@@ -108,6 +138,7 @@ JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     text(ctx, item, "mime", event.mime);
     text(ctx, item, "image", event.image);
     text(ctx, item, "error", event.error);
+    text(ctx, item, "text", event.text);
     for (std::uint32_t i = 0; i < event.links.size(); ++i)
       JS_SetPropertyUint32(ctx, links, i, JS_NewStringLen(ctx, event.links[i].data(), event.links[i].size()));
     JS_SetPropertyStr(ctx, item, "links", links);
@@ -121,7 +152,8 @@ JSValue ps5_react_web_browser_api(JSContext* ctx) {
   JSValue api = JS_NewObject(ctx);
   const struct { const char* name; JSCFunction* function; int arguments; } functions[] = {
     {"status", status, 0}, {"open", open, 1}, {"navigate", navigate, 1}, {"close", close, 0}, {"back", back, 0},
-    {"reload", reload, 0}, {"move", move, 2}, {"press", press, 3}, {"scroll", scroll, 4}, {"poll", poll, 0}};
+    {"reload", reload, 0}, {"move", move, 2}, {"press", press, 3}, {"scroll", scroll, 4}, {"run", run, 1},
+    {"cookies", cookies, 0}, {"poll", poll, 0}};
   for (const auto& item : functions)
     JS_SetPropertyStr(ctx, api, item.name, JS_NewCFunction(ctx, item.function, item.name, item.arguments));
   JS_SetPropertyStr(ctx, api, "width", JS_NewInt32(ctx, web_browser::kWidth));

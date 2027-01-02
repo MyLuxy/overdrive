@@ -683,6 +683,7 @@
   "browser.help": "تصدیق مکمل کریں، پھر صفحے کا ڈاؤن لوڈ بٹن دبائیں: ڈاؤن لوڈ Overdrive میں شروع ہو جائے گا۔",
   "browser.loading": "صفحہ کھل رہا ہے…",
   "browser.failed": "صفحہ نہیں کھلا۔ دوبارہ کوشش کے لیے مثلث دبائیں۔",
+  "browser.working": "تصدیق میں تقریباً ایک منٹ لگ سکتا ہے۔ اس دوران PS5 سست ہو سکتا ہے۔",
   "browser.blocked": "روکی گئی ونڈوز: {count}",
   "browser.popup.title": "یہ صفحہ کھولیں؟",
   "browser.popup.detail": "سائٹ {host} کھولنا چاہتی ہے۔",

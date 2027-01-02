@@ -5,7 +5,7 @@ register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.me
 const {createDownloadQueue} = await import('./download-queue.js');
 const {BrowserRequired} = await import('./download-sources.js');
 const {createPageCapture} = await import('./page-capture.js');
-const {holdsWindows, popupAction, stayOn} = await import('./browser-popups.js');
+const {barText, holdsWindows, needsWebAssembly, popupAction, stayOn} = await import('./browser-popups.js');
 
 const vikingPage = 'https://vikingfile.com/f/Ab01234567';
 const vikingFile = 'https://vikingfile.com/d/Zz98765432/PPSA99900.bin';
@@ -104,6 +104,20 @@ test('only Buzzheavier keeps its page on the site and its human checks', () => {
   assert.ok(stayOn('https://buzzheavier.com/abc123def456').includes('challenges.cloudflare.com'));
   for (const page of ['https://vikingfile.com/f/Ab01234567', 'https://akirabox.com/abcdefghijkl/file',
     'https://datanodes.to/abc123def456', 'https://datavaults.co.evil.example/', 'not a url']) assert.deepEqual(stayOn(page), [], page);
+});
+
+test('only VikingFile gets the WebAssembly its human check computes with', () => {
+  for (const page of ['https://vikingfile.com/f/Ab01234567', 'https://www.vikingfile.com/f/a', 'https://vik1ngfile.site/f/Ab01234567', 'https://vik1ngf1le.online/f/a']) assert.equal(needsWebAssembly(page), true, page);
+  for (const page of ['https://akirabox.com/abcdefghijkl/file', 'https://datanodes.to/abc123def456', 'https://buzzheavier.com/abc123def456',
+    'https://datavaults.co/a', 'https://vikingfile.com.evil.example/f/a', '', 'not a url']) assert.equal(needsWebAssembly(page), false, page);
+});
+
+test('nothing in the bar covers the line about the link being checked', () => {
+  for (const failed of [false, true]) for (const working of [false, true])
+    assert.equal(barText({checking: true, failed, working}), 'capture.validating');
+  assert.equal(barText({checking: false, failed: true, working: true}), 'browser.failed');
+  assert.equal(barText({checking: false, failed: false, working: true}), 'browser.working');
+  assert.equal(barText({checking: false, failed: false, working: false}), 'browser.help');
 });
 
 test('only DataNodes gets the window its Continue button waits for', () => {

@@ -782,6 +782,7 @@
     "browser.help": "Pass the check, then press the page's download button: the download starts in Overdrive.",
     "browser.loading": "Opening the page…",
     "browser.failed": "The page didn't open. Press Triangle to retry.",
+    "browser.working": "The check can take about a minute. Meanwhile the PS5 may slow down.",
     "browser.blocked": "Windows blocked: {count}",
     "browser.popup.title": "Open this page?",
     "browser.popup.detail": "The site wants to open {host}.",

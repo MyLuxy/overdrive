@@ -37,4 +37,15 @@ import { webURL } from './download-sources.js';
     return /(?:^|\.)datanodes\.(?:to|co)$/.test(pageHost(page));
   }
 
-export { holdsWindows, pageHost, popupAction, stayOn };
+  // VikingFile's human check (Cap) computes with WebAssembly, which the console's engine does not have.
+  // Its pages move to vik1ngf1le.online by themselves (2026-12-31).
+  function needsWebAssembly(page) {
+    return /(?:^|\.)(?:vikingfile\.com|vik1ngfile\.site|vik1ngf1le\.online)$/.test(pageHost(page));
+  }
+
+  // The one line under the page's title. That a link is being checked always shows, whatever else goes on.
+  function barText({ checking, failed, working }) {
+    return checking ? 'capture.validating' : failed ? 'browser.failed' : working ? 'browser.working' : 'browser.help';
+  }
+
+export { barText, holdsWindows, needsWebAssembly, pageHost, popupAction, stayOn };

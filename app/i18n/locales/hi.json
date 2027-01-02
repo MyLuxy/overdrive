@@ -683,6 +683,7 @@
   "browser.help": "सत्यापन पूरा करें, फिर पेज का डाउनलोड बटन दबाएँ: डाउनलोड Overdrive में शुरू होगा।",
   "browser.loading": "पेज खुल रहा है…",
   "browser.failed": "पेज नहीं खुला। फिर कोशिश के लिए त्रिभुज दबाएँ।",
+  "browser.working": "जाँच में लगभग एक मिनट लग सकता है। इस दौरान PS5 धीमा हो सकता है।",
   "browser.blocked": "रोकी गई विंडो: {count}",
   "browser.popup.title": "यह पेज खोलें?",
   "browser.popup.detail": "साइट {host} खोलना चाहती है।",

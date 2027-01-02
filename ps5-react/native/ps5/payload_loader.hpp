@@ -15,5 +15,7 @@ int receive(int socket, char* data, std::size_t size);
 bool write(int socket, const char* data, std::size_t size);
 // Later receives wait at most `timeout_us`.
 void receive_timeout(int socket, int timeout_us);
+// Small messages leave at once instead of waiting for the answer to the one before.
+void no_delay(int socket);
 void close(int socket);
 }

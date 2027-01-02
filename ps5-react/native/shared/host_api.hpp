@@ -85,9 +85,12 @@
 //   webBrowser.status()            {state: 'ready' | 'off' | 'guard' | 'failed' | 'unsupported', detail}: the page
 //                                  drawn inside the app by the console's WebKit ("webBrowser" in app.json);
 //                                  its engine loads only when the app starts (web_browser.hpp)
-//   webBrowser.open(url) / navigate(url) / close() / back() / reload() one page at a time
+//   webBrowser.open(url, [domains], [holdWindows], [webAssembly], [ownCookies]) one page at a time (web_browser.hpp's Options)
+//   webBrowser.navigate(url) / close() / back() / reload()
 //   webBrowser.move(x, y) / press(down, x, y) / scroll(x, y, dx, dy) in the page's width x height pixels
-//   webBrowser.poll()              [{type, url, links, filename, mime, image, error}] since the last call; type
+//   webBrowser.run(script)         boolean; answer(value) in it arrives as an 'answer' event with the text
+//   webBrowser.cookies()           {error, cookies: [{name, value, domain, path, secure}]}: Vikingfile's, of a page opened with ownCookies
+//   webBrowser.poll()              [{type, url, links, filename, mime, image, error, text}] since the last call; type
 //                                  'loading' | 'page' | 'loaded' | 'failed' | 'frame' | 'download' | 'popup' | 'crashed'
 //   lan.broadcast(port, message, timeoutMs, maxReplies) ABI v9; task ID; one UDP datagram to
 //                                  255.255.255.255:port, replies gathered off-thread for 100..10000 ms

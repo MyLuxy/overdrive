@@ -683,6 +683,7 @@
   "browser.help": "Selesaikan verifikasi, lalu tekan tombol unduh di halaman: unduhan dimulai di Overdrive.",
   "browser.loading": "Membuka halaman…",
   "browser.failed": "Halaman tidak terbuka. Tekan Segitiga untuk mencoba lagi.",
+  "browser.working": "Verifikasi bisa memakan waktu sekitar satu menit. Sementara itu PS5 mungkin melambat.",
   "browser.blocked": "Jendela diblokir: {count}",
   "browser.popup.title": "Buka halaman ini?",
   "browser.popup.detail": "Situs ini ingin membuka {host}.",

@@ -711,6 +711,7 @@
     "browser.help": "Doorloop de controle en druk daarna op de downloadknop van de pagina: de download start in Overdrive.",
     "browser.loading": "Pagina openen…",
     "browser.failed": "De pagina is niet geopend. Druk op driehoek om het opnieuw te proberen.",
+    "browser.working": "De controle kan ongeveer een minuut duren. Ondertussen kan de PS5 trager worden.",
     "browser.blocked": "Geblokkeerde vensters: {count}",
     "browser.popup.title": "Deze pagina openen?",
     "browser.popup.detail": "De site wil {host} openen.",

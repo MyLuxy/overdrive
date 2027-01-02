@@ -715,6 +715,7 @@
     "browser.help": "Passa a verificação e prime o botão de transferência da página: a transferência começa no Overdrive.",
     "browser.loading": "A abrir a página…",
     "browser.failed": "A página não abriu. Prime Triângulo para tentar de novo.",
+    "browser.working": "A verificação pode demorar cerca de um minuto. Entretanto, a PS5 pode ficar mais lenta.",
     "browser.blocked": "Janelas bloqueadas: {count}",
     "browser.popup.title": "Abrir esta página?",
     "browser.popup.detail": "O site quer abrir {host}.",

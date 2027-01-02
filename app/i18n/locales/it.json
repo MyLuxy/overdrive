@@ -763,6 +763,7 @@
   "browser.help": "Supera la verifica, poi premi il pulsante di download della pagina: il download parte in Overdrive.",
   "browser.loading": "Apertura della pagina…",
   "browser.failed": "La pagina non si è aperta. Premi Triangolo per riprovare.",
+  "browser.working": "La verifica può durare circa un minuto. Nel frattempo la PS5 potrebbe rallentare.",
   "browser.blocked": "Finestre bloccate: {count}",
   "browser.popup.title": "Aprire questa pagina?",
   "browser.popup.detail": "Il sito vuole aprire {host}.",

@@ -683,6 +683,7 @@
   "browser.help": "通过验证后按页面上的下载按钮：下载会在 Overdrive 中开始。",
   "browser.loading": "正在打开页面…",
   "browser.failed": "页面未能打开。按三角键重试。",
+  "browser.working": "验证可能需要约一分钟。在此期间，PS5 可能会变慢。",
   "browser.blocked": "已拦截窗口：{count}",
   "browser.popup.title": "打开此页面？",
   "browser.popup.detail": "该网站想打开 {host}。",

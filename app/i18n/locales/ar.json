@@ -683,6 +683,7 @@
   "browser.help": "اجتز التحقق ثم اضغط زر التنزيل في الصفحة: يبدأ التنزيل في Overdrive.",
   "browser.loading": "جارٍ فتح الصفحة…",
   "browser.failed": "لم تُفتح الصفحة. اضغط المثلث لإعادة المحاولة.",
+  "browser.working": "قد يستغرق التحقق نحو دقيقة. في هذه الأثناء قد يصبح PS5 أبطأ.",
   "browser.blocked": "النوافذ المحظورة: {count}",
   "browser.popup.title": "فتح هذه الصفحة؟",
   "browser.popup.detail": "يريد الموقع فتح {host}.",

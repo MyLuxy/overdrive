@@ -699,6 +699,7 @@
   "browser.help": "Passe na verificação e aperte o botão de download da página: o download começa no Overdrive.",
   "browser.loading": "Abrindo a página…",
   "browser.failed": "A página não abriu. Aperte Triângulo para tentar de novo.",
+  "browser.working": "A verificação pode levar cerca de um minuto. Enquanto isso, o PS5 pode ficar mais lento.",
   "browser.blocked": "Janelas bloqueadas: {count}",
   "browser.popup.title": "Abrir esta página?",
   "browser.popup.detail": "O site quer abrir {host}.",

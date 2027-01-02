@@ -715,6 +715,7 @@
   "browser.help": "通過驗證後按頁面上的下載按鈕：下載會在 Overdrive 中開始。",
   "browser.loading": "正在開啟頁面…",
   "browser.failed": "頁面未能開啟。按三角鍵重試。",
+  "browser.working": "驗證可能需要約一分鐘。在此期間，PS5 可能會變慢。",
   "browser.blocked": "已封鎖視窗：{count}",
   "browser.popup.title": "開啟此頁面？",
   "browser.popup.detail": "該網站想開啟 {host}。",
