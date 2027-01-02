@@ -655,12 +655,6 @@ export const BrowserCapture = Object.freeze({
     const id = host().browser.capture(prefix, suffix, timeoutSeconds, rejected, Boolean(resume));
     return networkTask(id, 'BrowserCapture.capture', '', 'browser');
   },
-  /**
-   * Vikingfile's cookies in the console browser of this user, one entry per jar: never another
-   * site's. Empty where there is no such browser, and on a host older than this call.
-   * @returns {{error: string, cookies: {name: string, value: string, domain: string, path: string, secure: boolean}[]}[]}
-   */
-  vikingCookies: user => typeof host().browser.vikingCookies === 'function' ? host().browser.vikingCookies(user) : [],
 });
 
 let webPage = null;

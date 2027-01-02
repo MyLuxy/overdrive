@@ -23,6 +23,8 @@ import { addLink, linkInput } from '../state/link-download.js';
 import { createTorbox } from '../state/torbox.js';
 import { createQBittorrent } from '../state/qbittorrent.js';
 import { useArchiveSignIn, useVikingSignIn } from './accounts.js';
+import { vikingSummary } from './viking-status.js';
+import { VikingSignIn } from './VikingSignIn.jsx';
 import { URLDialog } from './URLDialog.jsx';
 import { PhoneSetup } from './PhoneSetup.jsx';
 import { TorboxFiles } from './TorboxFiles.jsx';
@@ -154,6 +156,10 @@ import { FocusScope, Http, Text, View } from '@ps5-react/core';
   // stays one thing and the strip keeps three.
   function LinkDialog({ account, viking, onPaste, onArchive, onViking, onCancel }) {
     const t2 = useT();
+    // Its tile says when the sign-in has ended.
+    (0, useEffect)(() => {
+      void viking.check();
+    }, []);
     return /* @__PURE__ */ (0, jsxs)(Dialog, { width: 1260, onBack: onCancel, children: [
       /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 34, fontWeight: 600, color: colors.fg }, children: t2("add.link") }),
       /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", gap: 14 }, children: [
@@ -179,7 +185,7 @@ import { FocusScope, Http, Text, View } from '@ps5-react/core';
             /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 18, color: account.passwordSet ? colors.fg : colors.subtle, textAlign: "center" }, children: t2(account.passwordSet ? "add.archiveDetail" : "add.archiveSetup") })
           ]
         }),
-        /* @__PURE__ */ (0, jsx)(TorboxTile, { focusKey: "downloads:link:viking", icon: "viking", title: t2("add.viking"), detail: t2(viking.linked ? "add.vikingLinked" : "add.vikingDetail"), onPress: onViking })
+        /* @__PURE__ */ (0, jsx)(TorboxTile, { focusKey: "downloads:link:viking", icon: "viking", title: t2("add.viking"), detail: t2(viking.expired ? "add.vikingExpired" : viking.linked ? "add.vikingLinked" : "add.vikingDetail"), onPress: onViking })
       ] })
     ] });
   }
@@ -302,27 +308,27 @@ import { FocusScope, Http, Text, View } from '@ps5-react/core';
     ] });
   }
 
-  // The VikingFile account (issue #224): its sign-in is the site's own page, in the console's browser,
-  // and Overdrive then uses that session (state/viking-account.js).
+  // The VikingFile account (issue #224): its sign-in is the site's own page, in the browser inside
+  // Overdrive, which then uses that session (state/viking-account.js).
   function VikingDialog({ viking, onClose }) {
     const t2 = useT();
-    const { busy, failed, check, signIn } = useVikingSignIn(viking);
+    const { busy, failed, open, check, signIn, close } = useVikingSignIn(viking);
     (0, useEffect)(() => {
       if (viking.linked) void check();
     }, []);
-    const signedIn = viking.linked && viking.state === "in";
-    const status = failed ? "add.vikingFailed" : busy ? "add.vikingChecking" : !viking.linked ? ""
-      : signedIn ? "add.vikingIn" : viking.state === "unknown" ? "add.vikingUnknown" : "add.vikingOut";
+    if (open) return /* @__PURE__ */ (0, jsx)(VikingSignIn, { onClose: close });
+    const { line, notes, tone, alert } = vikingSummary({ ...viking, busy, failed });
     return /* @__PURE__ */ (0, jsxs)(Dialog, { width: 900, onBack: onClose, children: [
       /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 34, fontWeight: 600, color: colors.fg }, children: t2("add.viking") }),
       /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: colors.muted, lineHeight: 30 }, children: t2("add.vikingBody") }),
-      status ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: failed ? colors.warn : signedIn && !busy ? colors.ok : colors.muted, lineHeight: 28 }, children: t2(status) }) : null,
+      /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 24, fontWeight: 600, color: colors[tone] ?? colors.fg, lineHeight: 32 }, children: t2(line) }),
+      notes.length ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 20, color: alert ? colors.warn : colors.muted, lineHeight: 28 }, children: notes.map((key) => t2(key)).join(" ") }) : null,
       /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 12, paddingTop: 4 }, children: [
-        /* @__PURE__ */ (0, jsx)(Button2, { label: t2("add.vikingOpen"), focusKey: "downloads:viking:open", autoFocus: true, variant: signedIn ? "outline" : void 0, onPress: signIn }),
-        viking.linked ? /* @__PURE__ */ (0, jsx)(Button2, { label: t2("add.vikingCheck"), focusKey: "downloads:viking:check", variant: "outline", onPress: busy ? void 0 : check }) : null,
+        /* @__PURE__ */ (0, jsx)(Button2, { label: t2(viking.linked ? "add.vikingAgain" : "add.vikingOpen"), focusKey: "downloads:viking:open", autoFocus: true, variant: tone === "ok" ? "outline" : void 0, onPress: signIn }),
+        viking.linked && !viking.here ? /* @__PURE__ */ (0, jsx)(Button2, { label: t2("add.vikingCheck"), focusKey: "downloads:viking:check", variant: "outline", onPress: busy ? void 0 : check }) : null,
         /* @__PURE__ */ (0, jsx)(Button2, { label: t2("add.close"), variant: "outline", onPress: onClose }),
         viking.linked ? /* @__PURE__ */ (0, jsx)(Button2, { label: t2("add.vikingStop"), variant: "ghost", onPress: () => {
-          viking.link(0);
+          viking.unlink();
           onClose();
         } }) : null
       ] })

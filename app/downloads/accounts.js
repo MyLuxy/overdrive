@@ -2,8 +2,7 @@
 // Downloads page's link card and the linked services in Settings.
 
 import { useEffect, useRef, useState } from 'react';
-import { VIKING_LOGIN } from '../state/viking-account.js';
-import { Linking, Users } from '@ps5-react/core';
+import { builtInState } from '../state/browser-mode.js';
 
   /** Archive.org: the attempt under way and why the last one failed. */
   function useArchiveSignIn(account) {
@@ -33,10 +32,15 @@ import { Linking, Users } from '@ps5-react/core';
     return { busy, error, signIn, signOut };
   }
 
-  /** VikingFile (issue #224): its own page, in the console's browser, and the session it leaves. */
+  /**
+   * VikingFile (issue #224): its own page in the browser inside Overdrive, shown by VikingSignIn.jsx while
+   * `open`, and the session it leaves. The PS5's browser cannot pass that page's check. `failed` is the key
+   * of what went wrong, or "".
+   */
   function useVikingSignIn(viking) {
     const [busy, setBusy] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const [failed, setFailed] = useState("");
+    const [open, setOpen] = useState(false);
     const live = useRef(true);
     (0, useEffect)(() => {
       live.current = true;
@@ -46,23 +50,21 @@ import { Linking, Users } from '@ps5-react/core';
     }, []);
     const check = async () => {
       setBusy(true);
-      setFailed(false);
+      setFailed("");
       await viking.check();
       if (live.current) setBusy(false);
     };
     const signIn = () => {
-      try {
-        const user = Users.getForeground()?.id;
-        if (!user) throw new Error("no console user");
-        viking.link(user);
-        if (!Linking.openURL(VIKING_LOGIN)) throw new Error("the browser did not open");
-        setFailed(false);
-      } catch (error2) {
-        console.log("[viking] sign-in page not opened:", error2.message);
-        setFailed(true);
-      }
+      const { state, detail } = builtInState();
+      if (state !== "ready") console.log(`[viking] sign-in page not opened: the built-in browser is ${state}${detail ? ` (${detail})` : ""}`);
+      setFailed(state === "ready" ? "" : "add.vikingBrowser");
+      setOpen(state === "ready");
     };
-    return { busy, failed, check, signIn };
+    const close = (reason = "") => {
+      setOpen(false);
+      setFailed(reason);
+    };
+    return { busy, failed, open, check, signIn, close };
   }
 
 export { useArchiveSignIn, useVikingSignIn };

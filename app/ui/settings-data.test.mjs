@@ -80,6 +80,26 @@ test('the VikingFile account offers check and unlink only once it is linked', ()
   assert.deepEqual(optionsOf('viking', at({ linked: false }), t).map((row) => row.run), ['vikingSignIn']);
   assert.deepEqual(optionsOf('viking', at({ linked: true }), t).map((row) => row.run), ['vikingSignIn', 'vikingCheck', 'vikingStop']);
   assert.equal(valueOf('viking', at({ linked: true }), t), 'add.vikingLinked');
-  assert.equal(sideOf('viking', at({ linked: true, state: 'in' }), undefined, t).big, 'add.vikingIn');
-  assert.equal(sideOf('viking', at({ linked: false, failed: true }), undefined, t).big, 'add.vikingFailed');
+  const here = at({ linked: true, here: true, state: 'in' });
+  assert.deepEqual(optionsOf('viking', here, t).map((row) => row.run), ['vikingSignIn', 'vikingStop']);
+});
+
+test('the VikingFile page says where the account stands and what to do about it', () => {
+  const side = (viking) => sideOf('viking', { ...ctx, values: { ...ctx.values, viking } }, undefined, t);
+  const look = (viking) => { const { big, small, tone, alert } = side(viking); return [big, small, tone, alert]; };
+  const hash = 'Ab12Cd34Ef', linked = { linked: true, hash };
+  assert.deepEqual(look({ linked: false }), ['add.vikingOut', 'add.vikingNoteOut', '', false]);
+  assert.deepEqual(look({ linked: false, failed: 'add.vikingBrowser' }), ['add.vikingOut', 'add.vikingBrowser', '', true]);
+  assert.deepEqual(look({ ...linked, state: '' }), ['add.vikingLinked', '', '', false]);
+  assert.deepEqual(look({ ...linked, state: '', busy: true }), ['add.vikingChecking', '', '', false]);
+  assert.deepEqual(look({ ...linked, state: 'in' }), ['add.vikingIn', 'add.vikingNoteIn', 'ok', false]);
+  assert.deepEqual(look({ ...linked, state: 'in', here: true }), ['add.vikingIn', 'add.vikingHere', 'ok', false]);
+  assert.deepEqual(look({ ...linked, state: 'unknown' }), ['add.vikingLinked', 'add.vikingUnknown', '', false]);
+  const expired = { ...linked, state: 'out', expired: true };
+  assert.deepEqual(look(expired), ['add.vikingExpired', 'add.vikingNoteExpired add.vikingNoteHash', 'warn', false]);
+  assert.equal(side({ ...expired, hash: '' }).small, 'add.vikingNoteExpired');
+  assert.deepEqual(side(expired).rows, [{ label: 'add.vikingHash', value: '••••34Ef' }]);
+  const at = (viking) => ({ ...ctx, values: { ...ctx.values, viking } });
+  assert.equal(valueOf('viking', at(expired), t), 'add.vikingExpired');
+  assert.deepEqual([{ linked: false }, expired].map((viking) => optionsOf('viking', at(viking), t)[0].label), ['add.vikingOpen', 'add.vikingAgain']);
 });

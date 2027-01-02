@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #pragma once
-// Vikingfile's own cookies from the console browser's jar (issue #224): the player signs in on the
-// site's page, and the app then asks for the file with that session. The jar's place, its table and
+// Vikingfile's own cookies from a jar of the console's WebKit (issue #224): the player signs in on the
+// site's page, and the app then asks for the file with that session. The jar's table and
 // the rules on what to take come from Orbit Store 1.9.7 (viking_cookies.c, GPL-3.0). It is a SQLite
-// file in WAL mode, read here without SQLite and without a lock or a write: the browser may be using
+// file in WAL mode, read here without SQLite and without a lock or a write: the engine is using
 // it. Rows of any other site are skipped, their values never leave this file.
 #include <algorithm>
 #include <cctype>

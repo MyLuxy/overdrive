@@ -15,6 +15,7 @@ import { DEBRID, DEBRID_NAMES } from '../state/debrid-hosts.js';
 import { MODES } from '../state/pkg-mode.js';
 import { MODES as BROWSERS } from '../state/browser-mode.js';
 import { formatBytes } from '../state/size.js';
+import { vikingSummary } from '../downloads/viking-status.js';
 import { LEVELS } from './haptics.js';
 
   var GROUPS = [
@@ -75,13 +76,6 @@ import { LEVELS } from './haptics.js';
     return archive.user && archive.passwordSet ? t2("settings.archiveReady") : t2("add.notSet");
   }
 
-  function vikingStatus(viking, t2) {
-    if (viking.failed) return t2("add.vikingFailed");
-    if (viking.busy) return t2("add.vikingChecking");
-    if (!viking.linked) return t2("add.vikingOut");
-    return t2(viking.state === "in" ? "add.vikingIn" : viking.state === "unknown" ? "add.vikingUnknown" : "add.vikingOut");
-  }
-
   function archiveRows(archive, t2) {
     const { user, passwordSet } = archive;
     const rows = [
@@ -95,11 +89,10 @@ import { LEVELS } from './haptics.js';
   }
 
   function vikingRows(viking, t2) {
-    const rows = [{ key: "open", action: "globe", label: t2("add.vikingOpen"), run: "vikingSignIn" }];
-    if (viking.linked) rows.push(
-      { key: "check", action: "check", label: t2("add.vikingCheck"), run: "vikingCheck" },
-      { key: "stop", action: "x", label: t2("add.vikingStop"), run: "vikingStop" }
-    );
+    const rows = [{ key: "open", action: "globe", label: t2(viking.linked ? "add.vikingAgain" : "add.vikingOpen"), run: "vikingSignIn" }];
+    // A session only the built-in browser has cannot be asked about from here.
+    if (viking.linked && !viking.here) rows.push({ key: "check", action: "check", label: t2("add.vikingCheck"), run: "vikingCheck" });
+    if (viking.linked) rows.push({ key: "stop", action: "x", label: t2("add.vikingStop"), detail: t2("add.vikingStopDetail"), run: "vikingStop" });
     return rows;
   }
 
@@ -133,7 +126,7 @@ import { LEVELS } from './haptics.js';
     if (id === "cleanup") return t2(values.cleanup ? "settings.on" : "settings.off");
     if (id === "qbittorrent") return values.services.address || t2("add.notSet");
     if (id === "archive") return archiveStatus(values.archive, t2);
-    if (id === "viking") return t2(values.viking.linked ? "add.vikingLinked" : "add.vikingOut");
+    if (id === "viking") return t2(values.viking.expired ? "add.vikingExpired" : values.viking.linked ? "add.vikingLinked" : "add.vikingOut");
     if (SERVICES.includes(id)) {
       const key = values.services[id];
       if (!key) return t2("add.serviceNeeds");
@@ -240,7 +233,8 @@ import { LEVELS } from './haptics.js';
   /**
    * The panel on the right of a page. Plain data: an eyebrow, a big line, rows (label, value, on),
    * drives (name, a bar, free of total), a sample of the app in another language, the vibration
-   * preview, the marks of where a PKG goes, and the note underneath.
+   * preview, the marks of where a PKG goes, and the note underneath. `tone` colours the big line, `alert`
+   * the note.
    */
   function sideOf(id, ctx, row, t2) {
     const values = ctx.values;
@@ -309,7 +303,15 @@ import { LEVELS } from './haptics.js';
         small: error || t2(user && passwordSet ? "settings.archiveFieldBody.password" : "settings.archiveHint")
       };
     }
-    if (id === "viking") return { eyebrow: t2("settings.account"), big: vikingStatus(values.viking, t2) };
+    if (id === "viking") {
+      const { line, notes, tone, alert } = vikingSummary(values.viking);
+      const { hash } = values.viking;
+      return {
+        eyebrow: t2("settings.account"), big: t2(line), tone, alert,
+        rows: hash ? [{ label: t2("add.vikingHash"), value: mask(hash) }] : [],
+        small: notes.map((key) => t2(key)).join(" ")
+      };
+    }
     if (id === "qbittorrent") {
       const { address, user } = values.services;
       return address

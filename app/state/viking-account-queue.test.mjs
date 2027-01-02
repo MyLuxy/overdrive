@@ -27,8 +27,8 @@ function fixture({signedIn = true, refuse = 0, parts = false} = {}) {
     if (url === PAGE) return answer({status: 302, headers: {location: `https://ar.vikingfile.com/d/file?link=${++links}`}});
     return answer(headers.Cookie ? {status: 206, headers: {'content-range': 'bytes 0-0/1234'}} : {status: 403});
   }};
-  const account = createVikingAccount({http, log() {}, read: () => ({vikingUser: 7}), write() {},
-    cookies: () => [{error: '', cookies: [{name: 'PHPSESSID', value: 'private', domain: '.vikingfile.com', path: '/', secure: true}]}]});
+  const account = createVikingAccount({http, log() {}, write() {},
+    read: () => ({vikingSession: [{name: 'PHPSESSID', value: 'private', domain: '.vikingfile.com', path: '/', secure: true}]})});
   const queue = createDownloadQueue({fs, dataDir: '/data', platform: 'desktop', vikingAuth: account,
     sources: withVikingAccount({resolve: async release => { throw new BrowserRequired(release.url); }}, account),
     downloads: {enqueue(options) {

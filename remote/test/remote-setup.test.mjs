@@ -73,6 +73,7 @@ function settingsPage(initialPage){
   const context=vm.createContext({
     useT:()=>key=>key,useSettingsValues:()=>({drives:[]}),useNavActions:()=>({focusLater:key=>focused.push(key)}),
     useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],value=>{slots[i]=value;}];},
+    useEffect(){},
     useArchiveAccount:()=>({}),useArchiveSignIn:()=>({}),useVikingAccount:()=>({}),useVikingSignIn:()=>({}),
     useHints(){},HOME_HINTS:[],PAGE_HINTS:[],systemLocale:()=> 'en',titleIn(){},
     jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),View:'view',FocusScope:'scope',Home:'home',RemoteSetup:'remote',Detail:'detail'

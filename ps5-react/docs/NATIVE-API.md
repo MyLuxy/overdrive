@@ -812,12 +812,6 @@ A captured URL may already be stale; the app must validate host, decoded
 filename, HTTP status, content type and length before starting immediately.
 Local tests and compilation do not establish console/firmware support.
 
-`BrowserCapture.vikingCookies(userId)` reads the Vikingfile session the user opened in the console's
-browser (`/user/home/<id>/webkit/.../NKCookie.jar.db`, a SQLite file in WAL mode, read without locks
-or writes). It returns one `{error, cookies}` per jar with the unexpired cookies of `vikingfile.com`
-and nothing of any other site; on the desktop the list is empty. The values are credentials: send
-them only to Vikingfile over HTTPS, and never log or save them.
-
 ### WebBrowser
 
 One web page drawn inside the app by the console's own WebKit, for a site a person has to pass

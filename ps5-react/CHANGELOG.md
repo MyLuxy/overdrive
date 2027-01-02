@@ -7,6 +7,13 @@
   interprets them where the console gives no memory for that. `working` and `idle` events say when they
   compute, since the whole console slows down meanwhile. The app asks for it on VikingFile, whose human
   check computes with it. Tried on one console: the check took 25 to 41 seconds, 92 and 99 interpreted.
+- The VikingFile sign-in opens inside the app instead of in the console's browser, which cannot pass that
+  page's check. `ownCookies` gives a page cookies of its own, `page.cookies()` reads VikingFile's from them
+  and `page.run()` runs a script of the app's in the page: the app saves the session on the console and
+  asks for files with it. `BrowserCapture.vikingCookies` is gone. Not yet tried on a console.
+- VikingFile drops a session nobody uses for about half an hour. The background service keeps the saved
+  one in use, and the hash is saved on the console, so that signing in again only takes the check. A
+  download that finds the session over says so with a notice, once, and goes on with the usual check.
 
 ## 1.2.1
 

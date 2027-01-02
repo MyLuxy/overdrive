@@ -129,6 +129,8 @@ setInterval(()=>{
   const limit=loadList('settings.json','settings').speedLimit;
   Downloads.setRateLimit([5,10,25].includes(limit)?limit*1024*1024:0);
 },2000);
+// VikingFile forgets a session nobody uses for half an hour (viking-account.js).
+setInterval(()=>{if(!shuttingDown)void vikingAccount.keepAlive();},600000);
 const powerOff=createPowerOff({busy:()=>queue.awake||packageMover.awake,enabled:powersOff,disable:()=>setPowerOff(false),
   turnOff:()=>Power.turnOff(),warn:()=>Notifications.show('Overdrive',t('settings.powerOffNotice')),log:message=>console.log('[power-off] '+message)});
 setInterval(()=>{if(!shuttingDown)powerOff(queue.snapshot());},2000);

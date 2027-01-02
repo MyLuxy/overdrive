@@ -9,7 +9,7 @@
 import '../assets/Inter-Regular.ttf';
 import '../assets/JetBrainsMono-Regular.ttf';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { chooseLanguage, languageChoice, systemLocale, useT } from '../i18n/index.js';
 import en from '../i18n/locales/en.json';
 import { useNavActions } from '../state/nav.jsx';
@@ -17,6 +17,7 @@ import { setService, useServices } from '../state/download-services.js';
 import { useArchiveAccount } from '../state/archive-account.js';
 import { useVikingAccount } from '../state/viking-account.js';
 import { useArchiveSignIn, useVikingSignIn } from '../downloads/accounts.js';
+import { VikingSignIn } from '../downloads/VikingSignIn.jsx';
 import { setSpeedLimit, useSpeedLimit } from '../state/speed-limit.js';
 import { setConnectionLimit, useConnectionLimit } from '../state/connection-limit.js';
 import { setPowerOff, usePowerOff } from '../state/power-off.js';
@@ -207,7 +208,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         ] }) : null,
         data.markLabel ? /* @__PURE__ */ (0, jsx)(Text, { style: { flex: 1, fontFamily: "Inter-Regular", fontSize: 21, color: colors.muted, lineHeight: 30 }, children: data.markLabel }) : null
       ] }) : null,
-      data.big ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 40, fontWeight: 600, color: colors.fg, letterSpacing: -0.8 }, children: data.big }) : null,
+      data.big ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 40, fontWeight: 600, color: colors[data.tone] ?? colors.fg, letterSpacing: -0.8 }, children: data.big }) : null,
       data.rows && data.rows.length ? /* @__PURE__ */ (0, jsx)(View, { style: { gap: 14 }, children: data.rows.map((row) => /* @__PURE__ */ (0, jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 16, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, backgroundColor: row.on ? colors.fg : colors.surface2 }, children: [
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 22, color: row.on ? colors.accentFg : colors.muted }, children: row.label }),
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 22, fontWeight: 600, color: row.on ? colors.accentFg : colors.fg }, children: row.value })
@@ -219,7 +220,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
           /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 19, color: colors.muted }, children: t2("files.free", { free: formatBytes(drive.free), total: formatBytes(drive.total) }) })
         ] }) : null
       ] }, drive.name)) }) : null,
-      data.small ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: colors.muted, lineHeight: 32 }, children: data.small }) : null
+      data.small ? /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 21, color: data.alert ? colors.warn : colors.muted, lineHeight: 32 }, children: data.small }) : null
     ] });
   }
 
@@ -283,6 +284,10 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
     const archiveLogin = useArchiveSignIn(archive);
     const viking = useVikingAccount();
     const vikingLogin = useVikingSignIn(viking);
+    // Its tile says when the sign-in has ended.
+    useEffect(() => {
+      void viking.check();
+    }, []);
     values.archive = { ...archive, busy: archiveLogin.busy, error: archiveLogin.error };
     values.viking = { ...viking, busy: vikingLogin.busy, failed: vikingLogin.failed };
     const ctx = { values, drives: values.drives, system: systemLocale(), titleIn };
@@ -313,7 +318,7 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
       else if (name === "vikingCheck") {
         if (!vikingLogin.busy) void vikingLogin.check();
       } else if (name === "vikingStop") {
-        viking.link(0);
+        viking.unlink();
         focusLater(optionKey(page, 0));
       }
     };
@@ -357,6 +362,10 @@ import { FileSystem, FocusScope, ScrollView, Text, View, useIsFocused } from '@p
         children: /* @__PURE__ */ (0, jsx)(Detail, { id: page, ctx, t2, onPick: pick })
       }) : null,
       remote ? (0, jsx)(RemoteSetup,{onClose:()=>{if(initialPage === "remote"){onBack();return;}setRemote(false);focusLater("settings:remote");}}) : null,
+      vikingLogin.open ? /* @__PURE__ */ (0, jsx)(VikingSignIn, { onClose: (reason) => {
+        vikingLogin.close(reason);
+        focusLater(optionKey(page, 0));
+      } }) : null,
       dialog && dialog.type === "phone" ? /* @__PURE__ */ (0, jsx)(PhoneSetup, {
         service: dialog.service,
         onField: (field) => setDialog({ type: "field", field, service: dialog.service, value: values.services[field] || "", index: Math.max(0, fieldIndex(field)) }),
