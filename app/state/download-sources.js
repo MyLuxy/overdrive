@@ -71,6 +71,17 @@ import {MARGIN, SourceCooldown} from './retry-policy.js';
       this.url = webURL(url).url;
     }
   };
+  // FileKeeper opens no browser (the user's choice, 2026-12-31): when its form gives the app no file, its
+  // gateway refuses the browser as well (HTTP 401 on about three files in ten that day), so the download
+  // fails and says so. downloads/errors.js translates these words.
+  var FILEKEEPER_FAILED = "FileKeeper could not deliver this file. Choose another source.";
+  function neverBrowser(release) {
+    try {
+      return sourceKind(release) === "filekeeper";
+    } catch {
+      return false;
+    }
+  }
   var htmlResponse = (response) => /(?:text\/html|application\/xhtml)/i.test(response.headers?.["content-type"] || "");
   // A wait the queue's cancel ends early: FileKeeper's countdown.
   var pause = (ms, signal) => new Promise((resolve) => {
@@ -174,7 +185,16 @@ import {MARGIN, SourceCooldown} from './retry-policy.js';
       // VikingFile's check is Cloudflare's too: reading its page here never gave a file, and only made
       // the browser wait.
       if (kind === "browser" || kind === "buzzheavier" || kind === "vikingfile") throw new BrowserRequired(url);
-      if (kind === "filekeeper" || kind === "datanodes") return freeHost(url, signal, kind);
+      if (kind === "filekeeper") {
+        try {
+          return await freeHost(url, signal, kind);
+        } catch (error) {
+          if (!(error instanceof BrowserRequired)) throw error;
+          console.log("[sources] filekeeper - no file for the app, and no browser to open");
+          throw new Error(FILEKEEPER_FAILED);
+        }
+      }
+      if (kind === "datanodes") return freeHost(url, signal, kind);
       const response = await request(url, { signal });
       const base = response.url || url;
       if (response.headers?.["content-disposition"]?.includes("attachment")) return direct(base, signal);
@@ -196,4 +216,4 @@ import {MARGIN, SourceCooldown} from './retry-policy.js';
     } };
   }
 
-export { archiveRefusal, BrowserRequired, cancellation, createSourceResolver, sourceKind, webURL };
+export { archiveRefusal, BrowserRequired, cancellation, createSourceResolver, FILEKEEPER_FAILED, neverBrowser, sourceKind, webURL };

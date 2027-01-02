@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSourceResolver} from './download-sources.js';
+import {createSourceResolver, FILEKEEPER_FAILED, neverBrowser} from './download-sources.js';
 
 // A FileKeeper release as the catalog holds it: the page, its twelve-character code, no known size.
 const release = {
@@ -70,7 +70,7 @@ test('a refusal from the host is reported, not mistaken for a file', async () =>
     get: () => ({ok: false, status: 403, headers: {}, url: release.url}),
     post: () => ({ok: false, status: 403, headers: {}, url: release.url})
   });
-  await assert.rejects(fastResolve(http), /Browser verification required/);
+  await assert.rejects(fastResolve(http), {name: 'Error', message: FILEKEEPER_FAILED});
   assert.equal(http.asked.filter(call => call.method === 'HEAD').length, 0);
 });
 
@@ -82,7 +82,22 @@ test('a refused query can still use the published POST form', async () => {
   assert.equal((await fastResolve(http)).url, gateway);
 });
 
-test('a redirect whose file is a web page still needs the browser', async () => {
+test('a redirect whose file is a web page fails without asking for the browser', async () => {
   const http = consoleHttp({head: () => ({ok: true, status: 200, headers: {'content-type': 'text/html; charset=utf-8'}})});
-  await assert.rejects(fastResolve(http), /Browser verification required/);
+  await assert.rejects(fastResolve(http), {name: 'Error', message: FILEKEEPER_FAILED});
+});
+
+// 2026-12-31: about three files in ten got this answer, in the browser as well as in the app.
+test('a gateway that answers 401 to the link says FileKeeper cannot deliver the file', async () => {
+  const unauthorized = {ok: false, status: 401, headers: {'content-type': 'application/xml'}, text: async () => '<Error><Code>Unauthorized</Code></Error>'};
+  const http = {request: async (url, options = {}) => url === gateway ? unauthorized
+    : options.method === 'POST' ? {ok: false, status: 302, headers: {location: gateway}, text: async () => ''}
+    : {ok: true, status: 200, headers: {'content-type': 'text/html'}, text: async () => '<div id="download-countdown" data-code="ejlzy0u1lrpv" data-countdown="5"></div>'}};
+  await assert.rejects(resolve(http), {name: 'Error', message: FILEKEEPER_FAILED});
+});
+
+test('only FileKeeper goes without the browser', () => {
+  assert.equal(neverBrowser(release), true);
+  for (const url of ['https://datanodes.to/abcdefghijkl', 'https://akirabox.com/abcdefghijkl/file', 'https://vikingfile.com/f/Ab01234567', 'https://buzzheavier.com/abcdefghijkl'])
+    assert.equal(neverBrowser({url, format: 'pkg'}), false, url);
 });

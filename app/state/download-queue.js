@@ -11,7 +11,7 @@ import { INCOMPLETE_PART, STALE_PARTIAL, cause } from '../downloads/errors.js';
 import { t } from '../i18n/core.js';
 import { archivePassword } from './archive-password.js';
 import { backgroundConnections, countsRequests, downloadConnections, freshRangeBytes } from './download-connections.js';
-import { BrowserRequired, archiveRefusal, cancellation, createSourceResolver, sourceKind, webURL } from './download-sources.js';
+import { BrowserRequired, FILEKEEPER_FAILED, archiveRefusal, cancellation, createSourceResolver, neverBrowser, sourceKind, webURL } from './download-sources.js';
 import { LINK_PREFIX, captureAnchor, linkForLog, otherSourceLink, validateCapturedLink } from './browser-links.js';
 import { cloudFile } from './torbox-cloud.js';
 import { createPageCapture } from './page-capture.js';
@@ -244,6 +244,11 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
       }
       delete job2.phase;
       delete job2.removingFrom;
+      // A version before 1.2.2 left FileKeeper's refused files waiting for the browser, which it no longer
+      // opens. A package that only waited for a new link is still the console's (keepExpired).
+      if (job2.state === "awaiting-browser" && neverBrowser(job2.release)) return job2.proxy?.expired
+        ? { ...job2, state: "installed", error: "" }
+        : { ...job2, state: "failed", error: FILEKEEPER_FAILED };
       const interrupted = BUSY.includes(job2.state);
       return {
         ...job2,
@@ -1619,10 +1624,19 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
         // A file of the player's TorBox account has no page to open: refused with fresh links too, it is gone.
         const cloudGone = !retried && browser && cloudFile(job2.release.url);
         if (cloudGone) job2.error = "HTTP 403 from TorBox.";
+        // FileKeeper's gateway refuses the browser as it does the app: no page to open either. A link the
+        // browser captured before goes with the refusal, so Retry asks the site's form for a new one.
+        const pageless = !retried && browser && !cloudGone && neverBrowser(job2.parts ? job2.currentSource : job2.release);
+        if (pageless) {
+          job2.error = FILEKEEPER_FAILED;
+          delete job2.capturedLink;
+          delete job2.options;
+          if (job2.parts) delete job2.parts[job2.partIndex].options;
+        }
         if (!retried && job2.state !== "pausing") {
-          job2.state = browser && !cloudGone ? "awaiting-browser" : "failed";
+          job2.state = browser && !cloudGone && !pageless ? "awaiting-browser" : "failed";
           job2.error || (job2.error = job2.adopted && STALE_PARTIAL.test(cause(error2.message)) ? ADOPTED : error2.message);
-          if (browser && !cloudGone) {
+          if (browser && !cloudGone && !pageless) {
             delete job2.capturedLink;
             if (expired) job2.error = "The captured link expired while it waited in the queue. Open the source and pass its check again.";
             job2.browserUrl = (expired ? null : error2.url) || job2.currentSource?.browserUrl || job2.currentSource?.url || job2.release.browserUrl || job2.release.url;

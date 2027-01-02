@@ -15,6 +15,8 @@ import { t } from '../i18n/core.js';
   var CASES = [
     // Before STALE_PARTIAL: a full disk fails "write partial file".
     [/no space left|ENOSPC/i, "noSpace", "freeThenResume"],
+    // FileKeeper refused the file to the app, and would refuse the browser too (state/download-sources.js).
+    [/^FileKeeper could not deliver/, "filekeeperFailed", "chooseSource"],
     // An extraction is capped at the space free when it starts: its files outgrew it.
     [/extraction size limit/i, "noSpaceExtract", "freeThenRetryExtract"],
     [/partial files were deleted/i, "partialDeleted", "restart"],

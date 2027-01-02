@@ -24,6 +24,9 @@ Archive.org is off since 2026-12-31 (`DISABLED_FILTERS`, with MediaFire): 344 of
 dead yet answered 403 or 404. Its records stay in `app/data`; games with no other host leave the lists.
 Links a user adds in Downloads, Archive.org's included, never pass through this setting.
 
+FileKeeper never opens a browser: when its form gives no file the download fails with a message to choose
+another source (`neverBrowser` in `app/state/download-sources.js`).
+
 No catalog records are deleted or replaced with invented mirror URLs. An edition
 without another enabled source has none to recommend; existing catalog rules
 hide editions/titles without enabled hosts where appropriate.

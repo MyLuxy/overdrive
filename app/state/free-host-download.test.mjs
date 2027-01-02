@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSourceResolver} from './download-sources.js';
+import {createSourceResolver, FILEKEEPER_FAILED} from './download-sources.js';
 
 const code = 'abc123def456';
 const page = `https://datanodes.to/${code}`;
@@ -81,7 +81,7 @@ test('real FileKeeper redirect keeps the public file selector and reads its Java
 test('FileKeeper metadata requesting a password or CAPTCHA never submits a free form', async () => {
   for (const flag of ['password', 'captcha']) {
     const f = fixture(() => html(`<div id="download-countdown" data-code="${code}" data-has-${flag}="true"></div>`));
-    await assert.rejects(f.resolve(`https://filekeeper.net/${code}`), {name: 'BrowserRequired'});
+    await assert.rejects(f.resolve(`https://filekeeper.net/${code}`), {name: 'Error', message: FILEKEEPER_FAILED});
     assert.equal(f.calls.length, 1);
   }
 });
@@ -198,7 +198,7 @@ test('too many requests and a dropped connection are waited out, then named as t
   assert.equal((await once.resolve(`https://filekeeper.net/${code}`)).url, file);
   assert.deepEqual(once.waits, [20000, 5000]);
   const always = fixture(() => ({ok: false, status: 429, headers: {}, text: async () => ''}));
-  await assert.rejects(always.resolve(`https://filekeeper.net/${code}`), {name: 'BrowserRequired'});
+  await assert.rejects(always.resolve(`https://filekeeper.net/${code}`), {name: 'Error', message: FILEKEEPER_FAILED});
   assert.deepEqual(always.waits, [5000, 15000, 30000]);
   const full = fixture((url, options) => url.startsWith(file) ? {ok: false, status: 503, headers: {}} : options.method === 'POST' ? redirect(file) : html(form()));
   await assert.rejects(full.resolve(`https://filekeeper.net/${code}`), error => error.name !== 'BrowserRequired' && /503/.test(error.message));

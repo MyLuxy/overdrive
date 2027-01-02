@@ -3,7 +3,7 @@ import {register} from 'node:module';
 import test from 'node:test';
 register(new URL('./download-queue-test-loader.mjs', import.meta.url), import.meta.url);
 const {createDownloadQueue} = await import('./download-queue.js');
-const {BrowserRequired} = await import('./download-sources.js');
+const {BrowserRequired, FILEKEEPER_FAILED} = await import('./download-sources.js');
 
 const page = 'https://datanodes.to/abc123def456';
 const file = 'https://edge01.fetchio.cc/f/0123456789abcdef?sig=abcdefgh12345678';
@@ -14,8 +14,8 @@ async function until(predicate) {
   }
   throw new Error('Queue condition timed out');
 }
-function fixture(wait, probe, {sourceUrl=page, armed=true, stallMs, emits}={}) {
-  const files = new Map(), directories = new Set(['/data']);
+function fixture(wait, probe, {sourceUrl=page, armed=true, stallMs, emits, saved}={}) {
+  const files = new Map(saved ? [saved] : []), directories = new Set(['/data']);
   const downloads = [], probes = [], opened = [], waits = [], captures = [], cancelled = [];
   const subscribers=new Set();let captureState=armed?'capturing':'queued';
   const linking={openURL(url) {opened.push(url); return true;}};
@@ -54,7 +54,7 @@ function fixture(wait, probe, {sourceUrl=page, armed=true, stallMs, emits}={}) {
     }},
   });
   const id = queue.enqueue({id: 'PPSA99900', title: 'Fixture'}, {id: 'source', format: 'binary', filename: 'Game.bin', url: sourceUrl}, '/data');
-  return {queue, id, probes, downloads, opened, waits, captures, cancelled, linking,
+  return {queue, id, files, probes, downloads, opened, waits, captures, cancelled, linking,
     arm(){captureState='capturing';[...subscribers].forEach(callback=>callback({state:captureState}));},
     finish: (url = file) => finish({url})};
 }
@@ -78,20 +78,27 @@ for(const provider of ['akirabox','vikingfile'])test(`${provider}: explicit veri
   await until(()=>f.downloads.length===1);f.queue.pause(f.id);
 });
 
-test('a FileKeeper link captured from the browser downloads and is kept when its gateway goes quiet', async () => {
-  const sourceUrl = 'https://filekeeper.net/abc123def456';
-  const link = `https://edge01.fetchio.cc/f/${'a'.repeat(683)}?sig=u3VeArVyqMBG--NeINCn1&v=2&sp=0&cn=0&ex=1798321672&im=all&sig2=2yxsZSEjnu5TmKv7`;
-  // It sends a little, then nothing: well past the 12 seconds (here 13 ms) that ask the form for a new link.
-  const f = fixture(undefined, () => binaryProbe(), {sourceUrl, stallMs: 100, emits: () => ({state: 'downloading', received: 50, completedBytes: 0, total: 4096})});
+test('a file FileKeeper refuses fails with its own words, opens no browser and can be tried again', async () => {
+  const f = fixture(undefined, undefined, {sourceUrl: 'https://filekeeper.net/abc123def456'});
+  await until(() => f.queue.snapshot()[0]?.state === 'failed');
+  assert.equal(f.queue.snapshot()[0].error, FILEKEEPER_FAILED);
+  f.queue.openBrowser(f.id);
+  assert.equal(f.opened.length, 0); assert.equal(f.captures.length, 0);
+  f.queue.resume(f.id);
+  assert.notEqual(f.queue.snapshot()[0].state, 'failed', 'Retry asks the site again');
+  await until(() => f.queue.snapshot()[0].state === 'failed');
+  assert.equal(f.opened.length, 0);
+});
+
+test('a FileKeeper download an older version left waiting for the browser reads as failed', async () => {
+  const f = fixture(undefined, undefined, {});
   await until(() => f.queue.snapshot()[0]?.state === 'awaiting-browser');
-  f.queue.openBrowser(f.id); await until(() => f.opened.length === 1);
-  assert.deepEqual(f.opened, [sourceUrl]);
-  f.finish(link);
-  await until(() => f.downloads.length >= 3);
-  assert.ok(f.downloads.every(item => item.url === link), 'every restart uses the captured link');
-  assert.equal(f.downloads[0].headers.Referer, sourceUrl);
-  assert.equal(f.captures.length, 1); assert.equal(f.opened.length, 1);
-  f.queue.pause(f.id);
+  const path = [...f.files.keys()].find(name => /downloads\.json$/.test(name));
+  const saved = f.files.get(path);
+  const again = text => fixture(undefined, undefined, {saved: [path, text]}).queue.snapshot()[0];
+  assert.equal(again(saved).state, 'awaiting-browser', 'DataNodes still waits for its browser');
+  const old = again(saved.replaceAll(page, 'https://filekeeper.net/abc123def456'));
+  assert.equal(old.state, 'failed'); assert.equal(old.error, FILEKEEPER_FAILED);
 });
 
 test('repeated clicks during preparation wait for the capture to arm before opening the browser',async()=>{
