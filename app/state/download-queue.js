@@ -2826,6 +2826,18 @@ import { VIKING_PAGE_PREFIX, VIKING_PREFIX, describeVikingCapture, linkPageMetad
     }
     return {
       snapshot,
+      // Experimental registration only. This does not enqueue or install a PKG.
+      async registerLocalArchive({ archivePath, entryName, total, file = "package.pkg" }) {
+        if (platform !== "ps5") throw new Error("Archive registration requires the PS5 helper.");
+        if (!helper || typeof helper.addArchive !== "function")
+          throw new Error("Archive-capable package helper is unavailable.");
+        if (typeof archivePath !== "string" || !archivePath.startsWith("/") ||
+            typeof entryName !== "string" || !entryName ||
+            !Number.isSafeInteger(total) || total <= 0)
+          throw new Error("A local archive path, entry name and uncompressed size are required.");
+        // Verify the PKG header and selected entry before any future installer handoff.
+        return helper.addArchive({ archivePath, entryName, total, file });
+      },
       subscribe(listener) {
         listeners4.add(listener);
         listener(snapshot());
