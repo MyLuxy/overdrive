@@ -28,6 +28,15 @@
 #include <cstdlib>
 #include <mutex>
 #include <string_view>
+#ifdef __PROSPERO__
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/syscall.h>
+#include <sys/user.h>
+// libkernel's answer for one process, as the payload managers read it.
+struct AppInfo {std::uint32_t app_id;std::uint64_t unknown;char title_id[14];char rest[0x3c];};
+extern "C" int sceKernelGetAppInfo(pid_t pid,AppInfo* info);
+#endif
 
 namespace service {
 bool prepare_resource(const std::string& name,bool list_directory) {
@@ -89,6 +98,44 @@ JSValue print(JSContext* ctx,JSValueConst,int argc,JSValueConst* argv) {
   for(int i=0;i<argc;i++){const char* text=JS_ToCString(ctx,argv[i]);if(text){if(i)line+=' ';line.append(text,std::min<std::size_t>(std::strlen(text),512));JS_FreeCString(ctx,text);}}
   service::log(line.c_str());return JS_UNDEFINED;
 }
+// The loader names every payload "payload.elf". The kernel keeps 19 characters, too few for the file name
+// with its extension.
+void name_process() {
+#ifdef __PROSPERO__
+  (void)syscall(SYS_thr_set_name,-1,"overdrive-service");
+#endif
+}
+// Whether the Overdrive title runs: 1 or 0, -1 when the console did not tell.
+int app_open() {
+#ifdef __PROSPERO__
+  int mib[4]={CTL_KERN,KERN_PROC,KERN_PROC_PROC,0};
+  std::size_t size=0;
+  if(sysctl(mib,4,nullptr,&size,nullptr,0)||!size||size>16*1024*1024)return -1;
+  // Processes may start between the two calls.
+  std::vector<unsigned char> list(size+16*1024);size=list.size();
+  if(sysctl(mib,4,list.data(),&size,nullptr,0)||size>list.size())return -1;
+  constexpr std::size_t needed=offsetof(kinfo_proc,ki_pid)+sizeof(pid_t);
+  int answered=0;
+  for(std::size_t at=0;at<size;) {
+    int length=0;if(size-at<sizeof length)return -1;
+    std::memcpy(&length,list.data()+at,sizeof length);
+    if(length<static_cast<int>(needed)||static_cast<std::size_t>(length)>size-at)return -1;
+    pid_t pid=0;std::memcpy(&pid,list.data()+at+offsetof(kinfo_proc,ki_pid),sizeof pid);at+=static_cast<std::size_t>(length);
+    // A process of no title answers with an error or an empty ID.
+    AppInfo info{};if(pid<=0||sceKernelGetAppInfo(pid,&info))continue;
+    info.title_id[sizeof info.title_id-1]=0;
+    if(info.title_id[0])answered++;
+    if(!std::strcmp(info.title_id,"PPSA99058"))return 1;
+  }
+  // The system's own titles always answer: none at all means the call does not work here.
+  return answered?0:-1;
+#else
+  return -1;
+#endif
+}
+JSValue app_open(JSContext* ctx,JSValueConst,int,JSValueConst*) {
+  const int open=app_open();return open<0?JS_NULL:JS_NewBool(ctx,open);
+}
 // Shared with the app, which may run as another user. Only a folder made here is changed.
 bool open_directory(const std::string& path) {
   if(mkdir(path.c_str(),0777))return errno==EEXIST;
@@ -132,6 +179,7 @@ void* run(void*) {
   JSValue global=JS_GetGlobalObject(ctx),console=JS_NewObject(ctx);
   JS_SetPropertyStr(ctx,global,"__overdriveServiceIdentity",JS_NewString(ctx,kServiceIdentity));
   JS_SetPropertyStr(ctx,global,"__overdriveStandalone",JS_NewBool(ctx,standalone));
+  JS_SetPropertyStr(ctx,global,"__overdriveAppOpen",JS_NewCFunction(ctx,app_open,"__overdriveAppOpen",0));
   for(const char* name:{"log","warn","error"})JS_SetPropertyStr(ctx,console,name,JS_NewCFunction(ctx,print,name,1));
   JS_SetPropertyStr(ctx,global,"console",console);
   JS_SetPropertyStr(ctx,global,"setTimeout",JS_NewCFunctionMagic(ctx,timer,"setTimeout",2,JS_CFUNC_generic_magic,0));
@@ -169,7 +217,7 @@ void* run(void*) {
 }
 }
 int main() {
-  startup_started=clock_ms();std::signal(SIGPIPE,SIG_IGN);
+  startup_started=clock_ms();std::signal(SIGPIPE,SIG_IGN);name_process();
   char header[5]{};std::size_t received=0;
   const auto deadline=clock_ms()+1000;
   while(received<sizeof header&&clock_ms()<deadline){
