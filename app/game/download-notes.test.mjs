@@ -9,8 +9,10 @@ const pkg = {titleId: 'PPSA12345', format: 'fpkg', label: 'Base', provider: 'CDN
 test('PS5 packages carry no format firmware warning while browser instructions remain', () => {
   assert.deepEqual(notesFor(pkg), []);
   for (const [provider, url, key] of [
-    ['VikingFile', 'https://vikingfile.com/f/Ab01234567', 'browserViking'],
-    ['AkiraBox', 'https://akirabox.to/abcdefghijkl/file', 'browserOther'],
+    ['VikingFile', 'https://vikingfile.com/f/Ab01234567', 'browserPage'],
+    ['AkiraBox', 'https://akirabox.to/abcdefghijkl/file', 'browserPage'],
+    ['DataNodes', 'https://datanodes.to/abc123def456', 'browserPage'],
+    ['Buzzheavier', 'https://buzzheavier.com/x8rnfsgq4xsl', 'browserPage'],
     ['Browser', 'https://example.com/game', 'browserOther'],
   ]) {
     const release = {...pkg, provider, url, requiresBrowser: true};

@@ -573,7 +573,7 @@
   "tips.note.dlc": "C'est un DLC, pas le jeu. Installe d'abord le jeu de base.",
   "tips.note.patch": "Ce sont seulement des fichiers de backport, pas le jeu complet. Seuls, ils ne s'installent pas.",
   "tips.note.package": "C'est un faux PKG PS5. Il ne s'installe qu'en firmware 11.60 ou antérieur.",
-  "tips.note.browserViking": "Cette source s'ouvre dans le navigateur de la PS5. Termine la vérification, puis patiente. N'appuie ni sur Télécharger ni sur une pub.",
+  "tips.note.browserPage": "Cette source ouvre une page web. Termine la vérification, puis appuie sur le bouton de téléchargement.",
   "tips.note.browserOther": "Cette source s'ouvre dans le navigateur de la PS5, puis demande le lien du fichier. Si possible, choisis une source plus haut.",
   "tips.note.firmware": "Cette version nécessite le firmware {need} ou plus récent. Vérifie le tien dans Paramètres > Système > Logiciel système.",
   "tips.tip.firmware.title": "Vérifie le firmware",

@@ -573,7 +573,7 @@
   "tips.note.dlc": "这是 DLC，不是游戏本体。请先安装本体游戏。",
   "tips.note.patch": "这只是移植补丁文件，不是完整游戏，无法单独安装。",
   "tips.note.package": "这是 PS5 伪 PKG，只能在 11.60 或更早的固件上安装。",
-  "tips.note.browserViking": "此来源会在 PS5 浏览器中打开。完成验证后请等待，不要点击 Download 或任何广告。",
+  "tips.note.browserPage": "此来源会打开一个网页。完成验证后，按页面上的下载按钮。",
   "tips.note.browserOther": "此来源会在 PS5 浏览器中打开，之后会要求输入文件链接。如可以，请选择列表中更靠前的来源。",
   "tips.note.firmware": "此版本需要 {need} 或更新的固件。请在 设置 > 系统 > 系统软件 中查看你的版本。",
   "tips.tip.firmware.title": "检查固件",

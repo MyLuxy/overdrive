@@ -9,9 +9,10 @@ export function notesFor(release) {
   if (isPatchOnly(release)) notes.push({tone: 'warn', icon: 'fileMinus', key: 'patch'});
   let kind = 'direct';
   try { kind = sourceKind(release.parts?.[0]?.sources[0] ?? release); } catch {}
-  if (kind === 'vikingfile') notes.push({tone: 'info', icon: 'globe', key: 'browserViking'});
-  else if (['browser', 'akirabox', 'datanodes', 'buzzheavier'].includes(kind))
-    notes.push({tone: 'info', icon: 'globe', key: 'browserOther'});
+  // The link of these hosts is captured once the player presses their page's own button.
+  if (['vikingfile', 'akirabox', 'datanodes', 'buzzheavier'].includes(kind))
+    notes.push({tone: 'info', icon: 'globe', key: 'browserPage'});
+  else if (kind === 'browser') notes.push({tone: 'info', icon: 'globe', key: 'browserOther'});
   const need = requiredFirmware(release);
   if (need !== null && !isDlc(release))
     notes.push({tone: 'info', icon: 'cpu', key: 'firmware', values: {need: `${need}.xx`}});

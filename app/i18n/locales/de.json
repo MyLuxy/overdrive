@@ -573,7 +573,7 @@
   "tips.note.dlc": "Das ist ein DLC, kein Spiel. Installiere zuerst das Hauptspiel.",
   "tips.note.patch": "Nur Backport-Dateien, kein Vollspiel. Allein nicht installierbar.",
   "tips.note.package": "Das ist ein PS5-Fake-PKG. Nur bis Firmware 11.60 installierbar.",
-  "tips.note.browserViking": "Öffnet sich im PS5-Browser. Verifizierung abschließen und warten. Weder Download noch Werbung drücken.",
+  "tips.note.browserPage": "Diese Quelle öffnet eine Webseite. Bestehe die Prüfung und drücke dann den Download-Knopf.",
   "tips.note.browserOther": "Öffnet sich im PS5-Browser und fragt dann nach dem Dateilink. Wähle besser eine Quelle weiter oben.",
   "tips.note.firmware": "Braucht Firmware {need} oder neuer. Prüfe deine unter Einstellungen > System > Systemsoftware.",
   "tips.tip.firmware.title": "Firmware prüfen",

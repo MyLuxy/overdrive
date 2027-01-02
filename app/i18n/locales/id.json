@@ -573,7 +573,7 @@
   "tips.note.dlc": "Ini DLC, bukan game-nya. Pasang game dasar dulu.",
   "tips.note.patch": "Ini hanya file backport, bukan game lengkap. Tidak bisa dipasang sendiri.",
   "tips.note.package": "Ini PKG palsu PS5. Hanya bisa dipasang di firmware 11.60 atau lebih lama.",
-  "tips.note.browserViking": "Sumber ini terbuka di browser PS5. Selesaikan verifikasi, lalu tunggu. Jangan tekan Download atau iklan.",
+  "tips.note.browserPage": "Sumber ini membuka halaman web. Selesaikan verifikasi, lalu tekan tombol unduh.",
   "tips.note.browserOther": "Sumber ini terbuka di browser PS5 lalu meminta tautan file. Kalau bisa, pilih sumber yang lebih atas.",
   "tips.note.firmware": "Versi ini butuh firmware {need} atau lebih baru. Cek milikmu di Pengaturan > Sistem > Perangkat Lunak Sistem.",
   "tips.tip.firmware.title": "Cek firmware",
