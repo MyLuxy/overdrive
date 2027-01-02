@@ -1,0 +1,72 @@
+name: PS5 PR build
+
+on:
+  pull_request:
+    branches: [rar-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the host toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang-18 llvm-18 llvm-18-dev cmake ninja-build nodejs npm python3-venv \
+            zlib1g-dev build-essential pkg-config unzip zip curl zstd
+          for tool in clang clang++ llvm-config; do
+            sudo ln -sf "/usr/bin/$tool-18" "/usr/local/bin/$tool"
+          done
+          clang --version | head -1
+          llvm-config --version
+
+      - name: Install the Python dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -r ps5-react/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Cache pinned PS5 dependencies
+        uses: actions/cache@v4
+        with:
+          path: ps5-react/.deps
+          key: deps-${{ hashFiles('ps5-react/dependencies.lock.json') }}
+
+      - name: Stamp the build
+        run: |
+          printf 'var BUILD = { commit: "%s", built: "%s" };\n\nexport { BUILD };\n' \
+            "${GITHUB_SHA:0:7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > app/build.js
+
+      - name: Build the complete PS5 application
+        working-directory: ps5-react
+        run: python3 tools/build_ps5.py --app-dir "$GITHUB_WORKSPACE/app" --llvm /usr/bin
+
+      - name: Verify the native helper contains archive support
+        working-directory: ps5-react
+        run: |
+          helper=.build/app/ps5/pkg-helper.elf
+          packaged=dist/PPSA99058/pkg-helper.elf
+          test -s "$helper"
+          test -s "$packaged"
+          symbols="$(llvm-nm-18 --demangle --defined-only "$helper")"
+          printf '%s\n' "$symbols" | grep -Fq 'archive_reader::read_range('
+          printf '%s\n' "$symbols" | grep -Fq 'archive_http::respond('
+          strings "$packaged" | grep -Fq 'archive-v1'
+          strings "$packaged" | grep -Fq 'Content-Range: bytes'
+
+      - name: Upload the PS5 application build
+        uses: actions/upload-artifact@v4
+        with:
+          name: overdrive-ps5-pr-build
+          path: |
+            ps5-react/dist/PPSA99058.zip
+            ps5-react/dist/PPSA99058.receipt.json
+            ps5-react/dist/PPSA99058/pkg-helper.elf
+          if-no-files-found: error
