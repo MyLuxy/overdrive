@@ -140,7 +140,34 @@
       }
     }
 
-    return { ensure, add, stats, notice, remove, alive };
+    /** Experimental archive registration. Does not install a package. */
+    async function addArchive({ archivePath, entryName, total, file = "package.pkg", token = "" }) {
+      const values = [archivePath, entryName, file, token];
+      if (values.some(value => typeof value !== "string" || /[\r\n\0]/.test(value)))
+        throw new Error("Invalid archive registration fields");
+      if (!archivePath.startsWith("/") || archivePath.length > 4095 ||
+          !entryName || entryName.length > 1024 || !file || file.length > 80 ||
+          !Number.isSafeInteger(total) || total <= 0 || total > 9000000000000000)
+        throw new Error("Archive path, entry, and uncompressed size are required");
+      await ensure();
+      let response;
+      try {
+        response = fields(await call("addarchive",
+          `${token || "-"}\n${total}\n${archivePath}\n${entryName}\n${file}\n`));
+      } catch (error) {
+        if (/HTTP 404/.test(String(error.message)))
+          throw new Error("The running package helper does not support RAR registration. Restart the updated helper.");
+        throw error;
+      }
+      if (!response.token || !response.local)
+        throw new Error("Archive helper returned no token or localhost URL");
+      return {
+        url: response.url || "", localUrl: response.local,
+        token: response.token, port: Number(response.port) || config.port,
+        background: true, archive: true
+      };
+    }
+    return { ensure, add, addArchive, stats, notice, remove, alive };
   }
 
 export { createPkgHelper, fields };
