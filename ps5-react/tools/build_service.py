@@ -56,7 +56,7 @@ def build(app_dir,sdk,qjs,payloads,output,env=None,desktop=False):
     sources=[ROOT/'native/service/main.cpp',ROOT/'native/service/platform.cpp',work/'assets.S']
     sources += [ROOT/'native/shared'/name for name in ['host_api.cpp','removals.cpp','network.cpp','network_api.cpp',
         'archives.cpp','archive_preflight.cpp','rar5_password.cpp','archive_writer.cpp','archive_api.cpp',
-        'browser_capture_api.cpp','package_api.cpp','pkg_proxy.cpp','lan.cpp','lan_api.cpp']]
+        'browser_capture_api.cpp','package_api.cpp','pkg_proxy.cpp','archive_reader.cpp','archive_http.cpp','lan.cpp','lan_api.cpp']]
     # The payload SDK supplies its own libc: title-only localtime/dladdr shims conflict with it.
     if desktop:
         sources += [ROOT/'native/desktop/browser_capture.cpp',ROOT/'native/desktop/package_installer.cpp',ROOT/'native/service/desktop_payloads.cpp']

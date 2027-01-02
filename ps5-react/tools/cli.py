@@ -79,6 +79,8 @@ def desktop(app, test=False, target="ps5-react-preview", resolution=None):
         run(["python3", ROOT / "tools/test_install_watch.py"], log=ROOT / ".build/install-watch-test.log")
         run(["python3", ROOT / "tools/test_browser_cookies.py"], log=ROOT / ".build/browser-cookies-test.log")
         run(["python3", ROOT / "tools/test_helper_reply.py"], log=ROOT / ".build/helper-reply-test.log")
+        run(["python3", ROOT / "tools/test_pkg_proxy.py"], log=ROOT / ".build/pkg-proxy-test.log")
+        run(["python3", ROOT / "tools/test_pkg_proxy_archive.py"], log=ROOT / ".build/pkg-proxy-archive-test.log")
         run(["python3", ROOT / "tools/test_service_resource_io.py"], log=ROOT / ".build/service-resource-test.log")
         command.append("--self-test")
     return command, build

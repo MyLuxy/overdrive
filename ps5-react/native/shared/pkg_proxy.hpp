@@ -53,6 +53,8 @@ bool serve(const Request& request, Served& out, std::string& error);
 //   POST /control/<secret>/limit   body "<token>\n<connections>": the most origin connections, 1..64
 //   POST /control/<secret>/notice  body "<token>\n<text>": shown by the helper when the origin refuses the link
 //   POST /control/<secret>/add2    same four lines as add, then LF-separated origin headers (16 KiB max)
+//   POST /control/<secret>/addarchive body "<token or ->\n<total>\n<archive path>\n<entry>\n<file>"
+//     registers a validated PKG entry for byte-range delivery; it does not start installation
 bool start(std::uint16_t port, const std::string& secret, std::uint16_t& bound, std::string& error);
 // Milliseconds since any link was last asked for, or since the server started.
 std::uint64_t idle_ms();
