@@ -19,6 +19,7 @@ import {debridURL} from '../../app/state/debrid-hosts.js';
 import {powersOff,setPowerOff} from '../../app/state/power-off.js';
 import {t} from '../../app/i18n/core.js';
 import {createPowerOff} from './power-off.js';
+import {createIdleExit} from './idle-exit.js';
 import {createDispatcher} from './dispatcher.js';
 import {createStore,createJournal} from './store.js';
 import {createMailbox} from './mailbox.js';
@@ -68,14 +69,17 @@ if(globalThis.__overdriveStandalone===true) {
   })();
 }
 let draining=false,shuttingDown=false;
+function endService(){
+  diagnostics.emit('engine.stopping',{jobs:queue.snapshot().length});shuttingDown=true;bridge.stop();
+  mailbox.publish({protocol:1,version:VERSION,identity:globalThis.__overdriveServiceIdentity||'',heartbeat:0,stopped:true,jobs:queue.snapshot(),awake:false});
+  setTimeout(()=>BackHandler.exitApp(),500);
+}
 async function local(request) {
   const a=request.args||{};
   if(request.method==='service.stop'){
     if(packageMover.awake)throw Object.assign(new Error('Active USB move'),{publicMessage:'Wait for the USB file move before stopping the service.'});
     if(queue.awake)throw Object.assign(new Error('Active downloads'),{publicMessage:'Pause active downloads before stopping the service.'});
-    diagnostics.emit('engine.stopping',{jobs:queue.snapshot().length});shuttingDown=true;bridge.stop();
-    mailbox.publish({protocol:1,version:VERSION,identity:globalThis.__overdriveServiceIdentity||'',heartbeat:0,stopped:true,jobs:queue.snapshot(),awake:false});
-    setTimeout(()=>BackHandler.exitApp(),500);return {ok:true};
+    endService();return {ok:true};
   }
   if(request.method==='service.enable') {
     settings.enabled=a.enabled===true;store.set('settings',settings);
@@ -132,6 +136,12 @@ setInterval(()=>{
 const powerOff=createPowerOff({busy:()=>queue.awake||packageMover.awake,enabled:powersOff,disable:()=>setPowerOff(false),
   turnOff:()=>Power.turnOff(),warn:()=>Notifications.show('Overdrive',t('settings.powerOffNotice')),log:message=>console.log('[power-off] '+message)});
 setInterval(()=>{if(!shuttingDown)powerOff(queue.snapshot());},2000);
+// Overdrive Link keeps the service for a linked device, or a code that can still be used; a pending
+// "turn off when downloads finish" keeps it too, as it has to outlive the last download.
+const linkNeeds=()=>{const link=bridge.snapshot();return settings.enabled&&(link.linked===true||(link.code?.expires||0)>Date.now());};
+const idleExit=createIdleExit({busy:()=>queue.awake||packageMover.awake||linkNeeds()||powersOff(),
+  appOpen:()=>globalThis.__overdriveAppOpen?.()??null,stop:endService,log:message=>console.log('[idle-exit] '+message)});
+setInterval(()=>{if(!shuttingDown)idleExit(queue.snapshot());},15000);
 let lastJobs=new Map();
 setInterval(()=>{
   const next=new Map();
