@@ -3,6 +3,7 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "network.hpp"
 #include "digest.hpp"
+#include "host_user_agent.hpp"
 #include "thread_name.hpp"
 #ifdef PROSPERO
 #include "app_config.hpp"
@@ -654,6 +655,8 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
 #else
   set(CURLOPT_USERAGENT, "PS5React");
 #endif
+  // libcurl copies the string.
+  if (filekeeper_host(url)) set(CURLOPT_USERAGENT, random_user_agent().c_str());
   set(CURLOPT_CONNECTTIMEOUT, 10L);
   set(CURLOPT_LOW_SPEED_LIMIT, 1L); set(CURLOPT_LOW_SPEED_TIME, 30L);
   set(CURLOPT_TCP_KEEPALIVE, 1L);

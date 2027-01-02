@@ -15,6 +15,7 @@
 // minutes, or nothing asked for an hour.
 #include "../../shared/pkg_proxy.hpp"
 #include "../../shared/network.hpp"
+#include "../../shared/host_user_agent.hpp"
 #include <chrono>
 #include <csignal>
 #include <cstdarg>
@@ -104,6 +105,8 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
   set(CURLOPT_ACCEPT_ENCODING, "identity");
   // The versioned name is what Cloudflare answers with 403 (network.cpp keeps the reason).
   set(CURLOPT_USERAGENT, "PS5React");
+  // As in network.cpp; libcurl copies the string.
+  if (filekeeper_host(url)) set(CURLOPT_USERAGENT, random_user_agent().c_str());
   set(CURLOPT_CONNECTTIMEOUT, 10L);
   set(CURLOPT_LOW_SPEED_LIMIT, 1L);
   set(CURLOPT_LOW_SPEED_TIME, 30L);
