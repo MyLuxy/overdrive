@@ -135,3 +135,19 @@ test('FileKeeper first, then AkiraBox and the new hosts, VikingFile last, in the
   assert.equal(preferredRelease([{...a, label: 'USA Update v1.07 - AkiraBox'}, v]), 1);
   assert.equal(preferredRelease([v, {...r, label: 'Game DUMP · Backport 4.xx+ - Rootz'}]), 1);
 });
+
+test("Assassin's Creed Odyssey (USA) recommends the USA game, and each file keeps its own title ID (#251)", async () => {
+  const { readFileSync } = await import('node:fs');
+  const { validateCapturedLink } = await import('../state/browser-links.js');
+  const releases = JSON.parse(readFileSync(new URL('../data/releases/CUSA09311.json', import.meta.url), 'utf8'));
+  const usa = releases.find((r) => r.url.includes('jJD3VR0ka3a5')), eur = releases.find((r) => r.url.includes('M2BGwkWxpGj4'));
+  const shown = releases.filter((r) => r.provider !== 'archive.org');
+  assert.equal(shown[preferredRelease(shown)], usa);
+  const http = { request: async () => ({ ok: true, status: 206, headers: { 'content-range': `bytes 0-0/${usa.sizeBytes}`, 'content-length': '1', 'content-disposition': 'attachment; filename="CUSA09311_00-A0156-V0100-All-DLC-PS4TOPS5-PHU.pkg"' }, text: async () => 'x' }) };
+  const link = 'https://akirabox.com/download/abcdefgh12345678';
+  const capture = (r) => validateCapturedLink(http, link, { anchor: r.titleId ?? 'CUSA09311', sizeBytes: r.sizeBytes });
+  assert.equal((await capture(usa)).expectedBytes, usa.sizeBytes);
+  await assert.rejects(capture(eur), /names a different game/);
+  assert.equal(eur.titleId, 'CUSA09303');
+  assert.match(eur.label, /EUR Update/);
+});
