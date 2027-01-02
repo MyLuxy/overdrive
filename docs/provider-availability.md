@@ -20,6 +20,10 @@ when handed an unfiltered release list. Recommendations return no selection if
 every source is paused. AkiraBox joins VikingFile in the verified-host tier;
 other existing priorities (full games, availability, CDN and Archive.org) stay.
 
+Archive.org is off since 2026-12-31 (`DISABLED_FILTERS`, with MediaFire): 344 of the 383 links not marked
+dead yet answered 403 or 404. Its records stay in `app/data`; games with no other host leave the lists.
+Links a user adds in Downloads, Archive.org's included, never pass through this setting.
+
 No catalog records are deleted or replaced with invented mirror URLs. An edition
 without another enabled source has none to recommend; existing catalog rules
 hide editions/titles without enabled hosts where appropriate.

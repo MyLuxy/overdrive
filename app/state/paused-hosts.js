@@ -53,12 +53,14 @@ import { vikingLinkPage } from './viking-capture.js';
   // Off for good, not a test: MediaFire removed most of the catalog's files in October 2026 (22 of 25 PS4
   // links checked answered 404, whole PS5 sets went with them) and answers a busy address with HTTP 429.
   // Its sources leave every game as a paused host's do, and a game with no other host leaves the catalog.
-  var DISABLED_FILTERS = /* @__PURE__ */ new Set(["mediafire"]);
+  // Archive.org followed on 2026-12-31: of the 383 links not marked dead yet, 344 answered 403 or 404.
+  // Both are the catalog's alone: a link the user adds in Downloads never passes here.
+  var DISABLED_FILTERS = /* @__PURE__ */ new Set(["mediafire", "archive.org"]);
   function disabled(release) {
     try {
-      return /(?:^|\.)mediafire\.com$/i.test(webURL(release.browserUrl || release.url).host);
+      return /(?:^|\.)(?:mediafire\.com|archive\.org)$/i.test(webURL(release.browserUrl || release.url).host);
     } catch {
-      return /^mediafire$/i.test(release.provider || "");
+      return /^(?:mediafire|archive\.org)$/i.test(release.provider || "");
     }
   }
   // The catalog's own host keys (game.providers) whose every source needs the browser.

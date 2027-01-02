@@ -60,3 +60,14 @@ test('provider switches restore the preserved source records and archive passwor
   }
   assert.equal(JSON.stringify(records), text);
 }));
+
+test('Archive.org is off in the catalog, whatever its record calls it', () => {
+  assert.equal(pausedFilter('archive.org'), true);
+  for (const release of [
+    {provider: 'archive.org', format: 'pkg', url: 'https://archive.org/download/item/game.pkg'},
+    {provider: 'Archive.org', format: '7z', url: 'https://dn123.ca.archive.org/0/items/item/game.7z'},
+    {provider: 'Archive.org'},
+  ]) assert.equal(pausedSource(release), true, JSON.stringify(release));
+  assert.equal(pausedSource({format: 'pkg', url: 'https://notarchive.org/game.pkg'}), false);
+  assert.equal(pausedSource({format: 'pkg', url: 'https://archive.org.example.com/game.pkg'}), false);
+});

@@ -127,7 +127,7 @@ import { FileSystem, Image } from '@ps5-react/core';
     { id: "newest", compare: (a, b) => b.releaseDate.localeCompare(a.releaseDate) },
     // Recently added, the "Recently added" row's library: the games added the same day, newest release first.
     { id: "added", compare: (a, b) => addedAt(b).localeCompare(addedAt(a)) || b.releaseDate.localeCompare(a.releaseDate) },
-    // Most popular puts the games Archive.org serves first: the app downloads them fastest.
+    // Most popular puts the games Archive.org serves first, while it is on: the app downloads them fastest.
     { id: "relevance", compare: (a, b) => fromArchive(b) - fromArchive(a) || b.recommendations - a.recommendations },
     { id: "rating", compare: (a, b) => (b.metacritic ?? 0) - (a.metacritic ?? 0) },
     { id: "size", compare: (a, b) => (b.sizeGb ?? 0) - (a.sizeGb ?? 0) },
@@ -135,7 +135,7 @@ import { FileSystem, Image } from '@ps5-react/core';
   ];
   var sortLabel = (id) => t(`sort.${id}`);
   var sortGames = (list, id) => [...list].sort(SORTS.find((sort) => sort.id === id).compare);
-  var fromArchive = (game) => Boolean(game.providers?.includes("archive.org"));
+  var fromArchive = (game) => !pausedFilter("archive.org") && Boolean(game.providers?.includes("archive.org"));
   function showcase(list, count) {
     const first = list.filter(fromArchive);
     return first.length >= count ? first.slice(0, count) : [...first, ...list.filter((game) => !fromArchive(game))].slice(0, count);
