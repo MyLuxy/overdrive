@@ -15,11 +15,11 @@ import { FocusScope, Text, View } from '@ps5-react/core';
 
   var INSTRUCTION = { fontFamily: "Inter-Regular", fontSize: 24, lineHeight: 36 };
   // With the browser inside Overdrive the page stays mounted under the question about a file, so refusing
-  // the file goes back to the page as it was.
+  // the file goes back to the page as it was. Circle closes it at once, whatever the service is doing.
   function BrowserCaptureDialog({ job: job2 }) {
     if (!job2.captureBuiltIn || job2.captureState === "failed") return /* @__PURE__ */ (0, jsx)(CaptureDialog, { job: job2 });
     return /* @__PURE__ */ (0, jsxs)(Fragment, { children: [
-      /* @__PURE__ */ (0, jsx)(PageBrowser, { job: job2, onClose: () => downloadQueue().cancelBrowserCapture(job2.id) }),
+      /* @__PURE__ */ (0, jsx)(PageBrowser, { job: job2, onClose: () => downloadQueue().cancelBrowserCapture(job2.id, { hide: true }) }),
       job2.captureState === "confirm" ? /* @__PURE__ */ (0, jsx)(CaptureDialog, { job: job2 }) : null
     ] });
   }

@@ -113,9 +113,30 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
 export function createServiceQueue(control) {
   // A busy drive can hold the service's status back for longer than the heartbeat allows. Its downloads
   // still exist, so the last list stays on screen until the service reports a new one.
-  let known=[];
-  const jobs=()=>{if(control.state)known=control.state.jobs||[];return known;};
-  const queue={snapshot:jobs,subscribe:listener=>control.subscribe(()=>listener(jobs())),get awake(){return control.state?.awake===true;},get installs(){return true;}};
+  let known=[],reported=[],read=null,stale=false,texts=new Map();
+  // Jobs whose browser page was closed here. The page goes at once, without waiting for the service to
+  // answer: until it says the same, or the page is asked for again, the job is shown without its capture.
+  const closed=new Set(),listeners=new Set();
+  const shown=job=>{
+    if(!closed.has(job.id))return job;
+    if(!job.captureState){closed.delete(job.id);return job;}
+    const {captureState,captureBuiltIn,...rest}=job;
+    return rest;
+  };
+  const jobs=()=>{
+    if(control.state&&control.state!==read){read=control.state;reported=read.jobs||[];stale=true;}
+    if(!stale)return known;
+    stale=false;
+    // A job that is the same as in the last status stays the same object, so a screen that shows only that
+    // one has nothing to draw.
+    const before=new Map(known.map(job=>[job.id,job])),next=new Map();
+    known=reported.map(shown).map(job=>{const text=JSON.stringify(job);next.set(job.id,text);return texts.get(job.id)===text?before.get(job.id):job;});
+    texts=next;return known;
+  };
+  const queue={snapshot:jobs,subscribe:listener=>{
+    const own=()=>listener(jobs());listeners.add(own);
+    const leave=control.subscribe(own);return()=>{listeners.delete(own);leave();};
+  },get awake(){return control.state?.awake===true;},get installs(){return true;}};
   const send=(method,values)=>control.request('queue.'+method,{values});
   queue.enqueue=(game,release,root,options={})=>{
     if(!control.state){void control.ensure({retry:true}).catch(()=>{});throw new Error(control.error||'The background service is starting. Please try again shortly.');}
@@ -133,5 +154,17 @@ export function createServiceQueue(control) {
       return task;
     };
   }
+  const refresh=()=>{stale=true;for(const listener of [...listeners])listener();};
+  const {cancelBrowserCapture,openBrowser}=queue;
+  queue.cancelBrowserCapture=(...values)=>{
+    const [id,options]=values;
+    if(options?.hide){closed.add(id);refresh();}
+    return cancelBrowserCapture(...values);
+  };
+  queue.openBrowser=(...values)=>{
+    const [id]=values,task=openBrowser(...values);
+    if(closed.has(id))void task.then(()=>{if(closed.delete(id))refresh();},()=>{});
+    return task;
+  };
   return queue;
 }
