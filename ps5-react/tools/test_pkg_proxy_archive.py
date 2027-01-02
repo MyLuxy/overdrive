@@ -62,6 +62,8 @@ class QuietHandler(BaseHTTPRequestHandler):
 with tempfile.TemporaryDirectory(prefix="pkg-proxy-archive-test-") as folder:
     directory = Path(folder)
     package = pkg_bytes(196723)
+    # Keep v116 regression bytes >= 0x80 in the fixture; bytes compares unsigned values.
+    assert any(byte >= 0x80 for byte in package)
     archive_path = directory / "game.rar"
     archive_path.write_bytes(rar5([
         ("readme.txt", b"not a package"),

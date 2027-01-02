@@ -1,0 +1,31 @@
+name: native proxy tests
+
+on:
+  pull_request:
+    branches: [rar-integration]
+  push:
+    branches: [copilot/rar-streaming-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proxy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libarchive-dev libcurl4-openssl-dev libssl-dev \
+            zlib1g-dev liblzma-dev libbz2-dev libzstd-dev
+
+      - name: Test archive registration and HTTP ranges
+        run: python3 ps5-react/tools/test_pkg_proxy_archive.py
+
+      - name: Test ordinary PKG proxy behavior
+        run: python3 ps5-react/tools/test_pkg_proxy.py
