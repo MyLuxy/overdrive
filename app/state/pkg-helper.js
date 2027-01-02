@@ -59,8 +59,8 @@
     // A helper of an older version outlives an update of the app, until the console restarts, and reads
     // ahead on fewer connections. It keeps the links the console is still fetching; with none left, a
     // new one takes over on another port, and the old one ends by itself.
-    const outdated = async (answer) => {
-      if (/\bring-v3\b/.test(answer)) return false;
+    const outdated = async (answer, archive = false) => {
+      if (/\bring-v3\b/.test(answer) && (!archive || /\barchive-v1\b/.test(answer))) return false;
       try {
         return (await stats()).every((item) => (item.unique ?? item.delivered) >= item.total);
       } catch {
@@ -69,10 +69,10 @@
     };
 
     /** Makes sure the helper runs: the one already there, or a new one on the same port. */
-    async function ensure() {
+    async function ensure({archive = false} = {}) {
       const answer = await ping();
       const running = answer.startsWith("ok");
-      if (running && !await outdated(answer)) return;
+      if (running && !await outdated(answer, archive)) return;
       starting ?? (starting = (async () => {
         const wanted = config && !running ? config : { port: 0, secret: randomSecret() };
         let started;
@@ -149,7 +149,13 @@
           !entryName || entryName.length > 1024 || !file || file.length > 80 ||
           !Number.isSafeInteger(total) || total <= 0 || total > 9000000000000000)
         throw new Error("Archive path, entry, and uncompressed size are required");
-      await ensure();
+      const parts = entryName.split("/");
+      if (entryName.startsWith("/") || parts.some(part => !part || part === "." || part === "..") ||
+          (token && !/^[a-f0-9]{64}$/.test(token)))
+        throw new Error("Invalid selected archive entry or token");
+      await ensure({archive: true});
+      if (!/\barchive-v1\b/.test(await ping()))
+        throw new Error("The running package helper does not support RAR registration. Restart the updated helper.");
       let response;
       try {
         response = fields(await call("addarchive",

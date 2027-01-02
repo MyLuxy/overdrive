@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 #include "pkg_proxy.hpp"
+#include "archive_http.hpp"
+#include "archive_reader.hpp"
+#include "pkg_proxy_archive.hpp"
 #include "pkg_http.hpp"
 #include "network.hpp"
 #include "thread_name.hpp"
@@ -61,7 +64,11 @@ constexpr std::size_t kFileChunk = 1u << 20;
 // fewer where the host or the player's own setting wants it.
 constexpr unsigned kMostJobs = 64;
 
+enum class PackageSourceKind { RemotePkg, DirectPkg, ArchivePkg };
+
 struct Link {
+  PackageSourceKind source_kind = PackageSourceKind::RemotePkg;
+  std::string archive_entry;
   std::string url;
   std::string path;  // a local file served in place of `url`
   std::vector<std::string> headers;
@@ -125,6 +132,97 @@ bool send_all(int fd, const char* data, std::size_t size) {
     if (count <= 0) return false;
     data += count;
     size -= static_cast<std::size_t>(count);
+  }
+  return true;
+}
+
+bool safe_archive_path(const std::string& path, std::string& error) {
+  if (path.empty() || path[0] != '/' || path.size() >= 4096 ||
+      path.find('\0') != std::string::npos) {
+    error = "the archive path must be absolute";
+    return false;
+  }
+  for (std::size_t start = 1; start <= path.size();) {
+    auto end = path.find('/', start);
+    if (end == std::string::npos) end = path.size();
+    const std::string part = path.substr(start, end - start);
+    if (part.empty() || part == "." || part == "..") {
+      error = "the archive path must not contain empty, . or .. parts";
+      return false;
+    }
+    start = end + 1;
+  }
+  struct stat info{};
+  if (lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
+    error = "the archive is not a regular file";
+    return false;
+  }
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) {
+    error = "the archive cannot be opened: " + std::string(std::strerror(errno));
+    return false;
+  }
+  struct stat opened{};
+  const bool regular = fstat(fd, &opened) == 0 && S_ISREG(opened.st_mode) &&
+                       opened.st_dev == info.st_dev && opened.st_ino == info.st_ino;
+  close(fd);
+  if (!regular) {
+    error = "the archive path changed while it was being checked";
+    return false;
+  }
+  return true;
+}
+
+bool safe_archive_entry(const std::string& entry) {
+  if (entry.empty() || entry.size() > 1024 || entry.front() == '/' ||
+      entry.find_first_of("\r\n") != std::string::npos ||
+      entry.find('\0') != std::string::npos) return false;
+  for (std::size_t start = 0; start <= entry.size();) {
+    auto end = entry.find('/', start);
+    if (end == std::string::npos) end = entry.size();
+    const std::string part = entry.substr(start, end - start);
+    if (part.empty() || part == "." || part == "..") return false;
+    start = end + 1;
+  }
+  return true;
+}
+
+bool valid_content_id(const unsigned char* id) {
+  for (std::size_t i = 0; i < 36; ++i) {
+    const char c = static_cast<char>(id[i]);
+    if (i == 6 || i == 16 || i == 19) {
+      if (c != (i == 16 ? '_' : '-')) return false;
+    } else if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool valid_pkg_header(const ArchiveSource& source, std::string& error) {
+  constexpr std::size_t kHeaderBytes = 0x40 + 36;
+  if (source.total < kHeaderBytes) {
+    error = "the selected archive entry is too small to be a PKG";
+    return false;
+  }
+  std::vector<unsigned char> header;
+  if (!archive_reader::read_range(source.archive_path, source.entry_name, 0,
+                                  kHeaderBytes, header, error)) return false;
+  if (header.size() != kHeaderBytes) {
+    error = "the selected archive entry has a truncated PKG header";
+    return false;
+  }
+  const bool ps4 = header[0] == 0x7f && header[1] == 'C' &&
+                   header[2] == 'N' && header[3] == 'T';
+  const bool ps5 = header[0] == 0x7f && header[1] == 'F' &&
+                   header[2] == 'I' && header[3] == 'H';
+  if (!ps4 && !ps5) {
+    error = "the selected archive entry is not a PKG";
+    return false;
+  }
+  if (ps4 && !valid_content_id(header.data() + 0x40)) {
+    error = "the selected PS4 PKG has an invalid content ID";
+    return false;
   }
   return true;
 }
@@ -849,13 +947,16 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
     if (error.empty()) error = "no link or file to serve";
     return false;
   }
+  const auto source_kind = request.path.empty() ? PackageSourceKind::RemotePkg : PackageSourceKind::DirectPkg;
   const auto found = links.find(token);
   if (found != links.end() && found->second->total != request.total) { error = "the package size changed"; return false; }
   // A link the helper already serves (the app reopened while it ran) keeps what it has sent so far.
-  if (found == links.end() || found->second->url != request.url || found->second->path != request.path || found->second->headers != headers) {
+  if (found == links.end() || found->second->source_kind != source_kind ||
+      found->second->url != request.url || found->second->path != request.path ||
+      found->second->headers != headers) {
     auto link = std::make_shared<Link>();
     link->headers = std::move(headers);
-    if (found != links.end()) {
+    if (found != links.end() && found->second->source_kind == source_kind) {
       auto& previous = *found->second;
       std::lock_guard covered(previous.coverage_mutex);
       link->coverage = previous.coverage;
@@ -869,6 +970,7 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
     }
     link->url = request.url;
     link->path = request.path;
+    link->source_kind = source_kind;
     link->tag = token.substr(0, 8);
     link->total = request.total;
     link->last = ticks();
@@ -888,7 +990,7 @@ bool add_locked(const Request& request, Served& out, std::string& error) {
 void serve_control(Connection& connection, const std::string& method, const std::string& command, const std::string& request) {
   const int fd = connection.fd;
   if (!connection.loopback) { reply(fd, 403, "Forbidden"); return; }
-  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + " headers-v1 ring-v3\n"); return; }
+  if (command == "ping") { reply_text(fd, 200, "OK", "ok " + std::to_string(port) + " headers-v1 ring-v3 archive-v1\n"); return; }
   if (command == "stats") {
     std::string body;
     for (const auto& item : stats())
@@ -925,6 +1027,53 @@ void serve_control(Connection& connection, const std::string& method, const std:
     }
     limit(body.substr(0, line), static_cast<unsigned>(count));
     reply_text(fd, 200, "OK", "ok\n");
+    return;
+  }
+  if (command == "addarchive") {
+    if (body.size() > 8192) {
+      reply(fd, 400, "Bad Request");
+      return;
+    }
+    std::string lines[5];
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < 5; ++i) {
+      const auto end = body.find('\n', at);
+      if (end == std::string::npos) {
+        if (i != 4) {
+          reply(fd, 400, "Bad Request");
+          return;
+        }
+        lines[i] = body.substr(at);
+        at = body.size();
+      } else {
+        lines[i] = body.substr(at, end - at);
+        at = end + 1;
+      }
+      if (!lines[i].empty() && lines[i].back() == '\r') lines[i].pop_back();
+    }
+    if (at != body.size()) {
+      reply(fd, 400, "Bad Request");
+      return;
+    }
+    ArchiveRequest add;
+    add.token = lines[0] == "-" ? std::string() : lines[0];
+    if (!pkg_http::number(lines[1], add.source.total) || !add.source.total ||
+        add.source.total > 9000000000000000ULL || lines[2].size() >= 4096 ||
+        lines[3].size() > 1024 || lines[4].size() > 80) {
+      reply(fd, 400, "Bad Request");
+      return;
+    }
+    add.source.archive_path = lines[2];
+    add.source.entry_name = lines[3];
+    add.file = lines[4];
+    Served out;
+    std::string error;
+    if (!serve_archive(add, out, error)) {
+      reply_text(fd, 422, "Unprocessable Content", error + "\n");
+      return;
+    }
+    reply_text(fd, 200, "OK", "token=" + out.token + "\nurl=" + out.url +
+               "\nlocal=" + out.local_url + "\nport=" + std::to_string(out.port) + "\n");
     return;
   }
   if (command != "add" && command != "add2") { reply(fd, 404, "Not Found"); return; }
@@ -1003,6 +1152,25 @@ bool serve_request(Connection& connection, std::string& pending, CURL*& curl, bo
     char extra[80];
     std::snprintf(extra, sizeof extra, "Content-Range: bytes */%llu\r\n", static_cast<unsigned long long>(link->total));
     reply(fd, 416, "Range Not Satisfiable", extra);
+    return false;
+  }
+  if (link->source_kind == PackageSourceKind::ArchivePkg) {
+    if (method == "GET") {
+      ++link->gets;
+      link->asked += last - first_byte + 1;
+    }
+    std::string archive_error;
+    std::uint64_t sent = 0;
+    const bool ok = archive_http::respond(fd, link->path, link->archive_entry,
+                                          link->total, method, ranged,
+                                          first_byte, last, archive_error, &sent);
+    if (sent) {
+      std::lock_guard covered(link->coverage_mutex);
+      link->coverage.add(first_byte, first_byte + sent);
+      link->unique = link->coverage.bytes;
+      link->delivered += sent;
+    }
+    if (!ok) log(name + " archive response failed: " + archive_error);
     return false;
   }
   const char* connection_header = keep ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
@@ -1225,6 +1393,61 @@ std::string plain(const std::string& file) {
   if (out.size() < 4 || out.compare(out.size() - 4, 4, ".pkg")) out += ".pkg";
   return out;
 }
+}
+
+bool validate_archive_source(const ArchiveSource& source, std::string& error) {
+  error.clear();
+  if (!safe_archive_path(source.archive_path, error)) return false;
+  if (!safe_archive_entry(source.entry_name) || !source.total ||
+      source.total > 9000000000000000ULL) {
+    error = "Archive entry and uncompressed size are invalid";
+    return false;
+  }
+  archive_reader::Entry entry;
+  if (!archive_reader::inspect(source.archive_path, source.entry_name, entry, error)) return false;
+  if (entry.size != source.total) {
+    error = "Declared uncompressed size differs from archive metadata";
+    return false;
+  }
+  return valid_pkg_header(source, error);
+}
+
+bool serve_archive(const ArchiveRequest& request, Served& out, std::string& error) {
+  if (!validate_archive_source(request.source, error)) return false;
+  std::lock_guard lock(mutex);
+  if (!listen_on(request.port, error)) return false;
+  std::string token = request.token;
+  if (token.empty()) {
+    if (!new_token(token)) {
+      error = "Cannot create archive token";
+      return false;
+    }
+  } else if (!valid_token(token)) {
+    error = "Archive token is invalid";
+    return false;
+  }
+  if (links.find(token) != links.end()) {
+    error = "Archive token already registered";
+    return false;
+  }
+  auto link = std::make_shared<Link>();
+  link->source_kind = PackageSourceKind::ArchivePkg;
+  link->path = request.source.archive_path;
+  link->archive_entry = request.source.entry_name;
+  link->total = request.source.total;
+  link->tag = token.substr(0, 8);
+  link->last = ticks();
+  links[token] = link;
+  touched = ticks();
+  const std::string suffix = ":" + std::to_string(port) + "/" + token + "/" + plain(request.file);
+  const std::string lan = lan_address();
+  out.url = lan.empty() ? std::string() : "http://" + lan + suffix;
+  out.local_url = "http://127.0.0.1" + suffix;
+  out.token = token;
+  out.port = port;
+  log(token.substr(0, 8) + " serving archive entry " + request.source.entry_name +
+      " (" + std::to_string(request.source.total) + " bytes)");
+  return true;
 }
 
 bool serve(const Request& request, Served& out, std::string& error) {

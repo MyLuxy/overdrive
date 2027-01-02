@@ -169,7 +169,7 @@ def main():
                ROOT / "native/ps5/title_folder.cpp",
                ROOT / "native/ps5/elevation_transport.cpp",
                ROOT / "native/shared/host_api.cpp", ROOT / "native/shared/removals.cpp", ROOT / "native/shared/network.cpp",
-               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/web_browser_api.cpp", ROOT / "native/ps5/web_browser.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
+               ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/shared/lan.cpp", ROOT / "native/shared/lan_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/web_browser_api.cpp", ROOT / "native/ps5/web_browser.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/shared/pkg_proxy.cpp", ROOT / "native/shared/archive_reader.cpp", ROOT / "native/shared/archive_http.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
                ROOT / "native/shared/image_loader.cpp", ROOT / "native/shared/image_api.cpp",
                ROOT / "native/shared/sound_api.cpp", layout_dirs[0] / "sounds.generated.c",
                ROOT / "native/shared/audio_sink.cpp", ROOT / "native/shared/audio_output_api.cpp", ROOT / "native/ps5/bitstream_output.cpp",
@@ -291,8 +291,10 @@ def main():
     pkg_helper = BUILD / "pkg-helper.elf"
     if network_ports:
         run([sdk / "bin/prospero-clang++", "-std=c++20", "-O2", "-fexceptions", "-Wall", "-Wextra",
-             "-I", network_ports / "include", "-o", pkg_helper,
-             ROOT / "native/ps5/payloads/pkg_helper.cpp", ROOT / "native/shared/pkg_proxy.cpp", *network_libs, builtins],
+             "-I", network_ports / "include", "-I", archive_ports / "include", "-o", pkg_helper,
+             ROOT / "native/ps5/payloads/pkg_helper.cpp", ROOT / "native/shared/pkg_proxy.cpp",
+             ROOT / "native/shared/archive_reader.cpp", ROOT / "native/shared/archive_http.cpp",
+             *network_libs, *archive_libs, builtins],
             env=env, log=BUILD / "pkg-helper.log")
     if args.compile_only:
         print(f"PS5 ELF linked: {elf}; no application package generated")

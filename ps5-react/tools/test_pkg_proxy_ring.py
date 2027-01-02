@@ -85,10 +85,12 @@ def main():
     old = "--old" in sys.argv  # A server from before `limit`, to compare with.
     with tempfile.TemporaryDirectory(prefix="pkg-ring-") as folder:
         binary = Path(folder) / "proxy-test"
-        flags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcurl", "openssl"], text=True))
+        flags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcurl", "openssl", "libarchive"], text=True))
         subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-pthread",
             *shlex.split(os.environ.get("RING_TEST_FLAGS", "")), "-DTEST_LOG", "-I", str(root / "native/shared"),
-            str(root / "tools/tests/pkg_proxy_test.cpp"), str(root / "native/shared/pkg_proxy.cpp"), "-o", str(binary), *flags], check=True)
+            str(root / "tools/tests/pkg_proxy_test.cpp"), str(root / "native/shared/pkg_proxy.cpp"),
+            str(root / "native/shared/archive_reader.cpp"), str(root / "native/shared/archive_http.cpp"),
+            "-o", str(binary), *flags], check=True)
 
         def case(name, mode, seconds, limit=0, minimum=0.0, peak=(0, 99), expect=None, readers=1, most=0, nap=0.0, order=None):
             if not re.search(os.environ.get("RING_TEST_ONLY", ""), name): return
