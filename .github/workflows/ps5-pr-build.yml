@@ -3,6 +3,8 @@ name: PS5 PR build
 on:
   pull_request:
     branches: [rar-integration]
+  push:
+    branches: [copilot/rar-streaming-integration]
   workflow_dispatch:
 
 permissions:
