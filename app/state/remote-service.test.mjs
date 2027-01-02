@@ -54,6 +54,87 @@ function world({running: current = OLD, jobs = [], installing = false, started =
 }
 const methods = (w) => w.sent.map((request) => request.method);
 
+/** A client whose service writes the status when told to, with the app's clock and the timer in the test's hands. */
+async function watched(status, body) {
+  const files = new Map([['/app0/overdrive-service.receipt.json', JSON.stringify({identity: NEW})]]);
+  const events = [], real = globalThis.setInterval;
+  let clock = 1_000_000, tick, starts = 0;
+  const write = (next) => files.set(IPC + '/status.json', JSON.stringify({protocol: 1, identity: NEW, awake: false, jobs: [], ...next}));
+  const fs = {
+    mkdir() {}, chmod() {}, readFile(path) { if (!files.has(path)) throw new Error('Missing'); return files.get(path); },
+    writeFile: (path, text) => files.set(path, text), rename: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
+    remove: (path) => files.delete(path), readDir: () => [],
+  };
+  write(status(clock));
+  globalThis.setInterval = (run) => { tick = run; return 0; };
+  let client;
+  try {
+    client = createServiceClient({
+      fs, packages: {startService: async () => { starts++; write({heartbeat: clock}); }}, notify() {}, now: () => clock,
+      sleep: async (ms) => { clock += ms; },
+      diagnostics: createDiagnostics('test', {write: (line) => events.push(JSON.parse(line).event), now: () => clock}),
+    });
+  } finally {globalThis.setInterval = real;}
+  try {
+    await client.ensure();
+    await body({client, write, events, tick: (ms = 500) => { clock += ms; tick(); }, now: () => clock, get starts() {return starts;}});
+  } finally {client.dispose();}
+}
+
+for (const [name, rate] of [['falls behind', 0.5], ['runs ahead of', 1.5]])
+  test(`a service whose clock ${name} the app's is not taken for dead`, () => watched((clock) => ({heartbeat: clock}), async (w) => {
+    const start = w.now();
+    for (let i = 0; i < 120; i++) {
+      w.write({heartbeat: start + Math.round((w.now() - start) * rate)});
+      w.tick();
+      assert.ok(w.client.state, `${w.now() - start} ms`);
+    }
+    assert.ok(Math.abs(w.client.state.heartbeat - w.now()) > 25_000);
+    assert.equal(w.starts, 0);
+    assert.ok(!w.events.includes('heartbeat.lost'));
+  }));
+
+test('a service whose heartbeat stands still is lost after five seconds, and found again', () => watched((clock) => ({heartbeat: clock}), async (w) => {
+  for (let i = 0; i < 9; i++) w.tick();
+  assert.ok(w.client.state);
+  for (let i = 0; i < 2; i++) w.tick();
+  assert.equal(w.client.state, null);
+  w.write({heartbeat: 5});
+  w.tick();
+  assert.equal(w.client.state.heartbeat, 5);
+  assert.deepEqual(w.events.filter((event) => event.startsWith('heartbeat.')), ['heartbeat.lost', 'heartbeat.ready']);
+}));
+
+test('the status a dead service left behind does not pass for a live one', () => watched((clock) => ({heartbeat: clock - 60_000}), async (w) => {
+  assert.equal(w.starts, 1);
+  w.tick();
+  assert.ok(w.client.state);
+}));
+
+test('a service that says it stopped is gone at once', () => watched((clock) => ({heartbeat: clock}), async (w) => {
+  w.tick();
+  w.write({heartbeat: 0, stopped: true});
+  w.tick();
+  assert.equal(w.client.state, null);
+}));
+
+test('a heartbeat alone draws nothing again', () => watched((clock) => ({heartbeat: clock, jobs: [{id: 'a', state: 'downloading', bytes: 1}]}), async (w) => {
+  w.tick();
+  let drawn = 0;
+  w.client.subscribe(() => drawn++);
+  drawn = 0;
+  const beat = (bytes) => { w.write({heartbeat: w.now() + 1, jobs: [{id: 'a', state: 'downloading', bytes}]}); w.tick(); };
+  for (let i = 0; i < 20; i++) beat(1);
+  assert.equal(drawn, 0);
+  assert.ok(w.client.state);
+  beat(2);
+  assert.equal(drawn, 1);
+  for (let i = 0; i < 12; i++) w.tick();
+  assert.equal(drawn, 2);
+  beat(2);
+  assert.equal(drawn, 3);
+}));
+
 test('an idle older service is stopped and the new one started', async () => {
   const w = world({jobs: [{id: 'a', state: 'paused'}, {id: 'b', state: 'downloaded'}]});
   try {

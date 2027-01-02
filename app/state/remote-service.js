@@ -13,7 +13,16 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
   const mailbox=createMailbox(fs,DIRECTORY+'/ipc',diagnostics),listeners=new Set();
   let state=null,starting=null,serial=0,last='',failure='',expected=null,lastNotification='',replaced=false,replacementFailure='',pausedForReplacement=false;
   try{expected=JSON.parse(fs.readFile('/app0/overdrive-service.receipt.json')).identity;}catch{}
-  const fresh=()=>state&&now()-state.heartbeat<5000&&state.protocol===1;
+  // The heartbeat is the service's own clock. On the console it drifts from the app's under load, by half a
+  // minute at worst, so the two are compared only for the first status read: from then on the service is
+  // alive as long as its heartbeat changes.
+  let beat,beatAt=0;
+  const alive=status=>{
+    if(!status||status.stopped)return false;
+    if(status.heartbeat!==beat){beatAt=beat===undefined?Math.min(status.heartbeat,now()):now();beat=status.heartbeat;}
+    return now()-beatAt<5000;
+  };
+  const fresh=()=>alive(state)&&state.protocol===1;
   const publish=()=>{for(const listener of listeners)listener(state);};
   /** An older build's service ignores this build's identity, so it is paused, asked to stop and replaced instead of blocking every action. */
   const busy=()=>pausedForReplacement?BUSY+' and resume your paused downloads in Downloads.':BUSY+'.';
@@ -25,7 +34,7 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
       if(old.awake===true) {
         const pauses=new Set(active.map(job=>{const id=nextId();mailbox.submit(id,'queue.pause',{values:[job.id]});return id;}));
         pausedForReplacement=active.length>0;
-        const settled=()=>{const status=mailbox.status();return !status||status.awake!==true||now()-status.heartbeat>=5000;};
+        const settled=()=>{const status=mailbox.status();return !status||status.awake!==true||!alive(status);};
         for(let waited=now();!settled();await sleep(100)){
           for(const id of pauses)if(mailbox.response(id))pauses.delete(id);
           if(now()-waited>=15000)throw new Error(busy());
@@ -36,7 +45,7 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
       for(let waited=now();;await sleep(100)) {
         const reply=mailbox.response(id),status=mailbox.status();
         if(reply&&!reply.ok){diagnostics.emit('service.stopRefused',{error:reply.error});throw new Error(busy());}
-        if(reply||!status||status.stopped||now()-status.heartbeat>=5000)break;
+        if(reply||!alive(status))break;
         if(now()-waited>=10000)throw new Error('The older Overdrive service did not stop. Restart your PS5, then reopen Overdrive.');
       }
     }catch(error){pausedForReplacement=false;replacementFailure=error.message;throw error;}
@@ -89,8 +98,14 @@ export function createServiceClient({fs,packages,notify=()=>{},now=Date.now,slee
   }
   const timer=setInterval(()=>{
     const next=mailbox.status();
-    if(next&&now()-next.heartbeat<5000){if(!state)diagnostics.emit('heartbeat.ready',{ageMs:now()-next.heartbeat,protocol:next.protocol});state=next;failure='';lastNotification='';const encoded=JSON.stringify(next);if(encoded!==last){last=encoded;publish();}}
-    else if(state){diagnostics.emit('heartbeat.lost',{ageMs:now()-state.heartbeat});state=null;publish();}
+    if(alive(next)){
+      if(!state)diagnostics.emit('heartbeat.ready',{ageMs:now()-next.heartbeat,protocol:next.protocol});
+      // A heartbeat alone is not news: nothing on screen is drawn again for it.
+      const encoded=JSON.stringify({...next,heartbeat:0}),news=encoded!==last||Boolean(failure);
+      state=next;failure='';lastNotification='';last=encoded;
+      if(news)publish();
+    }
+    else if(state){diagnostics.emit('heartbeat.lost',{ageMs:now()-beatAt});state=null;last='';publish();}
   },500);
   void ensure().catch(()=>{});
   return {request,ensure,dispose(){clearInterval(timer);listeners.clear();},get state(){return state;},get error(){return failure;},subscribe(listener){listeners.add(listener);listener(state);return()=>listeners.delete(listener);}};
