@@ -82,32 +82,37 @@ import { formatBytes } from '../state/size.js';
   var GROUP_RANK = { direct: 0, page: 1, browser: 2, unavailable: 3 };
   var HEALTH_RANK = { ok: 0, flaky: 2 };
   var isBackport = ({ label }) => /\bback\s*port\b/i.test(label || "");
-  // After the direct hosts AkiraBox, then the hosts back since 1.2.1, all confirmed on the console.
-  // VikingFile comes last: its new check does not work on the PS5 (2026-12-30), only TorBox gets its files.
+  // The user's order since 2027-01-02: Rootz, VikingFile, AkiraBox, DataNodes, Buzzheavier, FileKeeper.
+  // VikingFile's check passes in the built-in browser since 1.2.2; FileKeeper often has no file to give.
   var isViking = ({ provider }) => /^vik[i1]ngfile/i.test(provider || "");
+  var isFileKeeper = ({ provider }) => /^(?:www\.)?filek/i.test(provider || "");
   var hostRank = (release) => {
     const host = (release.provider || "").toLowerCase();
     if (isOverdriveCdn(release.provider)) return 0;
     if (host === "archive.org") return 1;
-    if (host === "akirabox") return 2;
-    if (/^(?:rootz|datanodes|buzzheavier)/.test(host)) return 3;
-    return isViking(release) ? 5 : 4;
+    if (/^(?:www\.)?rootz/.test(host)) return 2;
+    if (isViking(release)) return 3;
+    if (host === "akirabox") return 4;
+    if (host.startsWith("datanodes")) return 5;
+    if (host.startsWith("buzzheavier")) return 6;
+    return isFileKeeper(release) ? 8 : 7;
   };
   // An update alone, or a backport that may be only the files to copy over the game ("Game DUMP ·
-  // Backport 4.xx" is the whole game): VikingFile's whole game is still proposed before one of these.
+  // Backport 4.xx" is the whole game): FileKeeper's whole game is still proposed before one of these.
   var maybeNotWhole = (release) => {
     const label = release.label || "";
     if (isPackage(release) && !/\bupdate\b/i.test(label)) return false;
     return !/\b(?:base|game)\b/i.test(label) && (/\bupdate\b/i.test(label) || isBackport(release));
   };
-  // FileKeeper is the default wherever it has the whole game (the user's choice, 2026-12-25): it starts
-  // without the browser. An update alone, or a backport that may be only the files to copy over the
-  // game, is not the game: those keep the order below.
-  var isDefaultHost = (release) => {
+  // Rootz, then VikingFile, wherever they have the whole game, in whatever format. An update alone, or a
+  // backport that may be only the files to copy over the game, is not the game: those keep hostRank's order.
+  var defaultRank = (release) => {
+    const rootz = /^(?:www\.)?rootz/i.test(release.provider || "");
+    if (!rootz && !isViking(release)) return 2;
     const label = release.label || "";
-    if (!/^filek/i.test(release.provider || "")) return false;
-    if (/\bbase\b/i.test(label)) return true;
-    return !/\bupdate\b/i.test(label) && (!isBackport(release) || isPackage(release));
+    const whole = /\bbase\b/i.test(label) || !/\bupdate\b/i.test(label) && (!maybeNotWhole(release) || isPackage(release));
+    if (!whole) return 2;
+    return rootz ? 0 : 1;
   };
   // Whether the player is asked where a PKG downloads, in Overdrive or in the PS5's own Downloads.
   // Many sources are only "binary" in the catalog, and the queue hands a PKG found in one to the console
@@ -126,8 +131,8 @@ import { formatBytes } from '../state/size.js';
     isDlc(release) ? 1 : 0,
     blocked(release) ? 1 : 0,
     isPatchOnly(release) ? 1 : 0,
-    isDefaultHost(release) ? 0 : 1,
-    maybeNotWhole(release) ? 2 : isViking(release) ? 1 : 0,
+    defaultRank(release),
+    maybeNotWhole(release) ? 2 : isFileKeeper(release) ? 1 : 0,
     // Prefer installable PKG/FPKG sources before host and backport preferences.
     // Availability and full-game checks above still exclude unsuitable defaults.
     isPackage(release) ? 0 : 1,
